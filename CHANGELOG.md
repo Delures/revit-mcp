@@ -16,6 +16,12 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - `execute_csharp` failures are now returned as the same JSON envelope as successes with `isError: true`, instead of a flat `Script failed (...)` line. Clients that matched the old text must read `errorCode` and `errorMessage`.
 - 23 native tools (was 22).
 
+### Fixed
+- Memory was blind on an existing knowledge base: `RenderCanon` only emitted entries marked `Canonical`, which no legacy lesson ever is, and it was evaluated only after a lesson had matched. Canon is now built from every non-conflicted entry before matching, so rules recorded by older versions reach the agent on the first call.
+- `record_lesson` rejected `symptoms`, `appliesWhen`, `revitVersions` and `categories` when an agent sent a plain string instead of an array (JSON error `The JSON value could not be converted to System.Collections.Generic.List<string>`); a converter now accepts both shapes.
+- `gapTemplate.member` was filled with the exception type (`InvalidOperationException`) instead of the API member from the failing code.
+- Canon lines taken from legacy lessons started with markdown headings (`### Проблема ...`); the effective rule now skips headings and is capped at 240 characters.
+
 ## [1.0.0] - 2026-11-20
 
 First public release: a server written entirely in C#.

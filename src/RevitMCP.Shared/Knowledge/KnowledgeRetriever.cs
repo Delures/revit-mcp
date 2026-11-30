@@ -123,12 +123,6 @@ namespace RevitMCP.Shared.Knowledge
                 .Take(Math.Max(1, limit))
                 .ToList();
 
-            if (winners.Count == 0)
-            {
-                FillGap(envelope, task, errorText, hasMatch: false);
-                return injection;
-            }
-
             int chars = 0;
 
             string canon = _manager.RenderCanon(CanonCharBudget, targetRevitVersion);
@@ -156,6 +150,13 @@ namespace RevitMCP.Shared.Knowledge
                     });
                     chars += trimmed.Length + 1;
                 }
+            }
+
+            if (winners.Count == 0)
+            {
+                FillGap(envelope, task, errorText, hasMatch: false);
+                envelope.InjectedChars = chars;
+                return injection;
             }
 
             foreach (var item in winners)

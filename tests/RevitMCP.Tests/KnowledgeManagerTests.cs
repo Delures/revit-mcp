@@ -180,6 +180,40 @@ namespace RevitMCP.Tests
             Assert.Equal(1, lesson.Successes);
             Assert.Equal(1, lesson.Failures);
         }
+
+        [Fact]
+        public void RenderCanon_IncludesDraftEntriesSoLegacyLessonsAreVisible()
+        {
+            var saved = _manager.RecordLesson(Lesson(
+                "Feet versus millimetres",
+                "Revit API always uses feet, users think in millimetres.",
+                "Units",
+                "converting coordinates between Revit and user input"));
+
+            Assert.Equal(KnowledgeStatus.Draft, saved.Entry!.Status);
+
+            string canon = _manager.RenderCanon();
+
+            Assert.Contains("Feet versus millimetres", canon);
+        }
+
+        [Fact]
+        public void RecordLesson_AcceptsSymptomsAsPlainString()
+        {
+            const string json = "{\"topic\":\"Unbound curve\",\"content\":\"Check IsBound before reading Curve.\","
+                + "\"appliesWhen\":\"reading dimension curves\","
+                + "\"symptoms\":\"The input curve is not bound.\","
+                + "\"rule\":\"Call MakeBound first.\"}";
+
+            var request = System.Text.Json.JsonSerializer.Deserialize<RecordLessonRequest>(
+                json,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            Assert.NotNull(request);
+            Assert.Single(request!.Symptoms!);
+            Assert.Equal("The input curve is not bound.", request.Symptoms![0]);
+            Assert.Single(request.AppliesWhen!);
+        }
     }
 
     public class KnowledgeRetrieverTests : IDisposable
@@ -291,6 +325,25 @@ namespace RevitMCP.Tests
 
             Assert.Empty(for2022.Envelope.Lessons);
             Assert.Single(for2027.Envelope.Lessons);
+        }
+
+        [Fact]
+        public void Build_InjectsCanonEvenWhenNoLessonMatches()
+        {
+            _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Feet versus millimetres",
+                Category = "Units",
+                Content = "Revit API always uses feet, users think in millimetres.",
+                AppliesWhen = new List<string> { "converting coordinates between Revit and user input" }
+            });
+
+            var injection = new KnowledgeRetriever(_manager).Build(
+                "var length = 5000.0; // unrelated task without any overlap");
+
+            Assert.True(injection.Envelope.Canon.Count > 0);
+            Assert.True(injection.Envelope.InjectedChars > 0);
+            Assert.False(injection.Envelope.KnowledgeGap);
         }
     }
 }
