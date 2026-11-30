@@ -67,7 +67,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 ---
 
-## MCP tools (22)
+## MCP tools (23)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -79,6 +79,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `query_elements` | Select elements by category and AABB (mm) |
 | `record_lesson` | Store a rule or lesson in the knowledge base |
 | `query_knowledge` | Search the knowledge base |
+| `recall_knowledge` | Retrieve the rules that apply to a task or an error |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
 | `manage_documents` | list / open / save / save_as / close / sync_with_central |

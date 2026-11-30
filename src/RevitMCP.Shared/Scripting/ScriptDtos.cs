@@ -90,5 +90,13 @@ namespace RevitMCP.Shared.Scripting
         [JsonPropertyName("capturedDialogs")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<CapturedDialogRecord>? CapturedDialogs { get; set; }
+
+        /// <summary>
+        /// Knowledge envelope for this call: canonical rules, lessons that matched the code or the error,
+        /// and a gap template when a failure matched nothing. Filled by the CLI layer, not by the plugin.
+        /// </summary>
+        [JsonPropertyName("knowledge")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Knowledge.KnowledgeEnvelope? Knowledge { get; set; }
     }
 }

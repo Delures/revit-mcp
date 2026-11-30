@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -9,6 +10,15 @@ namespace RevitMCP.Shared.Knowledge
 {
     public class AgentKnowledgeManager
     {
+        /// <summary>Entry-to-entry similarity at which a write must be resolved by the caller.</summary>
+        public const double ReviewThreshold = 0.60;
+
+        /// <summary>Above this similarity two entries are treated as a conflict, not a duplicate.</summary>
+        public const double ConflictThreshold = 0.75;
+
+        /// <summary>Rule similarity above which two scoped entries contradict each other.</summary>
+        public const double ContradictionThreshold = 0.50;
+
         private readonly string _storageDir;
         private static readonly object _fileLock = new object();
 
@@ -26,46 +36,193 @@ namespace RevitMCP.Shared.Knowledge
 
         public string StorageDirectory => _storageDir;
 
-        public KnowledgeLesson RecordLesson(RecordLessonRequest request)
+        public RecordLessonResult RecordLesson(RecordLessonRequest request)
         {
             if (string.IsNullOrWhiteSpace(request.Topic))
             {
                 throw new ArgumentException("Topic cannot be empty", nameof(request));
             }
 
-            string safeFileName = SanitizeFileName(request.Topic) + ".md";
-            string filePath = Path.Combine(_storageDir, safeFileName);
-
-            var lesson = new KnowledgeLesson
+            var incoming = new KnowledgeLesson
             {
-                Id = Path.GetFileNameWithoutExtension(safeFileName),
+                Id = SanitizeFileName(request.Topic.Trim()),
                 Topic = request.Topic.Trim(),
                 Category = string.IsNullOrWhiteSpace(request.Category) ? "General" : request.Category.Trim(),
-                RevitVersions = request.RevitVersions ?? new List<string>(),
-                Created = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+                RevitVersions = request.RevitVersions?
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Select(v => v.Trim())
+                    .Distinct()
+                    .ToList() ?? new List<string>(),
                 Content = request.Content?.Trim() ?? string.Empty,
-                FilePath = filePath
+                AppliesWhen = Clean(request.AppliesWhen),
+                Symptoms = Clean(request.Symptoms),
+                Cause = string.IsNullOrWhiteSpace(request.Cause) ? null : request.Cause!.Trim(),
+                Rule = string.IsNullOrWhiteSpace(request.Rule) ? null : request.Rule!.Trim(),
+                CodeRef = string.IsNullOrWhiteSpace(request.CodeRef) ? null : request.CodeRef!.Trim()
             };
 
-            var sb = new StringBuilder();
-            sb.AppendLine("---");
-            sb.AppendLine($"topic: \"{EscapeYaml(lesson.Topic)}\"");
-            sb.AppendLine($"category: \"{EscapeYaml(lesson.Category)}\"");
-            sb.AppendLine($"created: \"{lesson.Created}\"");
-            if (lesson.RevitVersions.Count > 0)
-            {
-                sb.AppendLine("revitVersions: [" + string.Join(", ", lesson.RevitVersions.Select(v => $"\"{v}\"")) + "]");
-            }
-            sb.AppendLine("---");
-            sb.AppendLine();
-            sb.AppendLine(lesson.Content);
+            var result = new RecordLessonResult();
 
-            lock (_fileLock)
+            // Gate 1: scope is mandatory (E1). AppliesWhen or Symptoms, one of them is enough.
+            bool hasScope = incoming.AppliesWhen.Count > 0 || incoming.Symptoms.Count > 0;
+            if (!hasScope)
             {
-                File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
+                result.Status = "rejected";
+                result.Reasons.Add("missing_scope");
+                return result;
             }
 
-            return lesson;
+            // Gate 2: explicit merge with an existing entry.
+            if (!string.IsNullOrWhiteSpace(request.MergeInto))
+            {
+                var target = FindById(request.MergeInto!);
+                if (target == null)
+                {
+                    result.Status = "rejected";
+                    result.Reasons.Add("merge_target_not_found");
+                    return result;
+                }
+
+                target.Content = AppendSection(target.Content, incoming.Category, incoming.Content, incoming.Rule);
+                if (incoming.AppliesWhen.Count > 0)
+                {
+                    target.AppliesWhen = target.AppliesWhen.Union(incoming.AppliesWhen, StringComparer.OrdinalIgnoreCase).ToList();
+                }
+
+                target.Symptoms = target.Symptoms.Union(incoming.Symptoms, StringComparer.OrdinalIgnoreCase).ToList();
+                target.RevitVersions = target.RevitVersions.Union(incoming.RevitVersions, StringComparer.OrdinalIgnoreCase).ToList();
+                target.UpdatedAt = DateTime.UtcNow;
+                Save(target);
+
+                result.Status = "merged";
+                result.Entry = target;
+                return result;
+            }
+
+            // Gate 3: look for near-duplicates. The agent must resolve them explicitly.
+            var all = GetAllLessons();
+            var similar = all
+                .Where(e => e.Status != KnowledgeStatus.Archived && string.IsNullOrWhiteSpace(e.SupersededBy))
+                .Select(e => new SimilarEntry { Id = e.Id, Topic = e.Topic, Status = e.Status, Score = Math.Round(KnowledgeText.Similarity(incoming, e), 3) })
+                .Where(s => s.Score >= ReviewThreshold)
+                .OrderByDescending(s => s.Score)
+                .ToList();
+
+            if (similar.Count > 0)
+            {
+                result.Similar = similar;
+
+                bool highOverlap = similar[0].Score >= ConflictThreshold;
+                bool callerExplained = !string.IsNullOrWhiteSpace(request.DistinctReason) && request.DistinctReason!.Trim().Length >= 20;
+
+                if (!callerExplained)
+                {
+                    result.Status = "needs_resolution";
+                    result.Reasons.Add(highOverlap ? "conflict_suspected" : "similar_entry_exists");
+                    result.Reasons.Add("pass mergeInto to update the existing entry, or distinctReason (>=20 chars) explaining why both are needed");
+                    return result;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(request.DistinctReason))
+            {
+                incoming.DistinctReason = request.DistinctReason!.Trim();
+            }
+
+            // Gate 4: a same-topic file is an update, never a silent overwrite.
+            string filePath = Path.Combine(_storageDir, incoming.Id + ".md");
+            var existingSameId = all.FirstOrDefault(e => string.Equals(e.Id, incoming.Id, StringComparison.OrdinalIgnoreCase));
+            if (existingSameId != null)
+            {
+                incoming.Content = AppendSection(existingSameId.Content, incoming.Category, incoming.Content, incoming.Rule);
+                incoming.AppliesWhen = existingSameId.AppliesWhen.Union(incoming.AppliesWhen, StringComparer.OrdinalIgnoreCase).ToList();
+                incoming.Symptoms = existingSameId.Symptoms.Union(incoming.Symptoms, StringComparer.OrdinalIgnoreCase).ToList();
+                incoming.Supersedes = existingSameId.Supersedes;
+                incoming.Hits = existingSameId.Hits;
+                incoming.Successes = existingSameId.Successes;
+                incoming.Failures = existingSameId.Failures;
+                incoming.Created = existingSameId.Created;
+            }
+
+            incoming.FilePath = filePath;
+            incoming.Status = KnowledgeStatus.Draft;
+            incoming.UpdatedAt = DateTime.UtcNow;
+
+            if (similar.Count > 0 && similar[0].Score >= ConflictThreshold)
+            {
+                incoming.Status = KnowledgeStatus.Conflicted;
+                incoming.NeedsReview = true;
+                incoming.ConflictsWith = similar.Where(s => s.Score >= ConflictThreshold).Select(s => s.Id).ToList();
+
+                var against = all.FirstOrDefault(e => e.Id == incoming.ConflictsWith[0]);
+                if (against != null && KnowledgeText.RuleSimilarity(incoming, against) < ContradictionThreshold)
+                {
+                    // Same symptoms, different rule: the disagreement is real, both stay out of Canon.
+                    against.ConflictsWith = (against.ConflictsWith ?? new List<string>()).Union(new[] { incoming.Id }).ToList();
+                    against.NeedsReview = true;
+                    if (against.Status != KnowledgeStatus.Archived)
+                    {
+                        against.Status = KnowledgeStatus.Conflicted;
+                    }
+
+                    Save(against);
+                }
+
+                if (!string.IsNullOrWhiteSpace(incoming.DistinctReason))
+                {
+                    incoming.DistinctReason = request.DistinctReason!.Trim();
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(request.DistinctReason))
+            {
+                incoming.DistinctReason = request.DistinctReason!.Trim();
+            }
+
+            Save(incoming);
+
+            result.Status = incoming.Status == KnowledgeStatus.Conflicted ? "conflict" : "created";
+            result.Entry = incoming;
+            if (incoming.Status == KnowledgeStatus.Conflicted)
+            {
+                result.Reasons.Add("different_rule_for_same_scope");
+            }
+
+            return result;
+        }
+
+        /// <summary>Records the outcome of a task that used these entries (E6).</summary>
+        public void RecordOutcome(IEnumerable<string> ids, bool success)
+        {
+            foreach (string id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var entry = FindById(id);
+                if (entry == null)
+                {
+                    continue;
+                }
+
+                entry.Hits++;
+                if (success)
+                {
+                    entry.Successes++;
+                }
+                else
+                {
+                    entry.Failures++;
+                }
+
+                entry.LastUsedAt = DateTime.UtcNow;
+                Save(entry);
+            }
+        }
+
+        public KnowledgeLesson? FindById(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                return null;
+            }
+
+            return GetAllLessons().FirstOrDefault(l => string.Equals(l.Id, id, StringComparison.OrdinalIgnoreCase));
         }
 
         public List<KnowledgeLesson> GetAllLessons()
@@ -99,7 +256,7 @@ namespace RevitMCP.Shared.Knowledge
                 }
             }
 
-            return list.OrderByDescending(l => l.Created).ToList();
+            return list.OrderByDescending(l => l.Created, StringComparer.Ordinal).ToList();
         }
 
         public List<KnowledgeLesson> Query(string query, string? category = null)
@@ -127,9 +284,38 @@ namespace RevitMCP.Shared.Knowledge
             }).ToList();
         }
 
+        /// <summary>Canonical rules only, newest first, rendered as a compact markdown block.</summary>
+        public string RenderCanon(int maxChars = 2000, string? targetRevitVersion = null)
+        {
+            var canon = GetAllLessons()
+                .Where(l => l.Status == KnowledgeStatus.Canonical && string.IsNullOrWhiteSpace(l.SupersededBy))
+                .Where(l => IsVersionApplicable(l, targetRevitVersion))
+                .OrderByDescending(l => l.Successes)
+                .ThenByDescending(l => l.UpdatedAt)
+                .ToList();
+
+            var sb = new StringBuilder();
+            foreach (var entry in canon)
+            {
+                string line = "- **" + entry.Topic + "**: " + Compact(entry.EffectiveRule);
+                if (sb.Length + line.Length + 1 > maxChars)
+                {
+                    break;
+                }
+
+                sb.AppendLine(line);
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+
         public string GetAggregatedRules(string? targetRevitVersion = null)
         {
-            var lessons = GetAllLessons();
+            var lessons = GetAllLessons()
+                .Where(l => l.Status != KnowledgeStatus.Archived && string.IsNullOrWhiteSpace(l.SupersededBy))
+                .Where(l => IsVersionApplicable(l, targetRevitVersion))
+                .ToList();
+
             if (lessons.Count == 0)
             {
                 return "# Revit MCP Knowledge Base & Rules\n\nNo rules recorded yet. Use `record_lesson` to record insights and best practices.";
@@ -146,21 +332,167 @@ namespace RevitMCP.Shared.Knowledge
                 sb.AppendLine($"## Category: {group.Key}\n");
                 foreach (var lesson in group)
                 {
-                    if (!string.IsNullOrWhiteSpace(targetRevitVersion) &&
-                        lesson.RevitVersions.Count > 0 &&
-                        !lesson.RevitVersions.Contains(targetRevitVersion!))
+                    sb.AppendLine($"### {lesson.Topic}");
+                    sb.AppendLine($"*Created: {lesson.Created}* | *Versions: {(lesson.RevitVersions.Count > 0 ? string.Join(", ", lesson.RevitVersions) : "All")}* | *Status: {lesson.Status}*\n");
+                    if (lesson.AppliesWhen.Count > 0)
                     {
-                        continue; // Skip rules not applicable to current version
+                        sb.AppendLine($"*Applies when: {string.Join("; ", lesson.AppliesWhen)}*\n");
                     }
 
-                    sb.AppendLine($"### {lesson.Topic}");
-                    sb.AppendLine($"*Created: {lesson.Created}* | *Versions: {(lesson.RevitVersions.Count > 0 ? string.Join(", ", lesson.RevitVersions) : "All")}*\n");
+                    if (lesson.Symptoms.Count > 0)
+                    {
+                        sb.AppendLine($"*Symptoms: {string.Join("; ", lesson.Symptoms)}*\n");
+                    }
+
                     sb.AppendLine(lesson.Content);
                     sb.AppendLine("\n---");
                 }
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>True when the entry does not restrict itself to other Revit versions.</summary>
+        public static bool IsVersionApplicable(KnowledgeLesson lesson, string? targetRevitVersion)
+        {
+            if (string.IsNullOrWhiteSpace(targetRevitVersion) || lesson.RevitVersions.Count == 0)
+            {
+                return true;
+            }
+
+            string target = targetRevitVersion!.Trim();
+            foreach (string raw in lesson.RevitVersions)
+            {
+                string v = raw.Trim();
+                if (string.Equals(v, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                int dash = v.IndexOf('-');
+                if (dash > 0 &&
+                    int.TryParse(v.Substring(0, dash).Trim(), out int from) &&
+                    int.TryParse(v.Substring(dash + 1).Trim(), out int to) &&
+                    int.TryParse(target, out int year) &&
+                    year >= from && year <= to)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void Save(KnowledgeLesson lesson)
+        {
+            string filePath = lesson.FilePath ?? Path.Combine(_storageDir, SanitizeFileName(lesson.Topic) + ".md");
+            lesson.FilePath = filePath;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("---");
+            sb.AppendLine($"id: \"{EscapeYaml(lesson.Id)}\"");
+            sb.AppendLine($"topic: \"{EscapeYaml(lesson.Topic)}\"");
+            sb.AppendLine($"category: \"{EscapeYaml(lesson.Category)}\"");
+            sb.AppendLine($"created: \"{lesson.Created}\"");
+            sb.AppendLine($"updated: \"{lesson.UpdatedAt:yyyy-MM-ddTHH:mm:ssZ}\"");
+            sb.AppendLine($"status: \"{lesson.Status}\"");
+            if (lesson.RevitVersions.Count > 0)
+            {
+                sb.AppendLine("revitVersions: " + ToArray(lesson.RevitVersions));
+            }
+
+            if (lesson.AppliesWhen.Count > 0)
+            {
+                sb.AppendLine("appliesWhen: " + ToArray(lesson.AppliesWhen));
+            }
+
+            if (lesson.Symptoms.Count > 0)
+            {
+                sb.AppendLine("symptoms: " + ToArray(lesson.Symptoms));
+            }
+
+            if (!string.IsNullOrWhiteSpace(lesson.Cause))
+            {
+                sb.AppendLine($"cause: \"{EscapeYaml(lesson.Cause!)}\"");
+            }
+
+            if (!string.IsNullOrWhiteSpace(lesson.Rule))
+            {
+                sb.AppendLine($"rule: \"{EscapeYaml(lesson.Rule!)}\"");
+            }
+
+            if (!string.IsNullOrWhiteSpace(lesson.CodeRef))
+            {
+                sb.AppendLine($"codeRef: \"{EscapeYaml(lesson.CodeRef!)}\"");
+            }
+
+            if (lesson.Hits > 0)
+            {
+                sb.AppendLine($"hits: {lesson.Hits}");
+                sb.AppendLine($"successes: {lesson.Successes}");
+                sb.AppendLine($"failures: {lesson.Failures}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(lesson.Supersedes))
+            {
+                sb.AppendLine($"supersedes: \"{EscapeYaml(lesson.Supersedes!)}\"");
+            }
+
+            if (!string.IsNullOrWhiteSpace(lesson.SupersededBy))
+            {
+                sb.AppendLine($"supersededBy: \"{EscapeYaml(lesson.SupersededBy!)}\"");
+            }
+
+            if (lesson.ConflictsWith != null && lesson.ConflictsWith.Count > 0)
+            {
+                sb.AppendLine("conflictsWith: " + ToArray(lesson.ConflictsWith));
+            }
+
+            if (lesson.NeedsReview)
+            {
+                sb.AppendLine("needsReview: true");
+            }
+
+            if (!string.IsNullOrWhiteSpace(lesson.DistinctReason))
+            {
+                sb.AppendLine($"distinctReason: \"{EscapeYaml(lesson.DistinctReason!)}\"");
+            }
+
+            sb.AppendLine("---");
+            sb.AppendLine();
+            sb.AppendLine(lesson.Content);
+
+            lock (_fileLock)
+            {
+                WriteAtomic(filePath, sb.ToString());
+            }
+        }
+
+        private static void WriteAtomic(string filePath, string text)
+        {
+            string temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+
+            if (File.Exists(filePath))
+            {
+                try
+                {
+                    File.Replace(temp, filePath, null);
+                    return;
+                }
+                catch (IOException)
+                {
+                    // Fall through to the delete+move path (e.g. file locked by another process).
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // Same fallback.
+                }
+
+                File.Delete(filePath);
+            }
+
+            File.Move(temp, filePath);
         }
 
         private static KnowledgeLesson? ParseLessonFile(string filePath)
@@ -199,6 +531,9 @@ namespace RevitMCP.Shared.Knowledge
 
                 switch (key)
                 {
+                    case "id":
+                        if (!string.IsNullOrWhiteSpace(val)) lesson.Id = val;
+                        break;
                     case "topic":
                         lesson.Topic = val;
                         break;
@@ -208,12 +543,56 @@ namespace RevitMCP.Shared.Knowledge
                     case "created":
                         lesson.Created = val;
                         break;
-                    case "revitversions":
-                        var vMatches = Regex.Matches(val, @"[""']([^""']+)[""']");
-                        foreach (Match m in vMatches)
+                    case "updated":
+                        if (DateTime.TryParse(val, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var updated))
                         {
-                            lesson.RevitVersions.Add(m.Groups[1].Value);
+                            lesson.UpdatedAt = updated;
                         }
+                        break;
+                    case "status":
+                        if (Enum.TryParse(val, true, out KnowledgeStatus status)) lesson.Status = status;
+                        break;
+                    case "revitversions":
+                        lesson.RevitVersions.AddRange(ReadArray(val));
+                        break;
+                    case "applieswhen":
+                        lesson.AppliesWhen.AddRange(ReadArray(val));
+                        break;
+                    case "symptoms":
+                        lesson.Symptoms.AddRange(ReadArray(val));
+                        break;
+                    case "cause":
+                        lesson.Cause = NullIfEmpty(val);
+                        break;
+                    case "rule":
+                        lesson.Rule = NullIfEmpty(val);
+                        break;
+                    case "coderef":
+                        lesson.CodeRef = NullIfEmpty(val);
+                        break;
+                    case "hits":
+                        lesson.Hits = ParseInt(val);
+                        break;
+                    case "successes":
+                        lesson.Successes = ParseInt(val);
+                        break;
+                    case "failures":
+                        lesson.Failures = ParseInt(val);
+                        break;
+                    case "supersedes":
+                        lesson.Supersedes = NullIfEmpty(val);
+                        break;
+                    case "supersededby":
+                        lesson.SupersededBy = NullIfEmpty(val);
+                        break;
+                    case "conflictswith":
+                        lesson.ConflictsWith = ReadArray(val);
+                        break;
+                    case "needsreview":
+                        lesson.NeedsReview = string.Equals(val, "true", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    case "distinctreason":
+                        lesson.DistinctReason = NullIfEmpty(val);
                         break;
                 }
             }
@@ -223,20 +602,98 @@ namespace RevitMCP.Shared.Knowledge
                 lesson.Topic = lesson.Id;
             }
 
+            if (string.IsNullOrWhiteSpace(lesson.Category))
+            {
+                lesson.Category = "General";
+            }
+
             return lesson;
         }
+
+        private static List<string> ReadArray(string value)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return list;
+            }
+
+            foreach (Match m in Regex.Matches(value, "[\"']([^\"']*)[\"']"))
+            {
+                if (!string.IsNullOrWhiteSpace(m.Groups[1].Value))
+                {
+                    list.Add(m.Groups[1].Value);
+                }
+            }
+
+            return list;
+        }
+
+        private static int ParseInt(string value)
+        {
+            return int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
+        }
+
+        private static string? NullIfEmpty(string value)
+        {
+            string trimmed = value?.Trim() ?? string.Empty;
+            return trimmed.Length == 0 ? null : trimmed;
+        }
+
+        private static List<string> Clean(IEnumerable<string>? values)
+        {
+            return values?
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList() ?? new List<string>();
+        }
+
+        private static string ToArray(IEnumerable<string> values)
+        {
+            return "[" + string.Join(", ", values.Select(v => $"\"{EscapeYaml(v)}\"")) + "]";
+        }
+
+        private static string AppendSection(string? existing, string category, string content, string? rule)
+        {
+            var sb = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(existing))
+            {
+                sb.AppendLine(existing!.TrimEnd());
+                sb.AppendLine();
+            }
+
+            sb.AppendLine($"#### Update {DateTime.UtcNow:yyyy-MM-dd} ({category})");
+            if (!string.IsNullOrWhiteSpace(rule))
+            {
+                sb.AppendLine("Rule: " + rule!.Trim());
+                sb.AppendLine();
+            }
+
+            sb.Append(content?.Trim() ?? string.Empty);
+            return sb.ToString().TrimEnd();
+        }
+
+        private static string Compact(string text)
+        {
+            string flat = Whitespace.Replace(text ?? string.Empty, " ").Trim();
+            return flat.Length > 240 ? flat.Substring(0, 237) + "..." : flat;
+        }
+
+        private static readonly Regex Whitespace = new(@"\s+", RegexOptions.Compiled);
 
         private static string SanitizeFileName(string name)
         {
             var invalidChars = Path.GetInvalidFileNameChars();
             var clean = new string(name.Select(ch => invalidChars.Contains(ch) ? '_' : ch).ToArray());
             clean = Regex.Replace(clean, @"\s+", "_");
-            return clean.Trim('_');
+            clean = clean.Trim('_');
+            return clean.Length == 0 ? "lesson" : clean;
         }
 
         private static string EscapeYaml(string str)
         {
-            return str.Replace("\"", "\\\"");
+            return (str ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
     }
 }

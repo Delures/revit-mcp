@@ -4,6 +4,15 @@ using System.Text.Json.Serialization;
 
 namespace RevitMCP.Shared.Knowledge
 {
+    public enum KnowledgeStatus
+    {
+        Draft,
+        Confirmed,
+        Canonical,
+        Conflicted,
+        Archived
+    }
+
     public class KnowledgeLesson
     {
         [JsonPropertyName("id")]
@@ -27,6 +36,89 @@ namespace RevitMCP.Shared.Knowledge
         [JsonPropertyName("filePath")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? FilePath { get; set; }
+
+        [JsonPropertyName("key")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Key { get; set; }
+
+        [JsonPropertyName("appliesWhen")]
+        public List<string> AppliesWhen { get; set; } = new List<string>();
+
+        [JsonPropertyName("symptoms")]
+        public List<string> Symptoms { get; set; } = new List<string>();
+
+        [JsonPropertyName("cause")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Cause { get; set; }
+
+        [JsonPropertyName("rule")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Rule { get; set; }
+
+        [JsonPropertyName("codeRef")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CodeRef { get; set; }
+
+        [JsonPropertyName("status")]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public KnowledgeStatus Status { get; set; } = KnowledgeStatus.Draft;
+
+        [JsonPropertyName("hits")]
+        public int Hits { get; set; }
+
+        [JsonPropertyName("successes")]
+        public int Successes { get; set; }
+
+        [JsonPropertyName("failures")]
+        public int Failures { get; set; }
+
+        [JsonPropertyName("supersedes")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Supersedes { get; set; }
+
+        [JsonPropertyName("supersededBy")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SupersededBy { get; set; }
+
+        [JsonPropertyName("conflictsWith")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? ConflictsWith { get; set; }
+
+        [JsonPropertyName("needsReview")]
+        public bool NeedsReview { get; set; }
+
+        [JsonPropertyName("distinctReason")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DistinctReason { get; set; }
+
+        [JsonPropertyName("updatedAt")]
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+        [JsonPropertyName("lastUsedAt")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DateTime? LastUsedAt { get; set; }
+
+        /// <summary>Rule text used for injection: explicit Rule, else the first paragraph of Content.</summary>
+        [JsonIgnore]
+        public string EffectiveRule
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(Rule))
+                {
+                    return Rule!.Trim();
+                }
+
+                string body = Content ?? string.Empty;
+                int cut = body.IndexOf("\n\n", StringComparison.Ordinal);
+                string first = cut > 0 ? body.Substring(0, cut) : body;
+                first = first.Trim();
+                return first.Length > 400 ? first.Substring(0, 400) : first;
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsInjected => Status != KnowledgeStatus.Conflicted && Status != KnowledgeStatus.Archived;
     }
 
     public class RecordLessonRequest
@@ -42,6 +134,58 @@ namespace RevitMCP.Shared.Knowledge
 
         [JsonPropertyName("revitVersions")]
         public List<string>? RevitVersions { get; set; }
+
+        [JsonPropertyName("appliesWhen")]
+        public List<string>? AppliesWhen { get; set; }
+
+        [JsonPropertyName("symptoms")]
+        public List<string>? Symptoms { get; set; }
+
+        [JsonPropertyName("cause")]
+        public string? Cause { get; set; }
+
+        [JsonPropertyName("rule")]
+        public string? Rule { get; set; }
+
+        [JsonPropertyName("codeRef")]
+        public string? CodeRef { get; set; }
+
+        [JsonPropertyName("mergeInto")]
+        public string? MergeInto { get; set; }
+
+        [JsonPropertyName("distinctReason")]
+        public string? DistinctReason { get; set; }
+    }
+
+    public class SimilarEntry
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; } = string.Empty;
+
+        [JsonPropertyName("topic")]
+        public string Topic { get; set; } = string.Empty;
+
+        [JsonPropertyName("status")]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public KnowledgeStatus Status { get; set; }
+
+        [JsonPropertyName("score")]
+        public double Score { get; set; }
+    }
+
+    public class RecordLessonResult
+    {
+        [JsonPropertyName("status")]
+        public string Status { get; set; } = "created";
+
+        [JsonPropertyName("entry")]
+        public KnowledgeLesson? Entry { get; set; }
+
+        [JsonPropertyName("similar")]
+        public List<SimilarEntry> Similar { get; set; } = new List<SimilarEntry>();
+
+        [JsonPropertyName("reasons")]
+        public List<string> Reasons { get; set; } = new List<string>();
     }
 
     public class QueryKnowledgeRequest
@@ -51,5 +195,105 @@ namespace RevitMCP.Shared.Knowledge
 
         [JsonPropertyName("category")]
         public string? Category { get; set; }
+    }
+
+    public class RecallKnowledgeRequest
+    {
+        [JsonPropertyName("task")]
+        public string Task { get; set; } = string.Empty;
+
+        [JsonPropertyName("errorText")]
+        public string? ErrorText { get; set; }
+
+        [JsonPropertyName("categories")]
+        public List<string>? Categories { get; set; }
+
+        [JsonPropertyName("limit")]
+        public int? Limit { get; set; }
+
+        [JsonPropertyName("maxChars")]
+        public int? MaxChars { get; set; }
+
+        [JsonPropertyName("includeBody")]
+        public bool IncludeBody { get; set; }
+    }
+
+    public class CanonRecord
+    {
+        [JsonPropertyName("key")]
+        public string Key { get; set; } = string.Empty;
+
+        [JsonPropertyName("topic")]
+        public string Topic { get; set; } = string.Empty;
+
+        [JsonPropertyName("rule")]
+        public string Rule { get; set; } = string.Empty;
+    }
+
+    public class LessonRecord
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; } = string.Empty;
+
+        [JsonPropertyName("topic")]
+        public string Topic { get; set; } = string.Empty;
+
+        [JsonPropertyName("rule")]
+        public string Rule { get; set; } = string.Empty;
+
+        [JsonPropertyName("symptoms")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Symptoms { get; set; }
+
+        [JsonPropertyName("status")]
+        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public KnowledgeStatus Status { get; set; }
+
+        [JsonPropertyName("score")]
+        public double Score { get; set; }
+
+        [JsonPropertyName("body")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Body { get; set; }
+    }
+
+    public class GapTemplate
+    {
+        [JsonPropertyName("exceptionType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ExceptionType { get; set; }
+
+        [JsonPropertyName("member")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Member { get; set; }
+
+        [JsonPropertyName("suggestedSymptoms")]
+        public List<string> SuggestedSymptoms { get; set; } = new List<string>();
+
+        [JsonPropertyName("hint")]
+        public string Hint { get; set; } = string.Empty;
+    }
+
+    public class KnowledgeEnvelope
+    {
+        [JsonPropertyName("canon")]
+        public List<CanonRecord> Canon { get; set; } = new List<CanonRecord>();
+
+        [JsonPropertyName("lessons")]
+        public List<LessonRecord> Lessons { get; set; } = new List<LessonRecord>();
+
+        [JsonPropertyName("conflicts")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Conflicts { get; set; }
+
+        [JsonPropertyName("knowledgeGap")]
+        public bool KnowledgeGap { get; set; }
+
+        [JsonPropertyName("gapTemplate")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public GapTemplate? GapTemplate { get; set; }
+
+        [JsonPropertyName("injectedChars")]
+        public int InjectedChars { get; set; }
     }
 }

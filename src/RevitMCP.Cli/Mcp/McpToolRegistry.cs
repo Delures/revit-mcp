@@ -47,6 +47,7 @@ namespace RevitMCP.Cli.Mcp
             // Knowledge tools
             registry.Register(new RecordLessonTool());
             registry.Register(new QueryKnowledgeTool());
+            registry.Register(new RecallKnowledgeTool());
 
             // Document, Parameter & Schedule tools
             registry.Register(new ManageDocumentsTool());

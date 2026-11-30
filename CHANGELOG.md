@@ -2,6 +2,20 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Agent memory layer: `execute_csharp` now returns a `knowledge` envelope with the canonical rules and the lessons that match the submitted code or the failure text, so the agent no longer has to remember to search its own notes.
+- `recall_knowledge` — explicit retrieval by task description, error text, category and Revit version, with char budgets.
+- `record_lesson` v2: structured fields (`appliesWhen`, `symptoms`, `cause`, `rule`, `codeRef`), duplicate gate (`needs_resolution`), explicit `mergeInto`, conflict detection (`conflict`, both entries leave Canon) and `distinctReason`.
+- Retrieval scoring by symptom match, token coverage, category, API symbols and recency; `knowledgeGap` with a pre-filled template when a failure matches nothing.
+- Outcome feedback: ids injected into an `execute_csharp` call get `hits`/`successes`/`failures` counters.
+- `instructions` in the MCP `initialize` response describe the memory protocol.
+
+### Changed
+- `execute_csharp` failures are now returned as the same JSON envelope as successes with `isError: true`, instead of a flat `Script failed (...)` line. Clients that matched the old text must read `errorCode` and `errorMessage`.
+- 23 native tools (was 22).
+
 ## [1.0.0] - 2026-11-20
 
 First public release: a server written entirely in C#.

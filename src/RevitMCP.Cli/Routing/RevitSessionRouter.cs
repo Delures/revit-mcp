@@ -36,6 +36,22 @@ namespace RevitMCP.Cli.Routing
             return SessionRegistry.GetActiveSessions();
         }
 
+        /// <summary>
+        /// Session the router would talk to right now, or null when the target is ambiguous.
+        /// Used to filter knowledge by Revit version without connecting.
+        /// </summary>
+        public RevitSessionInfo? TryGetTargetSession()
+        {
+            var sessions = SessionRegistry.GetActiveSessions();
+
+            if (_selectedPid.HasValue)
+            {
+                return sessions.FirstOrDefault(s => s.ProcessId == _selectedPid.Value);
+            }
+
+            return sessions.Count == 1 ? sessions[0] : null;
+        }
+
         public async Task<RevitMcpClient> GetClientAsync(CancellationToken cancellationToken = default)
         {
             var sessions = SessionRegistry.GetActiveSessions();
