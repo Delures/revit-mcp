@@ -14,10 +14,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - `consolidate_knowledge` — deterministic pass that merges duplicates, flags contradictory rules, confirms entries with a proven success, demotes rules that keep failing and archives drafts unused for 91 days; `dryRun` by default, writes only on `dryRun: false`.
 - `gaps.json` records error signatures that matched no lesson, so uncovered failures can become lessons; `index.json` is rebuilt from the Markdown files after a consolidation pass.
 - `instructions` in the MCP `initialize` response describe the memory protocol.
+- `create_annotations` - dimension chains along the global x or y axis from element faces and grids, tags with optional leaders, and text notes; offsets in mm from the element bounding box, so a 1:100 plan uses 1500/2200/2900 mm for the 15/22/29 mm lines.
 
 ### Changed
 - `execute_csharp` failures are now returned as the same JSON envelope as successes with `isError: true`, instead of a flat `Script failed (...)` line. Clients that matched the old text must read `errorCode` and `errorMessage`.
-- 25 native tools (was 22).
+- 26 native tools (was 22).
 - Outcome counters are attributed: an entry gets `successes`/`failures` only when its symptom matched the error text or its `codeRef` appears in the executed code; other injected entries get a bare `hits`.
 - Two entries with the same scope and a similar rule are treated as duplicates (`needs_review`) instead of conflicts, so consolidation can merge them.
 
@@ -25,7 +26,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - Memory was blind on an existing knowledge base: `RenderCanon` only emitted entries marked `Canonical`, which no legacy lesson ever is, and it was evaluated only after a lesson had matched. Canon is now built from every non-conflicted entry before matching, so rules recorded by older versions reach the agent on the first call.
 - `record_lesson` rejected `symptoms`, `appliesWhen`, `revitVersions` and `categories` when an agent sent a plain string instead of an array (JSON error `The JSON value could not be converted to System.Collections.Generic.List<string>`); a converter now accepts both shapes.
 - `gapTemplate.member` was filled with the exception type (`InvalidOperationException`) instead of the API member from the failing code.
-- Canon lines taken from legacy lessons started with markdown headings (`### Проблема ...`); the effective rule now skips headings and is capped at 240 characters.
+- Canon lines taken from legacy lessons started with markdown headings (`### Problem ...`); the effective rule now skips headings and is capped at 240 characters.
 
 ## [1.0.0] - 2026-11-20
 

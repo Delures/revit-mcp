@@ -237,6 +237,19 @@ namespace RevitMCP.Cli.Client
             return JsonSerializer.Deserialize<CreateElementsResult>(json) ?? new CreateElementsResult();
         }
 
+        public async Task<CreateAnnotationsResult> CreateAnnotationsAsync(CreateAnnotationsRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("create_annotations", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"create_annotations failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new CreateAnnotationsResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<CreateAnnotationsResult>(json) ?? new CreateAnnotationsResult();
+        }
+
         public async Task<CheckIntersectionsResult> CheckIntersectionsAsync(CheckIntersectionsRequest request, CancellationToken cancellationToken = default)
         {
             var response = await SendRequestAsync("check_intersections", request, cancellationToken).ConfigureAwait(false);

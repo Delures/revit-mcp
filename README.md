@@ -67,7 +67,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 ---
 
-## MCP tools (25)
+## MCP tools (26)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -92,6 +92,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `export_view_image` | Export a view to Base64 PNG/JPEG for vision models |
 | `transform_elements` | move / rotate / copy / delete with offsets in mm and degrees |
 | `create_elements` | Walls, levels, grids, families, rooms, lines; slabs with openings, beams, columns, `area_reinforcement`, `rebar` |
+| `create_annotations` | Dimension chains along x/y from element faces and grids, tags with leaders, text notes; offsets in mm |
 | `check_intersections` | 3D solid clashes via `ElementIntersectsElementFilter` with AABB fallback, intersection volume |
 | `manage_selection` | Read and set the Revit UI selection |
 | `inspect_element_geometry` | Analytical geometry in mm: contours, openings, thicknesses, centroid |
