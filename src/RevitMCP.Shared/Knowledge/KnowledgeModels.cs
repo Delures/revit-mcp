@@ -388,4 +388,94 @@ namespace RevitMCP.Shared.Knowledge
             writer.WriteEndArray();
         }
     }
+
+    /// <summary>Entry count per lifecycle status.</summary>
+    public class KnowledgeStatusCounts
+    {
+        public int Draft { get; set; }
+        public int Confirmed { get; set; }
+        public int Canonical { get; set; }
+        public int Conflicted { get; set; }
+        public int Archived { get; set; }
+        public int Total { get; set; }
+    }
+
+    /// <summary>Two entries that disagree and wait for a human decision.</summary>
+    public class HealthConflict
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Topic { get; set; } = string.Empty;
+        public List<string> With { get; set; } = new List<string>();
+    }
+
+    /// <summary>A group of entries similar enough to be folded into one.</summary>
+    public class HealthDuplicate
+    {
+        public string Keep { get; set; } = string.Empty;
+        public string KeepTopic { get; set; } = string.Empty;
+        public List<string> Drop { get; set; } = new List<string>();
+        public double Score { get; set; }
+    }
+
+    /// <summary>An entry that has not been used for a long time.</summary>
+    public class HealthStale
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Topic { get; set; } = string.Empty;
+        public int DaysSinceUse { get; set; }
+        public KnowledgeStatus Status { get; set; }
+    }
+
+    /// <summary>An error that was seen without a matching entry.</summary>
+    public class HealthGap
+    {
+        public string ExceptionType { get; set; } = string.Empty;
+        public string Member { get; set; } = string.Empty;
+        public string Sample { get; set; } = string.Empty;
+        public int Count { get; set; }
+        public DateTime LastSeen { get; set; }
+    }
+
+    /// <summary>Snapshot of the knowledge base health.</summary>
+    public class KnowledgeHealthReport
+    {
+        public bool IsEmpty { get; set; }
+        public KnowledgeStatusCounts ByStatus { get; set; } = new KnowledgeStatusCounts();
+        public List<HealthConflict> Conflicts { get; set; } = new List<HealthConflict>();
+        public List<HealthDuplicate> Duplicates { get; set; } = new List<HealthDuplicate>();
+        public List<HealthStale> Stale { get; set; } = new List<HealthStale>();
+        public List<HealthGap> Gaps { get; set; } = new List<HealthGap>();
+        public List<string> ProjectBound { get; set; } = new List<string>();
+        public int CanonChars { get; set; }
+        public DateTime GeneratedAt { get; set; }
+        public List<string> Recommendations { get; set; } = new List<string>();
+    }
+
+    /// <summary>One change that consolidation would make (or made, when applied).</summary>
+    public class ConsolidationAction
+    {
+        public string Kind { get; set; } = string.Empty;
+        public string Id { get; set; } = string.Empty;
+        public string Topic { get; set; } = string.Empty;
+        public List<string> Related { get; set; } = new List<string>();
+        public string Reason { get; set; } = string.Empty;
+    }
+
+    /// <summary>Result of a consolidation pass.</summary>
+    public class ConsolidationPlan
+    {
+        public bool DryRun { get; set; } = true;
+        public List<ConsolidationAction> Actions { get; set; } = new List<ConsolidationAction>();
+        public int Merged { get; set; }
+        public int Promoted { get; set; }
+        public int Demoted { get; set; }
+        public int Archived { get; set; }
+        public int Conflicted { get; set; }
+    }
+
+    /// <summary>Request for a consolidation pass.</summary>
+    public class ConsolidateKnowledgeRequest
+    {
+        public bool DryRun { get; set; } = true;
+    }
 }

@@ -169,16 +169,186 @@ namespace RevitMCP.Tests
         [Fact]
         public void RecordOutcome_IncrementsUsageCounters()
         {
-            var saved = _manager.RecordLesson(Lesson("Unbound curve", "Check IsBound before reading Curve.", "Annotations"));
+            var request = Lesson("Unbound curve", "Check IsBound before reading Curve.", "Annotations");
+            request.Symptoms = new List<string> { "The input curve is not bound." };
+            var saved = _manager.RecordLesson(request);
             string savedId = saved.Entry!.Id;
-            _manager.RecordOutcome(new[] { savedId }, true);
-            _manager.RecordOutcome(new[] { savedId }, false);
+
+            _manager.RecordOutcome(new[] { savedId }, true, "ArgumentException: The input curve is not bound.", null);
+            _manager.RecordOutcome(new[] { savedId }, false, "ArgumentException: The input curve is not bound.", null);
 
             var lesson = _manager.FindById(savedId);
             Assert.NotNull(lesson);
             Assert.Equal(2, lesson.Hits);
             Assert.Equal(1, lesson.Successes);
             Assert.Equal(1, lesson.Failures);
+        }
+
+        [Fact]
+        public void RecordOutcome_OnlyAttributesMatchingEntries()
+        {
+            var request = Lesson("Unbound curve", "Check IsBound before reading Curve.", "Annotations");
+            request.Symptoms = new List<string> { "The input curve is not bound." };
+            string savedId = _manager.RecordLesson(request).Entry!.Id;
+
+            _manager.RecordOutcome(new[] { savedId }, true, null, null);
+            var afterHit = _manager.FindById(savedId)!;
+            Assert.Equal(1, afterHit.Hits);
+            Assert.Equal(0, afterHit.Successes);
+
+            _manager.RecordOutcome(new[] { savedId }, false, "Some unrelated failure", "var x = 1;");
+            var afterMiss = _manager.FindById(savedId)!;
+            Assert.Equal(2, afterMiss.Hits);
+            Assert.Equal(0, afterMiss.Failures);
+
+            _manager.RecordOutcome(new[] { savedId }, false, "ArgumentException: The input curve is not bound.", null);
+            var afterMatch = _manager.FindById(savedId)!;
+            Assert.Equal(3, afterMatch.Hits);
+            Assert.Equal(1, afterMatch.Failures);
+        }
+
+        [Fact]
+        public void RegisterGap_CountsRepeatedUnknownErrors()
+        {
+            _manager.RegisterGap("ArgumentException: The input curve is not bound.", "var c = dim.Curve;");
+            _manager.RegisterGap("ArgumentException: The input curve is not bound.", "var c = dim.Curve;");
+
+            var gaps = _manager.GetGaps();
+            Assert.Single(gaps);
+            Assert.Equal(2, gaps[0].Count);
+            Assert.Equal("ArgumentException", gaps[0].ExceptionType);
+
+            var report = _manager.GetHealth();
+            Assert.Single(report.Gaps);
+            Assert.Contains(report.Recommendations, r => r.Contains("gap"));
+        }
+
+        [Fact]
+        public void GetHealth_ReportsDuplicatesConflictsAndCounts()
+        {
+            RecordNearDuplicatePair(out _, out _);
+
+            var report = _manager.GetHealth();
+
+            Assert.False(report.IsEmpty);
+            Assert.Equal(2, report.ByStatus.Total);
+            Assert.Single(report.Duplicates);
+            Assert.Equal(2, report.Duplicates[0].Drop.Count + 1);
+            Assert.NotNull(report.Recommendations);
+        }
+
+        [Fact]
+        public void Consolidate_DryRunReportsPlanWithoutWriting()
+        {
+            RecordNearDuplicatePair(out var first, out var second);
+
+            var plan = _manager.Consolidate(dryRun: true);
+
+            Assert.True(plan.DryRun);
+            Assert.Equal(1, plan.Merged);
+            Assert.Equal(KnowledgeStatus.Draft, _manager.FindById(first)!.Status);
+            Assert.Equal(KnowledgeStatus.Draft, _manager.FindById(second)!.Status);
+        }
+
+        [Fact]
+        public void Consolidate_MergesDuplicatesIntoNewestProvenEntry()
+        {
+            RecordNearDuplicatePair(out var first, out var second);
+            string keepId = _manager.GetHealth().Duplicates[0].Keep;
+
+            var plan = _manager.Consolidate(dryRun: false);
+
+            Assert.Equal(1, plan.Merged);
+            var keep = _manager.FindById(keepId)!;
+            var drop = _manager.FindById(keepId == first ? second : first)!;
+            Assert.Equal(KnowledgeStatus.Archived, drop.Status);
+            Assert.Equal(keepId, drop.SupersededBy);
+            Assert.Contains("Merged from", keep.Content);
+            Assert.True(File.Exists(Path.Combine(_tempDir, "index.json")));
+        }
+
+        [Fact]
+        public void Consolidate_PromotesProvenEntryToCanonical()
+        {
+            var request = Lesson("Bound curve rule", "Call MakeBound before reading Curve.", "Annotations", "reading dimension curves");
+            request.Symptoms = new List<string> { "The input curve is not bound." };
+            request.Rule = "Call MakeBound before reading Dimension.Curve.";
+            string id = _manager.RecordLesson(request).Entry!.Id;
+
+            for (int i = 0; i < 3; i++)
+            {
+                _manager.RecordOutcome(new[] { id }, true, "ArgumentException: The input curve is not bound.", null);
+            }
+
+            var plan = _manager.Consolidate(dryRun: false);
+
+            Assert.Equal(1, plan.Promoted);
+            Assert.Equal(KnowledgeStatus.Canonical, _manager.FindById(id)!.Status);
+            Assert.Contains("Call MakeBound before reading Dimension.Curve.", _manager.RenderCanon());
+        }
+
+        [Fact]
+        public void Consolidate_NeverPromotesProjectBoundRule()
+        {
+            var request = Lesson("Element 3522942 offset", "Element 3522942 needs 250.5 mm offset.", "Annotations", "offsetting this element");
+            request.Symptoms = new List<string> { "offset rejected" };
+            request.Rule = "Offset element 3522942 by 250.5 mm.";
+            string id = _manager.RecordLesson(request).Entry!.Id;
+
+            for (int i = 0; i < 3; i++)
+            {
+                _manager.RecordOutcome(new[] { id }, true, "offset rejected", null);
+            }
+
+            var plan = _manager.Consolidate(dryRun: false);
+
+            Assert.Equal(0, plan.Promoted);
+            Assert.NotEqual(KnowledgeStatus.Canonical, _manager.FindById(id)!.Status);
+            Assert.Contains(id, _manager.GetHealth().ProjectBound);
+        }
+
+        [Fact]
+        public void Consolidate_ArchivesDraftsNobodyUsed()
+        {
+            string id = _manager.RecordLesson(Lesson("Dead rule", "Nobody used this.", "General", "rare case")).Entry!.Id;
+
+            var plan = _manager.Consolidate(dryRun: false, now: DateTime.UtcNow.AddDays(120));
+
+            Assert.Equal(1, plan.Archived);
+            Assert.Equal(KnowledgeStatus.Archived, _manager.FindById(id)!.Status);
+            Assert.True(File.Exists(_manager.FindById(id)!.FilePath));
+        }
+
+        [Fact]
+        public void Consolidate_IsIdempotent()
+        {
+            RecordNearDuplicatePair(out _, out _);
+            _manager.Consolidate(dryRun: false);
+
+            var second = _manager.Consolidate(dryRun: false);
+
+            Assert.Equal(0, second.Merged);
+            Assert.Equal(0, second.Archived);
+        }
+
+        private void RecordNearDuplicatePair(out string first, out string second)
+        {
+            var a = Lesson(
+                "Dimension curve must be bound",
+                "Reading Dimension.Curve on an unbound line throws ArgumentException.",
+                "Annotations",
+                "reading dimension curves in plan");
+            a.Symptoms = new List<string> { "The input curve is not bound." };
+            first = _manager.RecordLesson(a).Entry!.Id;
+
+            var b = Lesson(
+                "Dimension curve must be bound before use",
+                "Reading Dimension.Curve on an unbound line throws ArgumentException.",
+                "Annotations",
+                "reading dimension curves in plan");
+            b.Symptoms = new List<string> { "The input curve is not bound." };
+            b.DistinctReason = "Second wording kept on purpose: the scope names the call order explicitly.";
+            second = _manager.RecordLesson(b).Entry!.Id;
         }
 
         [Fact]

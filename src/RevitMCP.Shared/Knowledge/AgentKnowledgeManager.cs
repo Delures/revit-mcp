@@ -19,6 +19,18 @@ namespace RevitMCP.Shared.Knowledge
         /// <summary>Rule similarity above which two scoped entries contradict each other.</summary>
         public const double ContradictionThreshold = 0.50;
 
+        /// <summary>Successful uses required before an entry is promoted to Canonical.</summary>
+        public const int PromotionSuccesses = 3;
+
+        /// <summary>Failure ratio above which an entry is demoted for review.</summary>
+        public const double DemotionFailureRatio = 0.40;
+
+        /// <summary>Uses required before the failure ratio is trusted.</summary>
+        public const int DemotionMinHits = 3;
+
+        /// <summary>Days without use after which an unconfirmed entry is archived.</summary>
+        public const int ArchiveAfterDays = 91;
+
         private readonly string _storageDir;
         private static readonly object _fileLock = new object();
 
@@ -149,27 +161,43 @@ namespace RevitMCP.Shared.Knowledge
 
             if (similar.Count > 0 && similar[0].Score >= ConflictThreshold)
             {
-                incoming.Status = KnowledgeStatus.Conflicted;
-                incoming.NeedsReview = true;
-                incoming.ConflictsWith = similar.Where(s => s.Score >= ConflictThreshold).Select(s => s.Id).ToList();
+                var against = all.FirstOrDefault(e => e.Id == similar[0].Id);
+                bool sameRule = against != null &&
+                                KnowledgeText.RuleSimilarity(incoming, against) >= ContradictionThreshold;
 
-                var against = all.FirstOrDefault(e => e.Id == incoming.ConflictsWith[0]);
-                if (against != null && KnowledgeText.RuleSimilarity(incoming, against) < ContradictionThreshold)
+                if (sameRule)
                 {
-                    // Same symptoms, different rule: the disagreement is real, both stay out of Canon.
-                    against.ConflictsWith = (against.ConflictsWith ?? new List<string>()).Union(new[] { incoming.Id }).ToList();
-                    against.NeedsReview = true;
-                    if (against.Status != KnowledgeStatus.Archived)
+                    // Same scope and the same rule: a duplicate, not a disagreement.
+                    // Consolidation folds it into the existing entry.
+                    incoming.NeedsReview = true;
+                    if (!string.IsNullOrWhiteSpace(request.DistinctReason))
                     {
-                        against.Status = KnowledgeStatus.Conflicted;
+                        incoming.DistinctReason = request.DistinctReason!.Trim();
+                    }
+                }
+                else
+                {
+                    incoming.Status = KnowledgeStatus.Conflicted;
+                    incoming.NeedsReview = true;
+                    incoming.ConflictsWith = similar.Where(s => s.Score >= ConflictThreshold).Select(s => s.Id).ToList();
+
+                    if (against != null)
+                    {
+                        // Same symptoms, different rule: the disagreement is real, both stay out of Canon.
+                        against.ConflictsWith = (against.ConflictsWith ?? new List<string>()).Union(new[] { incoming.Id }).ToList();
+                        against.NeedsReview = true;
+                        if (against.Status != KnowledgeStatus.Archived)
+                        {
+                            against.Status = KnowledgeStatus.Conflicted;
+                        }
+
+                        Save(against);
                     }
 
-                    Save(against);
-                }
-
-                if (!string.IsNullOrWhiteSpace(incoming.DistinctReason))
-                {
-                    incoming.DistinctReason = request.DistinctReason!.Trim();
+                    if (!string.IsNullOrWhiteSpace(incoming.DistinctReason))
+                    {
+                        incoming.DistinctReason = request.DistinctReason!.Trim();
+                    }
                 }
             }
             else if (!string.IsNullOrWhiteSpace(request.DistinctReason))
@@ -192,6 +220,16 @@ namespace RevitMCP.Shared.Knowledge
         /// <summary>Records the outcome of a task that used these entries (E6).</summary>
         public void RecordOutcome(IEnumerable<string> ids, bool success)
         {
+            RecordOutcome(ids, success, null, null);
+        }
+
+        /// <summary>
+        /// Records the outcome and attributes it only to entries whose symptom matched the
+        /// error or whose <see cref="KnowledgeLesson.CodeRef"/> appears in the executed code.
+        /// Other entries get a bare hit: they were shown, but the outcome says nothing about them.
+        /// </summary>
+        public void RecordOutcome(IEnumerable<string> ids, bool success, string? errorText, string? code)
+        {
             foreach (string id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var entry = FindById(id);
@@ -201,18 +239,546 @@ namespace RevitMCP.Shared.Knowledge
                 }
 
                 entry.Hits++;
-                if (success)
+                if (IsAttributed(entry, errorText, code))
                 {
-                    entry.Successes++;
-                }
-                else
-                {
-                    entry.Failures++;
+                    if (success)
+                    {
+                        entry.Successes++;
+                    }
+                    else
+                    {
+                        entry.Failures++;
+                    }
                 }
 
                 entry.LastUsedAt = DateTime.UtcNow;
                 Save(entry);
             }
+        }
+
+        private static bool IsAttributed(KnowledgeLesson entry, string? errorText, string? code)
+        {
+            if (!string.IsNullOrWhiteSpace(errorText) &&
+                entry.Symptoms.Any(s => KnowledgeText.SymptomMatches(s, errorText!)))
+            {
+                return true;
+            }
+
+            return !string.IsNullOrWhiteSpace(entry.CodeRef) &&
+                   !string.IsNullOrWhiteSpace(code) &&
+                   code!.IndexOf(entry.CodeRef!, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>Remembers an error that had no matching entry, so it can become a lesson.</summary>
+        public void RegisterGap(string? errorText, string? code)
+        {
+            if (string.IsNullOrWhiteSpace(errorText))
+            {
+                return;
+            }
+
+            var template = KnowledgeText.BuildGapTemplate(errorText, code);
+            string sample = FirstLine(errorText!);
+            var gaps = ReadGaps();
+            var gap = gaps.FirstOrDefault(g =>
+                string.Equals(g.ExceptionType, template.ExceptionType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(g.Member, template.Member, StringComparison.OrdinalIgnoreCase));
+
+            if (gap == null)
+            {
+                gap = new HealthGap
+                {
+                    ExceptionType = template.ExceptionType ?? string.Empty,
+                    Member = template.Member ?? string.Empty,
+                    Sample = sample
+                };
+                gaps.Add(gap);
+            }
+
+            gap.Count++;
+            gap.LastSeen = DateTime.UtcNow;
+            if (string.IsNullOrWhiteSpace(gap.Sample))
+            {
+                gap.Sample = sample;
+            }
+
+            WriteGaps(gaps);
+        }
+
+        public List<HealthGap> GetGaps()
+        {
+            return ReadGaps().OrderByDescending(g => g.Count).ThenBy(g => g.ExceptionType, StringComparer.Ordinal).ToList();
+        }
+
+        private List<HealthGap> ReadGaps()
+        {
+            string path = Path.Combine(_storageDir, "gaps.json");
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return new List<HealthGap>();
+                }
+
+                lock (_fileLock)
+                {
+                    string json = File.ReadAllText(path, Encoding.UTF8);
+                    return System.Text.Json.JsonSerializer.Deserialize<List<HealthGap>>(json) ?? new List<HealthGap>();
+                }
+            }
+            catch
+            {
+                return new List<HealthGap>();
+            }
+        }
+
+        private void WriteGaps(List<HealthGap> gaps)
+        {
+            string path = Path.Combine(_storageDir, "gaps.json");
+            var options = new System.Text.Json.JsonSerializerOptions { WriteIndented = true };
+            options.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+            string json = System.Text.Json.JsonSerializer.Serialize(gaps, options);
+            lock (_fileLock)
+            {
+                WriteAtomic(path, json);
+            }
+        }
+
+        private static string FirstLine(string text)
+        {
+            string line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? text.Trim();
+            return line.Length <= 300 ? line : line.Substring(0, 297) + "...";
+        }
+
+        /// <summary>Snapshot of the knowledge base: duplicates, conflicts, stale entries, gaps.</summary>
+        public KnowledgeHealthReport GetHealth(DateTime? now = null)
+        {
+            DateTime reference = now ?? DateTime.UtcNow;
+            var all = GetAllLessons();
+            var report = new KnowledgeHealthReport { GeneratedAt = reference };
+
+            foreach (var entry in all)
+            {
+                report.ByStatus.Total++;
+                switch (entry.Status)
+                {
+                    case KnowledgeStatus.Draft: report.ByStatus.Draft++; break;
+                    case KnowledgeStatus.Confirmed: report.ByStatus.Confirmed++; break;
+                    case KnowledgeStatus.Canonical: report.ByStatus.Canonical++; break;
+                    case KnowledgeStatus.Conflicted: report.ByStatus.Conflicted++; break;
+                    case KnowledgeStatus.Archived: report.ByStatus.Archived++; break;
+                }
+            }
+
+            report.IsEmpty = all.Count == 0;
+
+            report.Conflicts = all
+                .Where(e => e.Status == KnowledgeStatus.Conflicted || (e.ConflictsWith != null && e.ConflictsWith.Count > 0))
+                .OrderBy(e => e.Id, StringComparer.Ordinal)
+                .Select(e => new HealthConflict { Id = e.Id, Topic = e.Topic, With = e.ConflictsWith ?? new List<string>() })
+                .ToList();
+
+            report.Duplicates = FindDuplicateClusters(all);
+
+            report.Stale = all
+                .Where(e => e.Status == KnowledgeStatus.Draft || e.Status == KnowledgeStatus.Conflicted)
+                .Where(e => string.IsNullOrWhiteSpace(e.SupersededBy))
+                .Select(e => new { Entry = e, Days = (int)(reference - LastTouched(e)).TotalDays })
+                .Where(x => x.Days >= ArchiveAfterDays)
+                .OrderByDescending(x => x.Days)
+                .Select(x => new HealthStale { Id = x.Entry.Id, Topic = x.Entry.Topic, DaysSinceUse = x.Days, Status = x.Entry.Status })
+                .ToList();
+
+            report.Gaps = GetGaps();
+            report.ProjectBound = all
+                .Where(e => e.Status != KnowledgeStatus.Archived && string.IsNullOrWhiteSpace(e.SupersededBy))
+                .Where(e => KnowledgeText.LooksProjectSpecific(e.EffectiveRule))
+                .Select(e => e.Id)
+                .ToList();
+
+            report.CanonChars = RenderCanon(3200).Length;
+
+            AddRecommendations(report);
+            return report;
+        }
+
+        /// <summary>Folds duplicates, settles conflicts, promotes proven entries and archives dead ones.</summary>
+        public ConsolidationPlan Consolidate(bool dryRun = true, DateTime? now = null)
+        {
+            DateTime reference = now ?? DateTime.UtcNow;
+            var plan = new ConsolidationPlan { DryRun = dryRun };
+            var all = GetAllLessons()
+                .Where(e => e.Status != KnowledgeStatus.Archived && string.IsNullOrWhiteSpace(e.SupersededBy))
+                .OrderBy(e => e.Id, StringComparer.Ordinal)
+                .ToList();
+
+            // 1. Duplicates: keep the proven entry, fold the rest into it.
+            foreach (var cluster in FindDuplicateClusters(all))
+            {
+                var losers = cluster.Drop.Select(id => all.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase)))
+                    .Where(e => e != null)
+                    .Select(e => e!)
+                    .ToList();
+                if (losers.Count == 0)
+                {
+                    continue;
+                }
+
+                plan.Merged += losers.Count;
+                plan.Actions.Add(new ConsolidationAction
+                {
+                    Kind = "merged",
+                    Id = cluster.Keep,
+                    Topic = cluster.KeepTopic,
+                    Related = cluster.Drop,
+                    Reason = "similarity " + cluster.Score.ToString("0.00", CultureInfo.InvariantCulture) + " >= " + ReviewThreshold.ToString("0.00", CultureInfo.InvariantCulture)
+                });
+
+                if (dryRun)
+                {
+                    continue;
+                }
+
+                var winner = all.First(e => string.Equals(e.Id, cluster.Keep, StringComparison.OrdinalIgnoreCase));
+                foreach (var loser in losers)
+                {
+                    winner.Content = AppendSection(winner.Content, "Merged from " + loser.Topic, loser.Content, loser.Rule);
+                    winner.AppliesWhen = winner.AppliesWhen.Union(loser.AppliesWhen, StringComparer.OrdinalIgnoreCase).ToList();
+                    winner.Symptoms = winner.Symptoms.Union(loser.Symptoms, StringComparer.OrdinalIgnoreCase).ToList();
+                    winner.RevitVersions = winner.RevitVersions.Union(loser.RevitVersions, StringComparer.OrdinalIgnoreCase).ToList();
+                    loser.Status = KnowledgeStatus.Archived;
+                    loser.SupersededBy = winner.Id;
+                    loser.UpdatedAt = reference;
+                    Save(loser);
+                }
+
+                winner.UpdatedAt = reference;
+                Save(winner);
+            }
+
+            // 2. Conflicts: same scope, opposite rules.
+            var live = all.Where(e => e.Status != KnowledgeStatus.Archived).ToList();
+            for (int i = 0; i < live.Count; i++)
+            {
+                for (int j = i + 1; j < live.Count; j++)
+                {
+                    var a = live[i];
+                    var b = live[j];
+                    if (!SharesScope(a, b) || KnowledgeText.RuleSimilarity(a, b) >= ContradictionThreshold)
+                    {
+                        continue;
+                    }
+
+                    bool alreadyPaired = (a.ConflictsWith ?? new List<string>()).Contains(b.Id, StringComparer.OrdinalIgnoreCase) &&
+                                         (b.ConflictsWith ?? new List<string>()).Contains(a.Id, StringComparer.OrdinalIgnoreCase);
+                    if (alreadyPaired)
+                    {
+                        continue;
+                    }
+
+                    plan.Conflicted++;
+                    plan.Actions.Add(new ConsolidationAction
+                    {
+                        Kind = "conflicted",
+                        Id = a.Id,
+                        Topic = a.Topic,
+                        Related = new List<string> { b.Id },
+                        Reason = "same scope, different rules"
+                    });
+
+                    if (dryRun)
+                    {
+                        continue;
+                    }
+
+                    a.ConflictsWith = (a.ConflictsWith ?? new List<string>()).Union(new[] { b.Id }).ToList();
+                    b.ConflictsWith = (b.ConflictsWith ?? new List<string>()).Union(new[] { a.Id }).ToList();
+                    a.Status = KnowledgeStatus.Conflicted;
+                    b.Status = KnowledgeStatus.Conflicted;
+                    a.NeedsReview = true;
+                    b.NeedsReview = true;
+                    a.UpdatedAt = reference;
+                    b.UpdatedAt = reference;
+                    Save(a);
+                    Save(b);
+                }
+            }
+
+            // 3. Promotion: a proven entry becomes Canonical, a single success confirms it.
+            foreach (var entry in live.Where(e => e.Status != KnowledgeStatus.Conflicted && e.Status != KnowledgeStatus.Archived))
+            {
+                if (entry.Failures != 0)
+                {
+                    continue;
+                }
+
+                bool conflicted = (entry.ConflictsWith ?? new List<string>()).Count > 0;
+                bool projectBound = KnowledgeText.LooksProjectSpecific(entry.EffectiveRule);
+
+                if (entry.Successes >= PromotionSuccesses && !conflicted && !projectBound && entry.Status != KnowledgeStatus.Canonical)
+                {
+                    plan.Promoted++;
+                    plan.Actions.Add(new ConsolidationAction
+                    {
+                        Kind = "promoted",
+                        Id = entry.Id,
+                        Topic = entry.Topic,
+                        Reason = "successes " + entry.Successes + ", failures 0"
+                    });
+
+                    if (!dryRun)
+                    {
+                        entry.Status = KnowledgeStatus.Canonical;
+                        entry.UpdatedAt = reference;
+                        Save(entry);
+                    }
+
+                    continue;
+                }
+
+                if (entry.Successes >= 1 && entry.Status == KnowledgeStatus.Draft && !conflicted)
+                {
+                    plan.Actions.Add(new ConsolidationAction
+                    {
+                        Kind = "confirmed",
+                        Id = entry.Id,
+                        Topic = entry.Topic,
+                        Reason = "successes " + entry.Successes + ", failures 0"
+                    });
+
+                    if (!dryRun)
+                    {
+                        entry.Status = KnowledgeStatus.Confirmed;
+                        entry.UpdatedAt = reference;
+                        Save(entry);
+                    }
+                }
+            }
+
+            // 4. Demotion: a rule that keeps failing goes back to review.
+            foreach (var entry in live.Where(e => e.Hits >= DemotionMinHits && e.Status != KnowledgeStatus.Archived))
+            {
+                double ratio = entry.Hits == 0 ? 0 : (double)entry.Failures / entry.Hits;
+                if (ratio <= DemotionFailureRatio || entry.Status == KnowledgeStatus.Conflicted)
+                {
+                    continue;
+                }
+
+                plan.Demoted++;
+                plan.Actions.Add(new ConsolidationAction
+                {
+                    Kind = "demoted",
+                    Id = entry.Id,
+                    Topic = entry.Topic,
+                    Reason = "failures " + entry.Failures + " of " + entry.Hits + " uses"
+                });
+
+                if (!dryRun)
+                {
+                    entry.Status = KnowledgeStatus.Draft;
+                    entry.NeedsReview = true;
+                    entry.UpdatedAt = reference;
+                    Save(entry);
+                }
+            }
+
+            // 5. Archive: never proven, not used for a quarter.
+            foreach (var entry in live)
+            {
+                if (entry.Status != KnowledgeStatus.Draft && entry.Status != KnowledgeStatus.Conflicted)
+                {
+                    continue;
+                }
+
+                if (entry.Successes > 0 || (entry.Hits > 0 && entry.Status == KnowledgeStatus.Conflicted))
+                {
+                    continue;
+                }
+
+                int days = (int)(reference - LastTouched(entry)).TotalDays;
+                if (days < ArchiveAfterDays)
+                {
+                    continue;
+                }
+
+                plan.Archived++;
+                plan.Actions.Add(new ConsolidationAction
+                {
+                    Kind = "archived",
+                    Id = entry.Id,
+                    Topic = entry.Topic,
+                    Reason = "not used for " + days + " days"
+                });
+
+                if (!dryRun)
+                {
+                    entry.Status = KnowledgeStatus.Archived;
+                    entry.UpdatedAt = reference;
+                    Save(entry);
+                }
+            }
+
+            if (!dryRun)
+            {
+                RebuildIndex(reference);
+            }
+
+            return plan;
+        }
+
+        /// <summary>Rewrites index.json from the Markdown files. The index is never the source of truth.</summary>
+        public string RebuildIndex(DateTime? now = null)
+        {
+            var all = GetAllLessons();
+            var index = all.Select(e => new
+            {
+                id = e.Id,
+                file = Path.GetFileName(e.FilePath),
+                key = e.Key,
+                status = e.Status.ToString(),
+                hits = e.Hits,
+                successes = e.Successes,
+                failures = e.Failures,
+                updatedAt = e.UpdatedAt
+            }).ToList();
+
+            string path = Path.Combine(_storageDir, "index.json");
+            var options = new System.Text.Json.JsonSerializerOptions { WriteIndented = true };
+            string json = System.Text.Json.JsonSerializer.Serialize(
+                new { generatedAt = now ?? DateTime.UtcNow, entries = index },
+                options);
+
+            lock (_fileLock)
+            {
+                WriteAtomic(path, json);
+            }
+
+            return path;
+        }
+
+        private static void AddRecommendations(KnowledgeHealthReport report)
+        {
+            if (report.Conflicts.Count > 0)
+            {
+                report.Recommendations.Add("Resolve " + report.Conflicts.Count + " conflict(s): keep one rule per scope, then merge or archive the other.");
+            }
+
+            if (report.Duplicates.Count > 0)
+            {
+                report.Recommendations.Add("Run consolidate_knowledge to fold " + report.Duplicates.Sum(d => d.Drop.Count) + " duplicate(s) into their best entry.");
+            }
+
+            if (report.Gaps.Count > 0)
+            {
+                report.Recommendations.Add("Turn the " + report.Gaps.Count + " recorded gap(s) into lessons: the error was seen but no rule covers it.");
+            }
+
+            if (report.ProjectBound.Count > 0)
+            {
+                report.Recommendations.Add("These entries contain element ids or coordinates and will never be promoted: " + string.Join(", ", report.ProjectBound));
+            }
+
+            if (report.Stale.Count > 0)
+            {
+                report.Recommendations.Add(report.Stale.Count + " draft(s) have not been used for " + ArchiveAfterDays + " days and can be archived.");
+            }
+
+            if (report.ByStatus.Total > 0 && report.CanonChars > 2800)
+            {
+                report.Recommendations.Add("Canon uses " + report.CanonChars + " of 3200 characters; tighten the rules or archive dead entries.");
+            }
+        }
+
+        private static List<HealthDuplicate> FindDuplicateClusters(IEnumerable<KnowledgeLesson> entries)
+        {
+            var pool = entries
+                .Where(e => e.Status != KnowledgeStatus.Archived && string.IsNullOrWhiteSpace(e.SupersededBy))
+                .OrderBy(e => e.Id, StringComparer.Ordinal)
+                .ToList();
+
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var clusters = new List<HealthDuplicate>();
+
+            foreach (var seed in pool)
+            {
+                if (visited.Contains(seed.Id))
+                {
+                    continue;
+                }
+
+                var group = pool
+                    .Where(e => !visited.Contains(e.Id))
+                    .Select(e => new { Entry = e, Score = Math.Round(KnowledgeText.Similarity(seed, e), 3) })
+                    .Where(x => x.Score >= ReviewThreshold)
+                    .ToList();
+
+                if (group.Count < 2)
+                {
+                    continue;
+                }
+
+                var ranked = group
+                    .OrderByDescending(x => x.Entry.Successes)
+                    .ThenByDescending(x => x.Entry.UpdatedAt)
+                    .ThenBy(x => x.Entry.Id, StringComparer.Ordinal)
+                    .ToList();
+
+                var keep = ranked[0].Entry;
+                visited.Add(keep.Id);
+                var drop = new List<string>();
+                foreach (var item in ranked.Skip(1))
+                {
+                    visited.Add(item.Entry.Id);
+                    drop.Add(item.Entry.Id);
+                }
+
+                clusters.Add(new HealthDuplicate
+                {
+                    Keep = keep.Id,
+                    KeepTopic = keep.Topic,
+                    Drop = drop,
+                    Score = ranked[0].Score
+                });
+            }
+
+            return clusters;
+        }
+
+        private static bool SharesScope(KnowledgeLesson a, KnowledgeLesson b)
+        {
+            bool sameScope = a.AppliesWhen.Any(x => b.AppliesWhen.Any(y => string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase)));
+            if (!sameScope)
+            {
+                return false;
+            }
+
+            if (a.Symptoms.Count == 0 || b.Symptoms.Count == 0)
+            {
+                return true;
+            }
+
+            return a.Symptoms.Any(x => b.Symptoms.Any(y => string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase)));
+        }
+
+        private static DateTime LastTouched(KnowledgeLesson entry)
+        {
+            if (entry.LastUsedAt.HasValue && entry.LastUsedAt.Value > DateTime.MinValue)
+            {
+                return entry.LastUsedAt.Value;
+            }
+
+            if (entry.UpdatedAt > DateTime.MinValue)
+            {
+                return entry.UpdatedAt;
+            }
+
+            return DateTime.TryParse(
+                       entry.Created,
+                       CultureInfo.InvariantCulture,
+                       DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                       out var created)
+                ? created
+                : DateTime.UtcNow;
         }
 
         public KnowledgeLesson? FindById(string id)
@@ -476,26 +1042,56 @@ namespace RevitMCP.Shared.Knowledge
             string temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temp, text, new UTF8Encoding(false));
 
-            if (File.Exists(filePath))
+            // Two CLI processes may write the same file: retry briefly instead of dropping the write.
+            for (int attempt = 0; attempt < 8; attempt++)
             {
                 try
                 {
-                    File.Replace(temp, filePath, null);
+                    if (File.Exists(filePath))
+                    {
+                        File.Replace(temp, filePath, null);
+                    }
+                    else
+                    {
+                        File.Move(temp, filePath);
+                    }
+
                     return;
                 }
                 catch (IOException)
                 {
-                    // Fall through to the delete+move path (e.g. file locked by another process).
+                    System.Threading.Thread.Sleep(40);
                 }
                 catch (PlatformNotSupportedException)
                 {
-                    // Same fallback.
+                    System.Threading.Thread.Sleep(40);
                 }
-
-                File.Delete(filePath);
             }
 
-            File.Move(temp, filePath);
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    File.Replace(temp, filePath, null);
+                }
+                else
+                {
+                    File.Move(temp, filePath);
+                }
+            }
+            catch
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch
+                {
+                    // The previous file stays intact: that is the safe outcome.
+                }
+
+                throw;
+            }
         }
 
         private static KnowledgeLesson? ParseLessonFile(string filePath)

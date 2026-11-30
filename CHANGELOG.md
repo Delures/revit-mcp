@@ -10,11 +10,16 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - `record_lesson` v2: structured fields (`appliesWhen`, `symptoms`, `cause`, `rule`, `codeRef`), duplicate gate (`needs_resolution`), explicit `mergeInto`, conflict detection (`conflict`, both entries leave Canon) and `distinctReason`.
 - Retrieval scoring by symptom match, token coverage, category, API symbols and recency; `knowledgeGap` with a pre-filled template when a failure matches nothing.
 - Outcome feedback: ids injected into an `execute_csharp` call get `hits`/`successes`/`failures` counters.
+- `knowledge_health` — status counts, duplicate clusters, unresolved conflicts, stale drafts, recorded gaps and project-bound entries, with recommendations.
+- `consolidate_knowledge` — deterministic pass that merges duplicates, flags contradictory rules, confirms entries with a proven success, demotes rules that keep failing and archives drafts unused for 91 days; `dryRun` by default, writes only on `dryRun: false`.
+- `gaps.json` records error signatures that matched no lesson, so uncovered failures can become lessons; `index.json` is rebuilt from the Markdown files after a consolidation pass.
 - `instructions` in the MCP `initialize` response describe the memory protocol.
 
 ### Changed
 - `execute_csharp` failures are now returned as the same JSON envelope as successes with `isError: true`, instead of a flat `Script failed (...)` line. Clients that matched the old text must read `errorCode` and `errorMessage`.
-- 23 native tools (was 22).
+- 25 native tools (was 22).
+- Outcome counters are attributed: an entry gets `successes`/`failures` only when its symptom matched the error text or its `codeRef` appears in the executed code; other injected entries get a bare `hits`.
+- Two entries with the same scope and a similar rule are treated as duplicates (`needs_review`) instead of conflicts, so consolidation can merge them.
 
 ### Fixed
 - Memory was blind on an existing knowledge base: `RenderCanon` only emitted entries marked `Canonical`, which no legacy lesson ever is, and it was evaluated only after a lesson had matched. Canon is now built from every non-conflicted entry before matching, so rules recorded by older versions reach the agent on the first call.
