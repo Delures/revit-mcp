@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace RevitMCP.Shared.Knowledge
@@ -25,6 +26,7 @@ namespace RevitMCP.Shared.Knowledge
         public string Category { get; set; } = "General";
 
         [JsonPropertyName("revitVersions")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string> RevitVersions { get; set; } = new List<string>();
 
         [JsonPropertyName("created")]
@@ -42,9 +44,11 @@ namespace RevitMCP.Shared.Knowledge
         public string? Key { get; set; }
 
         [JsonPropertyName("appliesWhen")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string> AppliesWhen { get; set; } = new List<string>();
 
         [JsonPropertyName("symptoms")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string> Symptoms { get; set; } = new List<string>();
 
         [JsonPropertyName("cause")]
@@ -110,10 +114,37 @@ namespace RevitMCP.Shared.Knowledge
                 }
 
                 string body = Content ?? string.Empty;
-                int cut = body.IndexOf("\n\n", StringComparison.Ordinal);
-                string first = cut > 0 ? body.Substring(0, cut) : body;
-                first = first.Trim();
-                return first.Length > 400 ? first.Substring(0, 400) : first;
+
+                // Skip markdown headings and blank lines: legacy lessons start with "### Проблема".
+                var lines = new List<string>();
+                foreach (string raw in body.Replace("\r\n", "\n").Split('\n'))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0)
+                    {
+                        if (lines.Count > 0)
+                        {
+                            break;
+                        }
+
+                        continue;
+                    }
+
+                    if (line.StartsWith("#", StringComparison.Ordinal) || line.StartsWith("```", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    lines.Add(line);
+                }
+
+                string first = string.Join(" ", lines).Trim();
+                if (first.Length == 0)
+                {
+                    first = body.Trim();
+                }
+
+                return first.Length > 240 ? first.Substring(0, 237) + "..." : first;
             }
         }
 
@@ -133,12 +164,15 @@ namespace RevitMCP.Shared.Knowledge
         public string Category { get; set; } = "General";
 
         [JsonPropertyName("revitVersions")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string>? RevitVersions { get; set; }
 
         [JsonPropertyName("appliesWhen")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string>? AppliesWhen { get; set; }
 
         [JsonPropertyName("symptoms")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string>? Symptoms { get; set; }
 
         [JsonPropertyName("cause")]
@@ -206,6 +240,7 @@ namespace RevitMCP.Shared.Knowledge
         public string? ErrorText { get; set; }
 
         [JsonPropertyName("categories")]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string>? Categories { get; set; }
 
         [JsonPropertyName("limit")]
@@ -243,6 +278,7 @@ namespace RevitMCP.Shared.Knowledge
 
         [JsonPropertyName("symptoms")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonConverter(typeof(StringListConverter))]
         public List<string>? Symptoms { get; set; }
 
         [JsonPropertyName("status")]
@@ -295,5 +331,61 @@ namespace RevitMCP.Shared.Knowledge
 
         [JsonPropertyName("injectedChars")]
         public int InjectedChars { get; set; }
+    }
+}
+
+namespace RevitMCP.Shared.Knowledge
+{
+    /// <summary>
+    /// Accepts either a JSON string or an array of strings for list fields, because agents
+    /// routinely pass a single error line as a plain string.
+    /// </summary>
+    public sealed class StringListConverter : JsonConverter<List<string>>
+    {
+        public override List<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var list = new List<string>();
+
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                string? single = reader.GetString();
+                if (!string.IsNullOrWhiteSpace(single))
+                {
+                    list.Add(single!);
+                }
+
+                return list;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                throw new JsonException("Expected a string or an array of strings.");
+            }
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    string? value = reader.GetString();
+                    if (!string.IsNullOrWhiteSpace(value))
+                    {
+                        list.Add(value!);
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        public override void Write(Utf8JsonWriter writer, List<string> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            foreach (string item in value)
+            {
+                writer.WriteStringValue(item);
+            }
+
+            writer.WriteEndArray();
+        }
     }
 }

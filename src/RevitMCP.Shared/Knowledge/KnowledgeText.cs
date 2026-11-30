@@ -197,11 +197,21 @@ namespace RevitMCP.Shared.Knowledge
                 }
             }
 
-            var symbols = Symbols(code);
-            if (symbols.Count > 0)
+            IEnumerable<string> symbols = Symbols(code);
+            if (!symbols.Any() && !string.IsNullOrWhiteSpace(errorText))
             {
-                template.Member = symbols.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).First();
-                foreach (string s in symbols.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).Take(3))
+                symbols = Symbols(errorText);
+            }
+
+            var symbolList = symbols
+                .Where(s => !s.EndsWith("Exception", StringComparison.OrdinalIgnoreCase))
+                .Where(s => !s.EndsWith("Error", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (symbolList.Count > 0)
+            {
+                template.Member = symbolList.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).First();
+                foreach (string s in symbolList.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).Take(3))
                 {
                     template.SuggestedSymptoms.Add(s);
                 }

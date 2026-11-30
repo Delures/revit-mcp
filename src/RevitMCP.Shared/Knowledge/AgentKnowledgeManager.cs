@@ -288,9 +288,12 @@ namespace RevitMCP.Shared.Knowledge
         public string RenderCanon(int maxChars = 2000, string? targetRevitVersion = null)
         {
             var canon = GetAllLessons()
-                .Where(l => l.Status == KnowledgeStatus.Canonical && string.IsNullOrWhiteSpace(l.SupersededBy))
+                .Where(l => l.Status != KnowledgeStatus.Archived && l.Status != KnowledgeStatus.Conflicted)
+                .Where(l => string.IsNullOrWhiteSpace(l.SupersededBy))
                 .Where(l => IsVersionApplicable(l, targetRevitVersion))
-                .OrderByDescending(l => l.Successes)
+                .OrderByDescending(l => l.Status == KnowledgeStatus.Canonical)
+                .ThenByDescending(l => l.Status == KnowledgeStatus.Confirmed)
+                .ThenByDescending(l => l.Successes)
                 .ThenByDescending(l => l.UpdatedAt)
                 .ToList();
 
