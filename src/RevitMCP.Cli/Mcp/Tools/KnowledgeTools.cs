@@ -201,4 +201,80 @@ namespace RevitMCP.Cli.Mcp.Tools
             return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(injection.Envelope, context.JsonOptions)));
         }
     }
+
+    public class KnowledgeHealthTool : IMcpTool
+    {
+        public string Name => "knowledge_health";
+        public string Description =>
+            "Report the state of long-term memory: counts per status, unresolved conflicts, duplicate clusters, " +
+            "stale drafts, errors that no lesson covers, and entries tied to one project. Run it before a big task " +
+            "and after a consolidation pass.";
+
+        public object InputSchema => new
+        {
+            type = "object",
+            properties = new
+            {
+                now = new
+                {
+                    type = "string",
+                    description = "Optional ISO-8601 reference time for deterministic reports; defaults to the current time."
+                }
+            }
+        };
+
+        public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        {
+            DateTime? now = null;
+            string? raw = arguments?["now"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(raw) && DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+            {
+                now = parsed;
+            }
+
+            var report = context.KnowledgeManager.GetHealth(now);
+            return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(report, context.JsonOptions)));
+        }
+    }
+
+    public class ConsolidateKnowledgeTool : IMcpTool
+    {
+        public string Name => "consolidate_knowledge";
+        public string Description =>
+            "Tidy long-term memory: merge duplicate entries, flag contradictory rules, confirm proven lessons, " +
+            "demote rules that keep failing and archive drafts nobody used. Runs as a dry run unless you pass " +
+            "dryRun = false, so the plan can be reviewed first.";
+
+        public object InputSchema => new
+        {
+            type = "object",
+            properties = new
+            {
+                dryRun = new
+                {
+                    type = "boolean",
+                    description = "When true (default) only the plan is returned and nothing is written."
+                },
+                now = new
+                {
+                    type = "string",
+                    description = "Optional ISO-8601 reference time for deterministic results."
+                }
+            }
+        };
+
+        public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        {
+            bool dryRun = arguments?["dryRun"]?.GetValue<bool>() ?? true;
+            DateTime? now = null;
+            string? raw = arguments?["now"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(raw) && DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+            {
+                now = parsed;
+            }
+
+            var plan = context.KnowledgeManager.Consolidate(dryRun, now);
+            return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(plan, context.JsonOptions)));
+        }
+    }
 }

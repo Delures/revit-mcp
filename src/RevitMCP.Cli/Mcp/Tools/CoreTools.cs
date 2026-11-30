@@ -173,7 +173,16 @@ namespace RevitMCP.Cli.Mcp.Tools
 
                 if (injection.InjectedIds.Count > 0)
                 {
-                    context.KnowledgeManager.RecordOutcome(injection.InjectedIds, result.Success);
+                    context.KnowledgeManager.RecordOutcome(
+                        injection.InjectedIds,
+                        result.Success,
+                        result.ErrorMessage,
+                        code);
+                }
+
+                if (!result.Success && envelope.KnowledgeGap)
+                {
+                    context.KnowledgeManager.RegisterGap(result.ErrorMessage, code);
                 }
             }
             catch (Exception)
