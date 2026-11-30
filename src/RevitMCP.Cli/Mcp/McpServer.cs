@@ -13,6 +13,19 @@ namespace RevitMCP.Cli.Mcp
 {
     public class McpServer
     {
+        /// <summary>Protocol sent in initialize: the agent learns that memory is enforced, not optional.</summary>
+        private const string MemoryInstructions =
+            "You have long-term memory in Revit MCP. Every execute_csharp response carries a 'knowledge' object: " +
+            "'canon' (rules that always apply) and 'lessons' (entries that matched your code or the error text). " +
+            "Read them before improvising - they encode failures of this exact API.\n" +
+            "When a call fails and 'knowledgeGap' is true, the failure is new to memory: call record_lesson with " +
+            "symptoms = the exact exception text, appliesWhen = the scope (category, view, scale, Revit version), " +
+            "cause = why it happened, rule = what to do instead.\n" +
+            "Record rules for a class of tasks, never one-off project data (element ids, coordinates, GUIDs). " +
+            "Similar entries are rejected with 'needs_resolution': then pass mergeInto to update the existing entry, " +
+            "or distinctReason explaining why both are needed.\n" +
+            "Before a non-trivial task, recall_knowledge with the task text returns the same ranked view on demand.";
+
         private readonly RevitSessionRouter _router = new();
         private readonly AgentKnowledgeManager _knowledgeManager = new();
         private readonly McpToolRegistry _toolRegistry;
@@ -98,7 +111,8 @@ namespace RevitMCP.Cli.Mcp
                         {
                             name = "revit-mcp",
                             version = VersionInfo.Current
-                        }
+                        },
+                        instructions = MemoryInstructions
                     });
 
                 case "ping":

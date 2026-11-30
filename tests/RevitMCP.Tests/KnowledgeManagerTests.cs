@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using RevitMCP.Shared.Knowledge;
@@ -25,6 +26,17 @@ namespace RevitMCP.Tests
             }
         }
 
+        private static RecordLessonRequest Lesson(string topic, string content, string category = "Geometry", params string[] appliesWhen)
+        {
+            return new RecordLessonRequest
+            {
+                Topic = topic,
+                Category = category,
+                Content = content,
+                AppliesWhen = appliesWhen.Length > 0 ? appliesWhen.ToList() : new List<string> { "general Revit API work" }
+            };
+        }
+
         [Fact]
         public void RecordLesson_CreatesMarkdownFileWithFrontmatter()
         {
@@ -32,12 +44,15 @@ namespace RevitMCP.Tests
             {
                 Topic = "Wall Creation Coordinates",
                 Category = "Geometry",
-                RevitVersions = new System.Collections.Generic.List<string> { "2024", "2025" },
+                RevitVersions = new List<string> { "2024", "2025" },
+                AppliesWhen = new List<string> { "creating walls from numeric input" },
                 Content = "### Проблема\nКоординаты в Revit API задаются в футах, а не миллиметрах.\n### Решение\nВсегда делить на 304.8."
             };
 
-            var lesson = _manager.RecordLesson(request);
+            var result = _manager.RecordLesson(request);
+            var lesson = result.Entry;
 
+            Assert.Equal("created", result.Status);
             Assert.NotNull(lesson);
             Assert.Equal("Wall Creation Coordinates", lesson.Topic);
             Assert.Equal("Geometry", lesson.Category);
@@ -48,24 +63,88 @@ namespace RevitMCP.Tests
             Assert.Contains("topic: \"Wall Creation Coordinates\"", fileContent);
             Assert.Contains("category: \"Geometry\"", fileContent);
             Assert.Contains("Координаты в Revit API задаются в футах", fileContent);
+            Assert.Contains("appliesWhen:", fileContent);
+        }
+
+        [Fact]
+        public void RecordLesson_RejectsLessonWithoutScope()
+        {
+            var result = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Something happened",
+                Category = "General",
+                Content = "No scope at all."
+            });
+
+            Assert.Equal("rejected", result.Status);
+            Assert.Contains("missing_scope", result.Reasons);
+            Assert.Empty(_manager.GetAllLessons());
+        }
+
+        [Fact]
+        public void RecordLesson_RequiresResolutionForSimilarEntry()
+        {
+            var first = _manager.RecordLesson(Lesson(
+                "Dimension.Curve requires bound curve",
+                "The getter Dimension.Curve throws ArgumentException on unbound lines.",
+                "Annotations",
+                "reading dimension geometry"));
+            Assert.Equal("created", first.Status);
+
+            var second = _manager.RecordLesson(Lesson(
+                "Dimension.Curve requires bound curve",
+                "The getter Dimension.Curve throws ArgumentException when the line is unbounded.",
+                "Annotations",
+                "reading dimension geometry"));
+            Assert.Equal("needs_resolution", second.Status);
+            Assert.NotEmpty(second.Similar);
+            Assert.Equal(first.Entry!.Id, second.Similar[0].Id);
+            Assert.Null(second.Entry);
+
+            var accepted = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Dimension.Curve requires bound curve",
+                Category = "Annotations",
+                Content = "Same symptom, but also applies to SpotDimension segments.",
+                AppliesWhen = new List<string> { "reading dimension geometry" },
+                DistinctReason = "Covers SpotDimension segment access, not only Dimension.Curve."
+            });
+            Assert.NotEqual("needs_resolution", accepted.Status);
+            Assert.NotNull(accepted.Entry);
+        }
+
+        [Fact]
+        public void RecordLesson_MergeIntoUpdatesExistingEntry()
+        {
+            var first = _manager.RecordLesson(Lesson(
+                "Duplicate mark warning",
+                "DuplicateMark warnings are suppressed by DeleteWarning.",
+                "Transactions",
+                "inserting elements with duplicate marks"));
+            Assert.Equal("created", first.Status);
+
+            var merged = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Duplicate mark warning",
+                Category = "Transactions",
+                Content = "Also applies to copied elements after CopyElements.",
+                AppliesWhen = new List<string> { "inserting elements with duplicate marks" },
+                MergeInto = first.Entry!.Id
+            });
+
+            Assert.Equal("merged", merged.Status);
+            Assert.Equal(first.Entry!.Id, merged.Entry!.Id);
+
+            var lessons = _manager.GetAllLessons();
+            Assert.Single(lessons);
+            Assert.Contains("CopyElements", lessons[0].Content);
         }
 
         [Fact]
         public void Query_FindsLessonsByKeyword()
         {
-            _manager.RecordLesson(new RecordLessonRequest
-            {
-                Topic = "Duplicate Mark Warning",
-                Category = "Transactions",
-                Content = "Предупреждение DuplicateMark подавляется через DeleteWarning."
-            });
-
-            _manager.RecordLesson(new RecordLessonRequest
-            {
-                Topic = "Column Insertion",
-                Category = "Geometry",
-                Content = "Колонны привязываются к уровням."
-            });
+            _manager.RecordLesson(Lesson("Duplicate Mark Warning", "Предупреждение DuplicateMark подавляется через DeleteWarning.", "Transactions"));
+            _manager.RecordLesson(Lesson("Column Insertion", "Колонны привязываются к уровням.", "Geometry"));
 
             var searchMark = _manager.Query("DuplicateMark");
             Assert.Single(searchMark);
@@ -79,17 +158,139 @@ namespace RevitMCP.Tests
         [Fact]
         public void GetAggregatedRules_FormatsMarkdown()
         {
-            _manager.RecordLesson(new RecordLessonRequest
-            {
-                Topic = "Rule 1",
-                Category = "API",
-                Content = "Do not call TaskDialog.Show."
-            });
+            _manager.RecordLesson(Lesson("Rule 1", "Do not call TaskDialog.Show.", "API"));
 
             string markdown = _manager.GetAggregatedRules();
 
             Assert.Contains("# Revit MCP Knowledge Base", markdown);
             Assert.Contains("Do not call TaskDialog.Show", markdown);
+        }
+
+        [Fact]
+        public void RecordOutcome_IncrementsUsageCounters()
+        {
+            var saved = _manager.RecordLesson(Lesson("Unbound curve", "Check IsBound before reading Curve.", "Annotations"));
+            string savedId = saved.Entry!.Id;
+            _manager.RecordOutcome(new[] { savedId }, true);
+            _manager.RecordOutcome(new[] { savedId }, false);
+
+            var lesson = _manager.FindById(savedId);
+            Assert.NotNull(lesson);
+            Assert.Equal(2, lesson.Hits);
+            Assert.Equal(1, lesson.Successes);
+            Assert.Equal(1, lesson.Failures);
+        }
+    }
+
+    public class KnowledgeRetrieverTests : IDisposable
+    {
+        private readonly string _tempDir;
+        private readonly AgentKnowledgeManager _manager;
+
+        public KnowledgeRetrieverTests()
+        {
+            _tempDir = Path.Combine(Path.GetTempPath(), "RevitMcpRetrieverTests_" + Guid.NewGuid().ToString("N"));
+            _manager = new AgentKnowledgeManager(_tempDir);
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_tempDir))
+            {
+                try { Directory.Delete(_tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void Build_PrefersLessonWithMatchingSymptom()
+        {
+            _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Parametric families",
+                Category = "Geometry",
+                Content = "Load families before placing instances.",
+                AppliesWhen = new List<string> { "placing family instances" }
+            });
+            _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Unbound curve in dimensions",
+                Category = "Annotations",
+                Content = "Dimension.Curve throws when the underlying line is unbounded.",
+                Symptoms = new List<string> { "ArgumentException: The input curve is not bound." },
+                Rule = "Check curve.IsBound before reading Dimension.Curve."
+            });
+
+            var injection = new KnowledgeRetriever(_manager).Build(
+                "dimension structural columns in plan",
+                "ArgumentException: The input curve is not bound.");
+
+            Assert.NotEmpty(injection.Envelope.Lessons);
+            Assert.Equal("Unbound curve in dimensions", injection.Envelope.Lessons[0].Topic);
+            Assert.Contains(injection.InjectedIds, id => id == injection.Envelope.Lessons[0].Id);
+        }
+
+        [Fact]
+        public void Build_ReportsKnowledgeGapForUnknownError()
+        {
+            var injection = new KnowledgeRetriever(_manager).Build(
+                "dimension walls",
+                "NullReferenceException: Object reference not set to an instance of an object.");
+
+            Assert.True(injection.Envelope.KnowledgeGap);
+            Assert.NotNull(injection.Envelope.GapTemplate);
+            Assert.Equal("NullReferenceException", injection.Envelope.GapTemplate!.ExceptionType);
+        }
+
+        [Fact]
+        public void Build_HidesConflictedEntries()
+        {
+            var first = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Offsets in mm",
+                Category = "Annotations",
+                Content = "Offsets in dimension placement are measured in sheet millimetres, not model units.",
+                Symptoms = new List<string> { "dimension offset text looks wrong on sheet" },
+                AppliesWhen = new List<string> { "placing dimension offsets" },
+                Rule = "Multiply offset by view scale."
+            });
+            Assert.Equal("created", first.Status);
+
+            var second = _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Offsets in millimetres",
+                Category = "Annotations",
+                Content = "Offsets in dimension placement are measured in sheet millimetres, not model units.",
+                Symptoms = new List<string> { "dimension offset text looks wrong on sheet" },
+                AppliesWhen = new List<string> { "placing dimension offsets" },
+                Rule = "Offsets must be divided by the view scale.",
+                DistinctReason = "This claims the opposite of the existing entry on purpose."
+            });
+
+            Assert.Equal("conflict", second.Status);
+            Assert.Equal(KnowledgeStatus.Conflicted, _manager.FindById(first.Entry!.Id)!.Status);
+
+            var injection = new KnowledgeRetriever(_manager).Build("placing dimension offsets");
+            Assert.Empty(injection.Envelope.Lessons);
+            Assert.Contains(first.Entry!.Id, injection.Envelope.Conflicts!);
+        }
+
+        [Fact]
+        public void Build_RespectsVersionFilter()
+        {
+            _manager.RecordLesson(new RecordLessonRequest
+            {
+                Topic = "Revit 2027 rebar API",
+                Category = "Structural",
+                Content = "RebarHookOrientation was removed in 2027.",
+                AppliesWhen = new List<string> { "creating rebar hooks" },
+                RevitVersions = new List<string> { "2027" }
+            });
+
+            var for2022 = new KnowledgeRetriever(_manager).Build("creating rebar hooks", null, null, "2022");
+            var for2027 = new KnowledgeRetriever(_manager).Build("creating rebar hooks", null, null, "2027");
+
+            Assert.Empty(for2022.Envelope.Lessons);
+            Assert.Single(for2027.Envelope.Lessons);
         }
     }
 }

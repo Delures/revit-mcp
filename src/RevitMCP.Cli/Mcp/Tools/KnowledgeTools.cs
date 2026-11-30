@@ -10,7 +10,11 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class RecordLessonTool : IMcpTool
     {
         public string Name => "record_lesson";
-        public string Description => "Record an API insight, pitfall, workaround or lesson learned to long-term memory markdown store (%LocalAppData%/RevitMCP/knowledge).";
+        public string Description =>
+            "Record or update a lesson in long-term memory (%LocalAppData%/RevitMCP/knowledge). " +
+            "A lesson needs a scope: appliesWhen or symptoms. Similar entries are rejected with 'needs_resolution' — " +
+            "then either pass mergeInto to update the existing entry or distinctReason explaining why both are needed.";
+
         public object InputSchema => new
         {
             type = "object",
@@ -19,23 +23,60 @@ namespace RevitMCP.Cli.Mcp.Tools
                 topic = new
                 {
                     type = "string",
-                    description = "Concise topic title (e.g. 'Wall Creation Coordinates')."
+                    description = "Concise topic title (e.g. 'Dimension.Curve requires a bound curve')."
                 },
                 content = new
                 {
                     type = "string",
-                    description = "Markdown content detailing problem and solution."
+                    description = "Markdown body: what happened, what was tried, what worked."
                 },
                 category = new
                 {
                     type = "string",
-                    description = "Category (e.g. 'Geometry', 'Parameters', 'Transactions', 'MEP', 'General')."
+                    description = "Category (e.g. 'Annotations', 'Geometry', 'Parameters', 'Transactions', 'MEP', 'General')."
                 },
                 revitVersions = new
                 {
                     type = "array",
                     items = new { type = "string" },
-                    description = "Applicable Revit versions (e.g. ['2024', '2025'])."
+                    description = "Applicable Revit versions (e.g. ['2024', '2025'] or ['2019-2024']). Empty means all versions."
+                },
+                appliesWhen = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "When the rule applies, e.g. ['dimensioning walls in plan', 'Revit 2023', 'linked model']. Required unless symptoms is given."
+                },
+                symptoms = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "Exact error text or observable symptom, e.g. ['ArgumentException: The input curve is not bound.']. Required unless appliesWhen is given."
+                },
+                cause = new
+                {
+                    type = "string",
+                    description = "Root cause in one or two sentences."
+                },
+                rule = new
+                {
+                    type = "string",
+                    description = "The rule itself, one or two sentences. This is what the agent sees in every execute_csharp call once the entry becomes canonical."
+                },
+                codeRef = new
+                {
+                    type = "string",
+                    description = "Where the lesson lives in code, e.g. 'src/Foo/Bar.cs:120'."
+                },
+                mergeInto = new
+                {
+                    type = "string",
+                    description = "Id of an existing entry to merge this lesson into instead of creating a new one."
+                },
+                distinctReason = new
+                {
+                    type = "string",
+                    description = "Why this lesson is different from the similar entry (>= 20 chars). Required to accept a highly similar entry."
                 }
             },
             required = new[] { "topic", "content" }
@@ -50,8 +91,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                 return Task.FromResult(context.FormatMcpErrorResult(idValue, "Both 'topic' and 'content' are required for record_lesson."));
             }
 
-            var lesson = context.KnowledgeManager.RecordLesson(req);
-            return Task.FromResult(context.FormatMcpTextResult(idValue, $"Lesson recorded successfully:\nTopic: {lesson.Topic}\nCategory: {lesson.Category}\nFile: {lesson.FilePath}"));
+            var result = context.KnowledgeManager.RecordLesson(req);
+            bool isError = result.Status == "rejected";
+            return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions), isError));
         }
     }
 
@@ -86,6 +128,77 @@ namespace RevitMCP.Cli.Mcp.Tools
             string? cat = req?.Category;
             var lessons = context.KnowledgeManager.Query(query, cat);
             return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(lessons, context.JsonOptions)));
+        }
+    }
+
+    public class RecallKnowledgeTool : IMcpTool
+    {
+        public string Name => "recall_knowledge";
+        public string Description =>
+            "Ranked recall over long-term memory before starting a task: canonical rules plus the lessons that match " +
+            "your task text or the error text. Use it when you are about to improvise an approach you may have solved before.";
+
+        public object InputSchema => new
+        {
+            type = "object",
+            properties = new
+            {
+                task = new
+                {
+                    type = "string",
+                    description = "What you are about to do, in plain words (e.g. 'dimension structural columns in plan')."
+                },
+                errorText = new
+                {
+                    type = "string",
+                    description = "Optional exact error output, so symptom matches rank first."
+                },
+                categories = new
+                {
+                    type = "array",
+                    items = new { type = "string" },
+                    description = "Optional category filter (e.g. ['Annotations', 'Geometry'])."
+                },
+                limit = new
+                {
+                    type = "integer",
+                    description = "Maximum number of lessons (default 5)."
+                },
+                maxChars = new
+                {
+                    type = "integer",
+                    description = "Character budget for the answer (default 6000)."
+                },
+                includeBody = new
+                {
+                    type = "boolean",
+                    description = "Return full lesson bodies instead of the one-paragraph rule (default false)."
+                }
+            },
+            required = new[] { "task" }
+        };
+
+        public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        {
+            string json = arguments?.ToJsonString() ?? "{}";
+            var req = JsonSerializer.Deserialize<RecallKnowledgeRequest>(json, context.JsonOptions);
+            if (req == null || string.IsNullOrWhiteSpace(req.Task))
+            {
+                return Task.FromResult(context.FormatMcpErrorResult(idValue, "'task' is required for recall_knowledge."));
+            }
+
+            string? targetVersion = context.Router.TryGetTargetSession()?.RevitVersion;
+            var retriever = new KnowledgeRetriever(context.KnowledgeManager);
+            var injection = retriever.Build(
+                req.Task,
+                req.ErrorText,
+                req.Categories,
+                targetVersion,
+                req.Limit ?? KnowledgeRetriever.MaxLessons,
+                req.MaxChars ?? KnowledgeRetriever.TotalCharBudget,
+                req.IncludeBody);
+
+            return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(injection.Envelope, context.JsonOptions)));
         }
     }
 }

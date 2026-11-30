@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Shared.Knowledge;
 using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Scripting;
 
@@ -139,14 +140,46 @@ namespace RevitMCP.Cli.Mcp.Tools
             }
 
             var result = await client.ExecuteCSharpAsync(request, cancellationToken).ConfigureAwait(false);
-            string resultJson = JsonSerializer.Serialize(result, context.JsonOptions);
+
+            AttachKnowledge(context, code, result);
 
             if (!result.Success)
             {
-                return context.FormatMcpErrorResult(idValue, $"Script failed ({result.ErrorCode}): {result.ErrorMessage}\nOutput:\n{result.ConsoleOutput}");
+                string failureJson = JsonSerializer.Serialize(result, context.JsonOptions);
+                return context.FormatMcpTextResult(idValue, failureJson, isError: true);
             }
 
-            return context.FormatMcpTextResult(idValue, resultJson);
+            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
+        }
+
+        /// <summary>
+        /// E4: every execute_csharp response carries the canonical rules and the lessons that matched
+        /// the code or the error. Knowledge must never break the call itself.
+        /// </summary>
+        private static void AttachKnowledge(McpToolContext context, string code, ExecuteScriptResult result)
+        {
+            try
+            {
+                string? targetVersion = context.Router.TryGetTargetSession()?.RevitVersion;
+                var retriever = new KnowledgeRetriever(context.KnowledgeManager);
+                var injection = retriever.Build(code, result.Success ? null : result.ErrorMessage, null, targetVersion);
+
+                var envelope = injection.Envelope;
+                bool worthSending = envelope.Canon.Count > 0 || envelope.Lessons.Count > 0 || envelope.KnowledgeGap;
+                if (worthSending)
+                {
+                    result.Knowledge = envelope;
+                }
+
+                if (injection.InjectedIds.Count > 0)
+                {
+                    context.KnowledgeManager.RecordOutcome(injection.InjectedIds, result.Success);
+                }
+            }
+            catch (Exception)
+            {
+                // A broken knowledge file must not take down script execution.
+            }
         }
     }
 }
