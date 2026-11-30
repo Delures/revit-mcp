@@ -1,125 +1,158 @@
 # Agent Memory Specification: Knowledge Lifecycle
 
-> **Document purpose:** Define how an AI agent must work with the Revit MCP long-term memory so that knowledge accumulates instead of piling up. The current implementation stores one Markdown file per topic and answers `query_knowledge` with a substring match; nothing prevents duplicates, nothing detects contradictions, nothing measures whether a lesson was useful, and the agent reads memory only when it happens to remember that memory exists.
+> **Document purpose:** Define how the AI agent must work with the Revit MCP long-term memory so that knowledge accumulates instead of piling up.
+>
+> **Status:** specification. Sections 2 and 3 describe the code as it exists in `main` today; sections 5–12 describe the target state and are explicitly marked as changes. Nothing in this document claims to be implemented unless it appears in section 2.
 
 ---
 
-## 1. Problem statement
+## 1. Scope
 
-Evidence from a real two-hour session (exported agent chat, Revit 2023, one floor plan):
+In scope: read path (how knowledge reaches the model), write path (how lessons are accepted), consolidation, outcome feedback, storage format, and the tool contracts that carry all of it.
+
+Out of scope: prompt engineering of third-party clients, model fine-tuning, cross-machine synchronization, and ranking of lessons by semantic embeddings.
+
+---
+
+## 2. Current state in `main`
+
+| Element | Reality | Location |
+| :--- | :--- | :--- |
+| Knowledge storage | Flat `<slug>.md` files, YAML front matter (`topic`, `category`, `created` as `yyyy-MM-dd`, `revitVersions`) | `src/RevitMCP.Shared/McpStorageContext.cs:126`, `src/RevitMCP.Shared/Knowledge/AgentKnowledgeManager.cs:52-57` |
+| Model | `KnowledgeLesson { Id, Topic, Category, RevitVersions, Created, Content, FilePath }` | `src/RevitMCP.Shared/Knowledge/KnowledgeModels.cs:7-30` |
+| Write | `RecordLesson` writes one file per `SanitizeFileName(topic)`; same topic silently overwrites | `AgentKnowledgeManager.cs:52-100` |
+| Read | `Query` — case-insensitive `Contains` over topic/category/content, no ranking | `AgentKnowledgeManager.cs:105-128` |
+| Aggregation | `GetAggregatedRules(revitVersion)` exists and is exposed as MCP resource `revit://knowledge/rules` | `AgentKnowledgeManager.cs`, `src/RevitMCP.Cli/Mcp/McpServer.cs:192-207` |
+| Tools | `record_lesson` (`topic`, `content`, optional `category`, `revitVersions`), `query_knowledge` (`query`, optional `category`) — both return plain text, not JSON | `src/RevitMCP.Cli/Mcp/Tools/KnowledgeTools.cs:14-90` |
+| Executor result | `ExecuteScriptResult { success, returnValue, consoleOutput, executionTimeMs, errorCode, errorMessage, affectedElementIds, warnings, capturedDialogs }`, serialized to a JSON **string** inside `content[0].text` | `src/RevitMCP.Shared/Scripting/ScriptDtos.cs:60-93`, `CoreTools.cs:142-149`, `McpToolContext.cs:21-34` |
+| Executor failure | Flat text via `FormatMcpErrorResult`, `isError: true` — no JSON envelope | `CoreTools.cs:146`, `McpToolContext.cs:37-39` |
+| `initialize` response | `protocolVersion`, `capabilities`, `serverInfo` — no `instructions` field | `McpServer.cs:88-102` |
+| Process ownership | The knowledge manager lives in the **CLI** process, not in the Revit add-in | `McpServer.cs:17` |
+| Concurrency | One in-process `static` lock; two CLI instances can write the same directory | `AgentKnowledgeManager.cs:13` |
+| Usage/outcome data | None | — |
+
+Consequences that follow directly from the table:
+
+1. **Write-only memory.** Recall exists as an MCP resource, but nothing pushes it into the executor result; the agent must decide on its own to read it. In the observed session it never did until reminded.
+2. **Append-only memory.** Each new topic name produces a new file; the same rule appears under several names.
+3. **No quality signal and no contradiction handling.** Every lesson has identical weight regardless of whether it ever prevented a failure.
+
+---
+
+## 3. Problem statement (observed session)
+
+Evidence from an exported two-hour session (Revit 2023, one floor plan, 468 messages):
 
 | Observation | Value |
 | :--- | :--- |
 | `execute_csharp` calls | 361 (78% of all Revit calls) |
-| Revit tool calls other than the executor | 106 |
+| Other Revit tool calls | 106 |
 | `record_lesson` calls | 17 |
-| Distinct topics among those 17 lessons | 3 (dimension offsets, text placement, Dimension API traps) |
+| Distinct subjects among those lessons | 3 (dimension offsets, text placement, Dimension API traps) |
 | `query_knowledge` calls | 13, all after the user explicitly reminded the agent |
-| Failed/exception output lines | 218 (185 containing `failed`) |
-| Repeated identical API error | `ArgumentException: The input curve is not bound.` (4 occurrences) |
+| Output lines with exceptions | 218 |
+| Repeated identical API error | `ArgumentException: The input curve is not bound.` ×4 |
 
-Four defects follow from this:
-
-1. **Write-only memory.** The agent records experience but does not read it before generating code.
-2. **Append-only memory.** Three lessons about one subject coexist under three names; the same rule is rewritten instead of being strengthened.
-3. **No quality signal.** A lesson written once from a single episode has the same weight as a rule confirmed by ten successful runs.
-4. **No contradiction handling.** Two lessons can prescribe opposite actions and both reach the model.
-
-The root cause is not the model's diligence. An LLM has no state between sessions and no incentive to curate a knowledge base. Memory quality must be enforced by the tool layer: the server decides what is shown, what is accepted, what is merged, and whether a lesson helped.
+The root cause is not the model's diligence. An LLM has no state between sessions and no incentive to curate a knowledge base. Memory quality must be enforced by the tool layer where enforcement is possible; everything else must be honestly labelled as guidance.
 
 ---
 
-## 2. Design principles
+## 4. Target architecture
 
-1. **Recall is push, not pull.** Relevant knowledge is attached to tool results by the server. The agent cannot forget to look it up.
-2. **Write is gated.** A new entry is accepted only after the server has shown the agent the closest existing entries and the agent has either merged into one of them or justified the difference.
-3. **Consolidation is deterministic.** Merging, archiving and promotion are rule-based, not model-based. The LLM is involved only where judgement is genuinely required (conflict resolution, wording).
-4. **Value is measured by outcome.** A lesson is good if it prevents a failure, not if it reads well.
-5. **The human is the arbiter, not the janitor.** Manual work is limited to resolving conflicts and promoting contested rules.
+Two kinds of knowledge, distinguished by how they reach the model:
 
----
-
-## 3. Memory layers
-
-| Layer | Content | Injection | Size budget |
+| Kind | Content | How it arrives | Budget |
 | :--- | :--- | :--- | :--- |
-| **Canon** | Verified rules that always hold (`rules.md`) | Always, in every `execute_csharp` result and in the tool descriptions | ≤ 800 tokens |
-| **Lessons** | Scoped knowledge retrieved by symptom, API symbol, category or task | Top 5 per call | ≤ 600 tokens |
-| **Episodes** | Raw session evidence: error text, code fragment, element IDs, outcome | Never injected; used to justify and re-verify a lesson | unbounded |
-| **Archive** | Superseded, unused or refuted entries | Not injected; readable via `knowledge_health` | unbounded |
+| **Canon** | Short verified rules that always hold | Attached to every `execute_csharp` result; also `/revit://knowledge/rules` | ≤ 3200 chars |
+| **Lessons** | Scoped knowledge retrievable by symptom, API symbol, category or task | Top 5 per call, score-filtered | ≤ 2400 chars |
 
-Rule: a lesson enters **Canon** only after repeated confirmation (Section 9). Canon entries are short and imperative; lessons may carry examples and code.
+Everything else is an entry **status**, not a separate store:
+
+| Status | Meaning | Injected |
+| :--- | :--- | :--- |
+| `Draft` | Written once, unverified | Yes, ranked below `Confirmed` |
+| `Confirmed` | Succeeded at least twice | Yes |
+| `Canonical` | Successes ≥ 3, Failures = 0, no conflict | Yes, and rendered into Canon |
+| `Conflicted` | Contradicts another entry on the same scope | **No** — surfaced as a notice |
+| `Archived` | Unused for 90 days, or superseded | No |
+
+No raw episode log is kept. Outcome counters carry all the signal needed to judge a lesson, without storing per-session transcripts.
+
+Budget unit: **characters**, with the documented heuristic `1 token ≈ 4 characters`. There is no tokenizer in the process, and pretending otherwise produces an unmeasurable metric.
 
 ---
 
-## 4. Data model
+## 5. Data model
+
+Additive extension of the existing `KnowledgeLesson` (the old fields stay, so existing files remain readable):
 
 ```csharp
-public enum KnowledgeConfidence { Draft, Confirmed, Canonical, Conflicted, Archived }
+public enum KnowledgeStatus { Draft, Confirmed, Canonical, Conflicted, Archived }
 
 public sealed class KnowledgeEntry
 {
-    public string Id { get; init; }              // guid
-    public string Key { get; init; }             // "annotations/dimension-offsets"
-    public string Category { get; init; }        // "Annotations", "Transactions", "Geometry"
-    public string Title { get; init; }
+    // existing fields
+    public string Id { get; init; }
+    public string Topic { get; init; }            // was `topic` in front matter
+    public string Category { get; init; }
+    public string[] RevitVersions { get; init; }
+    public string Created { get; init; }          // yyyy-MM-dd, as stored today
+    public string Content { get; init; }          // full text, human-readable
+    public string FilePath { get; init; }
 
-    public string[] AppliesWhen { get; init; }   // ["Dimensions", "Grids", "Linked model"]
-    public string[] Symptoms { get; init; }      // exact error strings / API members
-    public string Cause { get; init; }           // why it happens
-    public string Rule { get; init; }            // what to do instead
-    public string? CodeRef { get; init; }        // "Dimension.Curve", "src/...:123"
-    public string[] RevitVersions { get; init; } // ["2023","2024"]
-
-    public KnowledgeConfidence Confidence { get; init; }
-    public int Hits { get; init; }               // times injected
-    public int Successes { get; init; }          // injected and the call succeeded
-    public int Failures { get; init; }           // injected and the call failed
-
+    // new fields, all optional in front matter
+    public string Key { get; init; }              // "annotations/dimension-offsets"
+    public string[] AppliesWhen { get; init; }    // ["Dimensions", "Grids", "Linked model"]
+    public string[] Symptoms { get; init; }       // exact error strings / API members
+    public string? Cause { get; init; }
+    public string Rule { get; init; }             // what to do; defaults to Content
+    public string? CodeRef { get; init; }         // "Dimension.Curve" or "file:line"
+    public KnowledgeStatus Status { get; init; }
+    public int Hits { get; init; }                // times injected
+    public int Successes { get; init; }           // injected, symptom matched, call succeeded
+    public int Failures { get; init; }            // injected, symptom matched, call failed
     public string? Supersedes { get; init; }
     public string? SupersededBy { get; init; }
-    public string[] ConflictsWith { get; init; }
-
-    public DateTime CreatedAt { get; init; }
+    public string[]? ConflictsWith { get; init; }
     public DateTime UpdatedAt { get; init; }
     public DateTime? LastUsedAt { get; init; }
 }
 ```
 
-**Why `Symptoms` matters:** retrieval by topic name fails exactly when the agent is in trouble. At that moment the agent has an exception text, not a topic name. Entries must be findable by the literal error string (`The input curve is not bound.`) and by API symbols (`Dimension.Curve`, `LeaderEndPosition`, `RVTLINK`).
+**Why `Symptoms` matters:** retrieval by topic fails exactly when the agent is in trouble. At that moment the agent has an exception text, not a topic name. Entries must be findable by literal error strings (`The input curve is not bound.`) and by API symbols (`Dimension.Curve`, `LeaderEndPosition`, `RVTLINK`).
 
-`AppliesWhen` bounds the scope, so a rule learned on one view or one project does not silently become global. Entries without scope are rejected.
+**Why `AppliesWhen` matters:** a rule learned on one view scale or one category must not silently become global. Entries without any scope remain `Draft` and rank below scoped ones.
+
+`RevitVersions` is a hard filter at injection time: if an entry declares versions and the current session version is not among them, the entry is not injected (it stays visible in `knowledge_health`). With nine supported Revit versions this is the main defense against cross-version garbage.
 
 ---
 
-## 5. Agent operating protocol
+## 6. Agent protocol: enforceable vs advisory
 
-These are the behavioural obligations the agent must follow. They are enforced twice: as rules in the tool descriptions (so they are visible at generation time) and by server-side validation (so violation is impossible, not merely discouraged).
+The server cannot force model behaviour. It can only (a) put text in front of the model, (b) reject malformed writes, and (c) report outcomes. The protocol below is therefore split honestly.
 
-### 5.1 MUST
+### 6.1 Enforced by the server (violation is impossible)
 
-| # | Obligation | Enforcement |
+| # | Rule | Mechanism |
 | :--- | :--- | :--- |
-| A1 | Before writing a non-trivial script, read the memory block attached to the last tool result, or call `recall_knowledge` with the task description. | Canon block is always attached; tool description states the requirement. |
-| A2 | When a call fails, query memory by the literal error text before attempting a different approach. | `execute_csharp` returns `knowledge_gap` and a prefilled template. |
-| A3 | Record a lesson only as a generalizable rule with `symptoms` or `appliesWhen`, `cause` and `rule`. | `record_lesson` rejects entries missing these fields. |
-| A4 | When the server returns `similar`, either merge into an existing entry (`mergeInto`) or state `distinctReason`. | `record_lesson` returns `needs_resolution` instead of writing. |
-| A5 | Keep each lesson scoped: state project, view scale, Revit version and element category conditions. | Template fields are required; unscoped entries stay `Draft`. |
-| A6 | On a returned `conflict`, stop and report it to the human instead of choosing a side. | Conflict is surfaced in the tool result and in `knowledge_health`. |
+| E1 | A lesson cannot be written without `Symptoms` or `AppliesWhen`. | `record_lesson` returns `rejected` with `reasons: ["missing_scope"]`. |
+| E2 | A near-duplicate cannot be written as a new entry. | `record_lesson` returns `needs_resolution` with `similar[]`; writing requires `mergeInto` or `distinctReason`. |
+| E3 | A contradictory entry does not reach the model. | Conflicted entries are excluded from injection and surfaced as a blocking notice. |
+| E4 | Injected lessons are counted and scored by outcome. | Server-side bookkeeping in `ExecuteCSharpTool`. |
 
-### 5.2 MUST NOT
+### 6.2 Advisory (the server can only nudge)
 
-| # | Prohibition |
-| :--- | :--- |
-| N1 | Record ephemeral facts: element IDs, one-off coordinates, single-run counts, names of a specific project's views. |
-| N2 | Record a second entry when a similar one exists but differs only in wording. |
-| N3 | Record a rule that contradicts Canon without declaring the conflict. |
-| N4 | Treat `record_lesson` as a log of what was done. It stores reusable rules, not an activity history. |
-| N5 | Rewrite an entry to match a failed attempt; a failure is evidence against a rule, not for it. |
+| # | Guidance | Nudge |
+| :--- | :--- | :--- |
+| A1 | Read the Canon block before writing a script. | It is attached to the previous result and to the tool description. |
+| A2 | On failure, search memory by the exact error text before changing approach. | `knowledgeGap` and the prefilled template are returned in the failure text. |
+| A3 | Do not record element IDs, coordinates or one-off counts. | Server-side regex rejects entries that look project-specific; the entry can still be resubmitted with `distinctReason`. |
+| A4 | Do not treat `record_lesson` as an activity log. | `record_lesson` rejects entries shorter than 40 chars or lacking a `Rule`. |
+| A5 | Keep lessons scoped. | Unscoped entries stay `Draft` and rank lower. |
 
-### 5.3 Agent instructions shipped to clients
+### 6.3 Text shipped to clients
 
-The following block is appended to the memory-related tool descriptions and to the server instructions returned at initialize:
+Appended to the memory tool descriptions and returned in `initialize.instructions` (a new field; see 7.6):
 
 ```
 Long-term memory:
@@ -132,197 +165,207 @@ Long-term memory:
 
 ---
 
-## 6. Server-side protocol
+## 7. Server protocol and hook points
+
+All of this happens in the **CLI** process, inside `ExecuteCSharpTool.ExecuteAsync` (`src/RevitMCP.Cli/Mcp/Tools/CoreTools.cs:83-160`), which is the only place that sees both the request and the `ExecuteScriptResult`.
 
 ```mermaid
 flowchart TD
-    A[Agent calls execute_csharp] --> B[Retrieve canon + top lessons]
-    B --> C[Execute script]
+    A[execute_csharp] --> B[Select canon + top lessons]
+    B --> C[Run script]
     C --> D{Success?}
-    D -->|yes| E[Successes++ for injected lessons]
-    D -->|no| F{Symptom match?}
-    F -->|yes| G[Failures++ ; if ratio high -> needs_review]
-    F -->|no| H[knowledge_gap: true + template]
-    E --> I[Attach knowledge block to result]
-    G --> I
-    H --> I
-
-    J[Agent calls record_lesson] --> K[Normalize + find similar]
-    K --> L{Score >= 0.6?}
-    L -->|yes, no mergeInto| M[needs_resolution: list similar]
-    L -->|no| N[Write entry as Draft]
-    M -->|mergeInto| O[Merge into existing + version history]
-    M -->|distinctReason| N
-
-    P[Consolidation job] --> Q[Cluster duplicates]
-    Q --> R[Merge / flag conflicts]
-    R --> S[Promote confirmed -> Canon]
-    S --> T[Archive unused > 90 days]
+    D -->|yes| E[Successes++ for matched lessons]
+    D -->|no| F[Extract symptom from ErrorMessage]
+    F --> G{Entry matched?}
+    G -->|yes| H[Failures++ ; high ratio -> needs_review]
+    G -->|no| I[knowledgeGap + template in failure text]
+    E --> J[Build knowledge envelope]
+    H --> J
+    I --> J
+    J --> K[Serialize as JSON string in content[0].text]
 ```
 
-Triggers for the consolidation job:
+### 7.1 Hook points
 
-- Revit add-in startup (background, after the IPC server is up);
-- every 10 accepted writes;
-- once per 24 hours;
+| Step | Where | Note |
+| :--- | :--- | :--- |
+| Build the retrieval context | before `ScriptRunner` invocation | needs request code + session Revit version |
+| Extract the symptom | `result.ErrorMessage` and `result.ConsoleOutput` | Roslyn already puts `ExceptionType: message` there (`RoslynScriptEngine.cs:57`) |
+| Build the envelope | after the result is known | success **and** failure |
+| Persist counters | after the envelope is built | must not fail the tool call |
+
+### 7.2 Failure path change (required)
+
+Today a failed execution returns flat text with `isError: true`, so there is nowhere to put `knowledgeGap`. Change: keep `isError: true`, but make the text a JSON object with the same shape as the success envelope, including `errorMessage` and `knowledge`. This is a breaking change for clients that parse the failure text; it must be listed in `CHANGELOG.md`.
+
+### 7.3 Triggers for consolidation
+
+Runs in the CLI process, not in the add-in:
+
+- on CLI start (background, once, at most every 24 h — timestamp in `setup.json`);
+- after every 10 accepted writes;
 - on demand via `consolidate_knowledge`.
+
+### 7.4 Known concurrency constraint
+
+The current lock is a single-process `static` object. Two CLI instances (for example two agents) writing the same directory can corrupt files. Required: atomic write via temp file + `File.Move(..., overwrite: true)` on the same volume, plus a retry loop on `IOException` while another process holds the file. The sidecar index is rebuilt from files if it is unreadable.
 
 ---
 
-## 7. Tool contracts
+## 8. Tool contracts
 
-### 7.1 `record_lesson` v2
-
-| Parameter | Required | Notes |
-| :--- | :--- | :--- |
-| `title` | yes | Imperative, ≤ 80 chars |
-| `category` | yes | From a fixed list (Annotations, Transactions, Geometry, Parameters, Documents, BIM-Map, Families, Performance) |
-| `rule` | yes | What to do |
-| `cause` | yes | Why the naive approach fails |
-| `appliesWhen` | yes* | At least one scope tag |
-| `symptoms` | yes* | At least one exact error string or API member |
-| `codeRef` | no | API member or `file:line` |
-| `revitVersions` | no | Defaults to the current session version |
-| `mergeInto` | conditional | Entry id returned in `similar` |
-| `distinctReason` | conditional | Required when `similar` is non-empty and no merge |
-
-\* At least one of `appliesWhen` / `symptoms` is required.
-
-Response envelope:
-
-```json
-{
-  "status": "created | merged | needs_resolution | rejected",
-  "entry": { "id": "...", "key": "...", "confidence": "Draft" },
-  "similar": [ { "id": "...", "key": "...", "title": "...", "score": 0.74 } ],
-  "reasons": ["missing_scope"]
-}
-```
-
-Backwards compatibility: `topic` + `content` remain accepted and are mapped to `title` + `rule`, but such entries are always `Draft` and always require a `distinctReason` if similar entries exist.
-
-### 7.2 `recall_knowledge`
-
-```json
-{ "task": "dimension chains for columns on a plan", "categories": ["Annotations"], "limit": 5, "budgetTokens": 800 }
-```
-
-Returns compact entries: `key`, `title`, `rule`, `symptoms`, `confidence`, `score`. Full text only on `includeBody: true`.
-
-### 7.3 `knowledge_health`
-
-Returns counts by confidence, conflicts, duplicate clusters with scores, entries unused for more than 90 days, and gaps (error clusters with no matching entry, derived from Episodes).
-
-### 7.4 `consolidate_knowledge`
-
-`{ "dryRun": true }` by default. Returns a proposed plan (merged, promoted, archived, conflicted) without applying it.
-
-### 7.5 `execute_csharp` result envelope
+### 8.1 `execute_csharp` result envelope (change)
 
 ```json
 {
   "success": true,
-  "result": { },
-  "logs": [ ],
+  "returnValue": {},
+  "consoleOutput": "",
+  "executionTimeMs": 412,
+  "errorCode": null,
+  "errorMessage": null,
+  "affectedElementIds": [3522942],
+  "warnings": [],
+  "capturedDialogs": [],
   "knowledge": {
-    "canon": [ { "key": "...", "rule": "..." } ],
-    "lessons": [ { "id": "...", "title": "...", "rule": "...", "score": 0.81 } ],
+    "canon": [ { "key": "annotations/dimension-offsets", "rule": "..." } ],
+    "lessons": [ { "id": "...", "topic": "...", "rule": "...", "score": 0.81 } ],
     "knowledgeGap": false,
-    "injectedTokens": 412
+    "gapTemplate": null,
+    "injectedChars": 1648
   }
 }
 ```
 
-The `knowledge` block is present on every call, including failures. It is not optional and cannot be disabled by the agent (only by the human in settings).
+Every field except `knowledge` already exists; `knowledge` is the only addition. The envelope is serialized as a JSON string in `content[0].text`, as today.
+
+### 8.2 `record_lesson` v2 (additive)
+
+Current required parameters are `topic` and `content`, and the tool returns plain text. Changes:
+
+| Parameter | Required | Notes |
+| :--- | :--- | :--- |
+| `topic` | yes | Kept; becomes the human title |
+| `content` | yes | Kept; becomes the body |
+| `category` | no | Kept |
+| `revitVersions` | no | Kept |
+| `appliesWhen` | conditional | At least one of `appliesWhen` / `symptoms` |
+| `symptoms` | conditional | Exact error strings or API members |
+| `cause` | no | Why the naive approach fails |
+| `rule` | no | Defaults to the first paragraph of `content` |
+| `codeRef` | no | API member or `file:line` |
+| `mergeInto` | conditional | Entry id from `similar` |
+| `distinctReason` | conditional | Required when `similar` is non-empty and no merge |
+
+Response becomes JSON:
+
+```json
+{
+  "status": "created | merged | needs_resolution | rejected",
+  "entry": { "id": "...", "topic": "...", "status": "Draft" },
+  "similar": [ { "id": "...", "topic": "...", "score": 0.74 } ],
+  "reasons": ["missing_scope"]
+}
+```
+
+Existing callers that pass only `topic` + `content` keep working, but the result is a `Draft` entry with `reasons: ["missing_scope"]` and it is rejected when a similar entry exists.
+
+### 8.3 `recall_knowledge` (new; `query_knowledge` becomes an alias)
+
+```json
+{ "task": "dimension chains for columns on a plan", "categories": ["Annotations"], "limit": 5, "maxChars": 2400 }
+```
+
+Returns compact records: `id`, `topic`, `rule`, `symptoms`, `status`, `score`. Full body only with `includeBody: true`.
+
+### 8.4 `knowledge_health` (new)
+
+Returns: counts by status, conflicts with both sides, duplicate clusters with scores, entries unused for more than 90 days, and gaps (error texts seen in failures with no matching entry, derived from the failure counters — not from stored transcripts).
+
+### 8.5 `consolidate_knowledge` (new)
+
+`{ "dryRun": true }` by default; returns the plan (merged, promoted, archived, conflicted) without applying it.
+
+### 8.6 `initialize.instructions` (new)
+
+`McpServer.cs:88-102` gains an `instructions` field carrying the text from 6.3. This is the only reliable way to reach models that do not follow tool descriptions.
 
 ---
 
-## 8. Retrieval and scoring
+## 9. Retrieval and scoring
 
-Score components (sum, then normalized):
+Weights sum to 1.0; the score is the sum, used directly (no second normalization):
 
 | Signal | Weight |
 | :--- | :--- |
 | Exact substring of a `symptom` in the error text | 0.45 |
 | API symbol match (`Dimension.Curve`, `RVTLINK`, `LeaderEndPosition`) | 0.25 |
 | Category match | 0.10 |
-| `appliesWhen` token overlap with the task | 0.10 |
-| Historical success rate (`Successes / Hits`) | 0.05 |
-| Recency (`exp decay`, 90-day half-life) | 0.05 |
+| `appliesWhen` token overlap with the task or code | 0.10 |
+| Historical success rate (`Successes / Hits`, 0.5 when `Hits = 0`) | 0.05 |
+| Recency (`exp` decay, 90-day half-life, `now` passed explicitly) | 0.05 |
 
-Rules:
+Thresholds:
 
-- Canon is injected regardless of score, capped at 800 tokens; if the cap is exceeded, the oldest least-used rules are dropped and reported in `knowledge_health`.
-- Lessons below 0.35 are not injected.
-- Duplicate symbols in the script (e.g. two uses of `Dimension`) do not multiply the score.
-- Deterministic ordering: score, then `Confidence`, then `Key` — no randomness, so results are reproducible in tests.
+- recall driven by an error text: **0.35**;
+- recall driven by a task description (no error text available): **0.20**;
+- Canon is injected regardless of score, capped at 3200 chars; conflicted entries never enter Canon.
 
----
+Determinism: ordering is `score`, then `Status` (`Canonical` > `Confirmed` > `Draft`), then `Key`. `now` is a parameter of the scoring function, not `DateTime.UtcNow` read inside it, so tests are reproducible.
 
-## 9. Consolidation algorithm
-
-**Normalization.** Lowercase, strip punctuation, resolve aliases (`ру`/`ru`, unit synonyms), extract API identifiers with `[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*` and exception type names.
-
-**Similarity.** Jaccard over normalized tokens of `title + symptoms + cause + rule`, plus a bonus of 0.2 when the API symbol sets intersect. Threshold 0.6 for a duplicate candidate.
-
-**Merge policy.** Keep the entry with the highest `Successes` as the target. Concatenate distinct `Symptoms`; keep the strictest `Rule`; append examples. The loser is marked `SupersededBy` and moved to Archive. Version history is appended to `entry.history.jsonl`.
-
-**Conflict policy.** Same `appliesWhen` and overlapping `symptoms`, but `Rule` differs in a way that changes the action → both become `Conflicted`, neither is injected, both appear in `knowledge_health` and in the agent's next relevant call as a blocking notice. Resolution is human-only.
-
-**Promotion.** `Confirmed → Canonical` when `Successes ≥ 3`, `Failures = 0`, no conflict, and the rule does not reference project-specific values.
-
-**Demotion.** `Failures / Hits > 0.4` → back to `Draft`, flag `needs_review`. No use for 90 days and never confirmed → Archive.
-
-**Scope split.** If a cluster contains rules that differ only by scope (view scale, category), keep one entry with a conditions table instead of two entries.
+Symbol extraction: `[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*` plus exception type names; aliases (`Dimension`, `dim`) collapse to one symbol per entry.
 
 ---
 
-## 10. Feedback loop
+## 10. Consolidation (deterministic)
 
-- The server records which entry ids were injected into each `execute_csharp` call (Episodes).
-- On success: `Hits++`, `Successes++`, `LastUsedAt = now` for each injected lesson.
-- On failure: `Hits++`, `Failures++`; if the exception text matches a `symptom`, the entry is attributed as "attempted and insufficient" rather than "not applicable".
-- Attribution is per call, not per entry: a call that injected three lessons and failed increments all three, but the entry whose `symptom` matched gets the `needs_review` flag.
-- No counter changes when a lesson was injected but the failure was unrelated (no symptom match and the failing API member is absent from the entry).
+**Normalization.** Lowercase, strip punctuation, collapse whitespace, extract API symbols and exception type names.
+
+**Similarity — one function, used by both the write gate and consolidation.** Jaccard over normalized tokens of `topic + symptoms + cause + content`, plus 0.2 when the API symbol sets intersect, clamped to 1.0.
+
+**Duplicate cluster.** Similarity ≥ 0.6.
+
+**Merge.** Target selection: highest `Successes`; tie → newest `UpdatedAt`; tie → lexicographically smallest `Key`. Merge is limited to concatenating distinct `Symptoms` and appending non-conflicting paragraphs from the loser. The loser gets `SupersededBy` and status `Archived`.
+
+**Conflict.** Same `AppliesWhen` and overlapping `Symptoms`, while normalized rule similarity < 0.5 → both become `Conflicted`, `ConflictsWith` is filled on both sides, neither is injected. Conflict resolution is human-only, because choosing between two plausible engineering rules is not a deterministic operation and must not be faked as one.
+
+**Promotion.** `Confirmed → Canonical` when `Successes ≥ 3`, `Failures = 0`, no conflict, and the entry does not contain project-specific values.
+
+**Project-specific detection (regex, no LLM).** An entry is considered project-specific if `Rule` contains a 6–8 digit integer that looks like an element id, a coordinate with an explicit unit (`\d+\.\d+\s*(mm|ft|м)`) not preceded by "offset", or a GUID. Such entries never become Canonical.
+
+**Demotion.** `Failures / Hits > 0.4` with `Hits ≥ 3` → back to `Draft`, flag `needs_review`.
+
+**Archival.** Not used for 90 days (`LastUsedAt` older than the cutoff) and never `Confirmed` → `Archived` flag, file kept. Nothing is deleted automatically.
+
+---
+
+## 11. Feedback and counters
+
+- `Hits++` for every entry injected into a call.
+- `Successes++` / `Failures++` only for the entry whose `symptom` matched the error text, or whose `CodeRef` symbol appears in the failing script. Other injected entries receive `Hits` but no outcome credit — otherwise one unrelated failure inflates `Failures` for innocent entries and distorts demotion.
+- No counter changes when the failure has no relation to any injected entry.
+- On success, `Successes++` for the matched entries only; a call that injected three lessons does not credit all three.
 
 This is the only mechanism that distinguishes a useful rule from a plausible-sounding one.
 
 ---
 
-## 11. Storage and migration
+## 12. Storage, atomicity, migration
 
 ```
 %LocalAppData%\RevitMCP\knowledge\
-  entries\<category>\<key>.json
-  entries\<category>\<key>.history.jsonl
-  episodes\<yyyy-MM>\<session>.jsonl
-  rules.md                      # rendered Canon
-  archive\<yyyy>\...
-  index.json                    # id -> key map, built on write
+  <slug>.md            # unchanged layout, extended front matter
+  index.json           # id -> {file, key, status, hits, successes, failures, updatedAt}
 ```
 
-Migration from the current layout (`<topic>.md` with YAML front matter):
-
-1. Parse front matter (`topic`, `category`, `created`, `revitVersions`) and body.
-2. Create an entry with `Confidence = Draft`, empty `Symptoms`, `AppliesWhen = [category]`.
-3. Run one consolidation pass in `dryRun` mode and report duplicate clusters to the human.
-4. Keep the original `.md` files in `archive/legacy/` — no data is deleted.
-
----
-
-## 12. UI surfaces
-
-The agent pane gets a **Knowledge** tab:
-
-| Area | Content |
+| Concern | Decision |
 | :--- | :--- |
-| Header | Counts: Canon / Confirmed / Draft / Conflicts / Gaps |
-| Conflicts | Side-by-side rules, buttons **Keep A**, **Keep B**, **Merge** |
-| Duplicates | Cluster with similarity score, **Merge** |
-| Drafts | List with `Successes / Failures`; **Promote**, **Archive** |
-| Gaps | Error clusters with no entry; **Create entry** opens a prefilled form |
-
-All actions are also available through `knowledge_health` and `consolidate_knowledge` for agent-driven workflows, but destructive actions (archive, merge of Canon) remain human-only.
+| File format | Markdown with YAML front matter — unchanged, so existing files stay readable |
+| New fields | Optional front-matter keys; absent means `Draft`, empty `Symptoms`, `Rule = first paragraph` |
+| Atomicity | write `<slug>.md.tmp` → `File.Move(tmp, target, overwrite: true)`; retry on `IOException` |
+| Index | Rebuilt from files when missing or unparsable; never the source of truth |
+| Migration | No file moves, no deletions. On first read, legacy entries become `Draft`; one `consolidate_knowledge dryRun` reports duplicate clusters to the human |
+| Growth | Bounded by the number of entries, not by sessions; `index.json` is the only derived file |
 
 ---
 
@@ -330,18 +373,20 @@ All actions are also available through `knowledge_health` and `consolidate_knowl
 
 | # | Scenario | Expected |
 | :--- | :--- | :--- |
-| 1 | Canon exists; agent calls `execute_csharp` | Result contains `knowledge.canon` with the rule text |
-| 2 | Script fails with `The input curve is not bound.` and an entry has this symptom | `knowledge.lessons` contains it; `Failures` incremented |
-| 3 | Script fails with an unknown error | `knowledgeGap: true` and a template with `exceptionType` and `member` |
+| 1 | Canon exists; agent calls `execute_csharp` | Result JSON contains `knowledge.canon` with the rule text |
+| 2 | Script fails with `The input curve is not bound.` and an entry has this symptom | `knowledge.lessons` contains it; `Failures` incremented for that entry only |
+| 3 | Script fails with an unknown error | `knowledgeGap: true` and `gapTemplate` with `exceptionType` and `member` |
 | 4 | `record_lesson` without `symptoms` and `appliesWhen` | `status: rejected`, `reasons: ["missing_scope"]`, nothing written |
-| 5 | `record_lesson` with a near-duplicate title | `status: needs_resolution`, `similar[0].score ≥ 0.6`, nothing written |
-| 6 | Same call with `mergeInto` | `status: merged`, one file, history appended |
-| 7 | Two entries with contradictory rules | Both `Conflicted`, neither injected, both in `knowledge_health` |
-| 8 | Entry with `Successes = 3`, `Failures = 0` | Promoted to Canon after consolidation; appears in `rules.md` |
-| 9 | Entry unused for 91 days | Archived; absent from retrieval; present in archive listing |
-| 10 | Migration of legacy `.md` files | Entries created as `Draft`; originals preserved |
+| 5 | `record_lesson` with a near-duplicate topic | `status: needs_resolution`, `similar[0].score ≥ 0.6`, nothing written |
+| 6 | Same call with `mergeInto` | `status: merged`, one file, loser archived |
+| 7 | Two entries with contradictory rules on the same scope | Both `Conflicted`, neither injected, both in `knowledge_health` |
+| 8 | Entry with `Successes = 3`, `Failures = 0`, no conflict | Promoted to `Canonical`; appears in `revit://knowledge/rules` |
+| 9 | Entry unused for 91 days | `Archived`; absent from retrieval; file preserved |
+| 10 | Entry containing an element id in `Rule` | Never promoted to `Canonical` |
+| 11 | Two CLI processes write simultaneously | Both files valid; no lost entry; no partial JSON |
+| 12 | Legacy `.md` without new fields | Readable as `Draft`; no data lost |
 
-Determinism requirement: scoring and clustering are pure functions; the same inputs produce the same ordering across runs and machines.
+Determinism requirement: scoring, clustering and merge target selection are pure functions of their inputs; the same inputs produce identical output on every run and machine.
 
 ---
 
@@ -349,32 +394,32 @@ Determinism requirement: scoring and clustering are pure functions; the same inp
 
 | Metric | Target |
 | :--- | :--- |
-| Share of sessions where a recorded error repeats | decreasing, measured per release |
+| Share of sessions where a recorded error repeats | decreasing per release |
 | Lesson reuse rate (`entries with Hits > 0` / total) | > 60% |
-| Duplicate rate (new entries rejected as similar) | < 25% of writes |
-| Conflicts open | 0 at release time |
-| Canon size | ≤ 800 tokens |
-| Injection overhead per `execute_csharp` | ≤ 1000 tokens |
+| Duplicate rate (writes stopped by the gate) | < 25% of writes |
+| Open conflicts | 0 at release |
+| Canon size | ≤ 3200 chars |
+| Injection overhead per `execute_csharp` | ≤ 5600 chars (`injectedChars`) |
 
 ---
 
 ## 15. Rollout
 
-| Stage | Scope | Value |
+| Stage | Scope | Risk |
 | :--- | :--- | :--- |
-| 1 | Canon block + `knowledge` envelope in `execute_csharp`; `GetAggregatedRules` wired up | Stops "memory exists but is never read" |
-| 2 | `KnowledgeEntry` model, `record_lesson` v2 with similar-detection gate, version history | Stops duplicate growth |
-| 3 | Consolidation job, `knowledge_health`, archive | Turns the pile into a structure |
-| 4 | Counters, outcome attribution, gap templates | Makes "did it help" measurable |
-| 5 | Knowledge tab in the pane, conflict resolution UI | Human arbitration in one place |
+| 1 | `knowledge` envelope in `execute_csharp` (success and failure), Canon from the existing `GetAggregatedRules`, `initialize.instructions`, budgets in characters | Low: no storage change |
+| 2 | `KnowledgeEntry` fields as optional front matter, `record_lesson` v2 with the duplicate gate, `recall_knowledge` | Low: additive, legacy files readable |
+| 3 | Counters, outcome attribution, `knowledge_health`, atomic writes | Medium: touches the executor hot path |
+| 4 | Consolidation, conflict detection, promotion/archival | Medium: human review needed for the first pass |
+| 5 | Knowledge tab in the agent pane | Deferred: `knowledge_health` output is enough at the current volume |
 
-Stages 1 and 2 are independent of the UI and can ship first.
+Stages 1–2 deliver the visible effect; everything after that is maintenance of quality.
 
 ---
 
 ## 16. Open questions
 
-1. Should Canon be versioned per Revit year (2019–2027) or shared with a `revitVersions` filter?
-2. Should Episodes be pruned after consolidation, or kept for re-verification of demoted rules?
-3. Do we allow agent-initiated merges of Canon entries, or human-only?
-4. Should `knowledge_gap` be reported as a GitHub issue automatically, or only in `knowledge_health`?
+1. Should `RevitVersions` be a hard filter (current proposal) or a scoring penalty for neighbouring versions (2023 rule applied to 2024)?
+2. Duplicate threshold 0.6 — calibrate on the 17 real lessons from the observed session before freezing.
+3. Allow agent-initiated merges of `Canonical` entries, or human-only?
+4. Should the first consolidation run on a real knowledge base be `dryRun`-only for a week before it may archive anything?
