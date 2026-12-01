@@ -126,7 +126,7 @@ namespace RevitMCP.Shared.Dimensions
             // Subtract resting text height from +perpAbove extent (text sits on the reading-up side of the line).
             double witnessAbove = Math.Max(0, (maxPerp - linePerp) - h);
             double witnessBelow = Math.Max(0, linePerp - minPerp);
-            double threshold = Math.Max(200.0, h);
+            double threshold = h;
 
             if (witnessAbove > witnessBelow + threshold)
             {

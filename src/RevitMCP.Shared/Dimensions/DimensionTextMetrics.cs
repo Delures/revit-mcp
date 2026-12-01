@@ -78,6 +78,24 @@ namespace RevitMCP.Shared.Dimensions
             return Math.Round(effectiveWidth * LeaderMinLateralWidthFactor + effectiveHeight * LeaderMinLateralHeightFactor, 1);
         }
 
+        public static (UvOffsetMm bendOffsetMm, UvOffsetMm endOffsetMm) ComputeDefaultSpotOffsetsMm(
+            int viewScale,
+            bool isSectionOrElevation)
+        {
+            int scale = viewScale > 0 ? viewScale : 50;
+            if (isSectionOrElevation)
+            {
+                // 9 mm bend and 21 mm end on paper (12 mm shelf; matches 450 / 1050 mm at 1:50)
+                return (new UvOffsetMm(Math.Round(9.0 * scale, 1), 0),
+                        new UvOffsetMm(Math.Round(21.0 * scale, 1), 0));
+            }
+
+            // Plan view: 6 mm diagonal leader + 12 mm horizontal shelf on paper
+            double bend = Math.Round(6.0 * scale, 1);
+            double end = Math.Round(18.0 * scale, 1);
+            return (new UvOffsetMm(bend, bend), new UvOffsetMm(end, bend));
+        }
+
         public static bool BoxesOverlap(UvBoxMm? a, UvBoxMm? b, double marginMm = 0)
         {
             if (a == null || b == null) return false;

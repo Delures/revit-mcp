@@ -391,6 +391,33 @@ namespace RevitMCP.Tests
                 new UvPointMm(10060, 13150),
                 1, 0, 250);
             Assert.Equal(0, interiorSign);
+
+            // Large-scale 1:20 detail view (h = 50 mm): short 120 mm witness above must be detected (-1)
+            int detailSign = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                new UvBoxMm { MinU = 0, MaxU = 1000, MinV = -30, MaxV = 170 },
+                new UvPointMm(500, 0),
+                1, 0, 50);
+            Assert.Equal(-1, detailSign);
+        }
+
+        [Fact]
+        public void DimensionTextMetrics_DefaultSpotOffsets_Scale_With_ViewScale()
+        {
+            var (bend20, end20) = DimensionTextMetrics.ComputeDefaultSpotOffsetsMm(20, isSectionOrElevation: true);
+            Assert.Equal(180, bend20.Du);
+            Assert.Equal(0, bend20.Dv);
+            Assert.Equal(420, end20.Du);
+            Assert.Equal(0, end20.Dv);
+
+            var (bend50, end50) = DimensionTextMetrics.ComputeDefaultSpotOffsetsMm(50, isSectionOrElevation: true);
+            Assert.Equal(450, bend50.Du);
+            Assert.Equal(1050, end50.Du);
+
+            var (bendPlan, endPlan) = DimensionTextMetrics.ComputeDefaultSpotOffsetsMm(100, isSectionOrElevation: false);
+            Assert.Equal(600, bendPlan.Du);
+            Assert.Equal(600, bendPlan.Dv);
+            Assert.Equal(1800, endPlan.Du);
+            Assert.Equal(600, endPlan.Dv);
         }
 
         [Fact]

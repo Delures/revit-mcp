@@ -353,8 +353,7 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 request.OriginMm);
 
             bool isSectionOrElev = view.ViewType == ViewType.Section || view.ViewType == ViewType.Elevation;
-            var defaultBend = isSectionOrElev ? new UvOffsetMm(450, 0) : new UvOffsetMm(400, 400);
-            var defaultEnd = isSectionOrElev ? new UvOffsetMm(1050, 0) : new UvOffsetMm(1000, 400);
+            var (defaultBend, defaultEnd) = DimensionTextMetrics.ComputeDefaultSpotOffsetsMm(view.Scale, isSectionOrElev);
 
             var bendOff = request.BendOffsetUvMm ?? defaultBend;
             var endOff = request.EndOffsetUvMm ?? defaultEnd;

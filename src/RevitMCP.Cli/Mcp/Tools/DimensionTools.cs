@@ -227,13 +227,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "object",
                     properties = new { du = new { type = "number" }, dv = new { type = "number" } },
-                    description = "For 'create_spot_elevation': bend offset in view UV mm from origin (section default: du=450, dv=0)."
+                    description = "For 'create_spot_elevation': bend offset in view UV mm from origin (scale-adaptive defaults: section 9*scale mm horizontal, plan 6*scale mm diagonal)."
                 },
                 endOffsetUvMm = new
                 {
                     type = "object",
                     properties = new { du = new { type = "number" }, dv = new { type = "number" } },
-                    description = "For 'create_spot_elevation': shoulder end offset in view UV mm from origin (section default: du=1050, dv=0)."
+                    description = "For 'create_spot_elevation': shoulder end offset in view UV mm from origin (scale-adaptive defaults: section 21*scale mm, plan 18*scale mm)."
                 },
                 dimensionId = new { type = "integer", description = "For 'adjust_text': existing Dimension element ID." },
                 adjustments = new
