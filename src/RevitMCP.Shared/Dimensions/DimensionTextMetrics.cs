@@ -11,6 +11,10 @@ namespace RevitMCP.Shared.Dimensions
         private const double AverageCharWidthRatio = 0.65;
         private const double SegmentFitSafetyFactor = 1.15;
         private const double StaggerStepFactor = 1.35;
+        private const double LeaderOffsetAboveFactor = 1.5;
+        private const double LeaderOffsetBelowFactor = 2.0;
+        private const double LeaderMinLateralWidthFactor = 0.55;
+        private const double LeaderMinLateralHeightFactor = 0.20;
 
         public static double ComputeTextHeightModelMm(double textSizePaperMm, int viewScale)
         {
@@ -41,6 +45,37 @@ namespace RevitMCP.Shared.Dimensions
         {
             double effectiveHeight = textHeightModelMm > 0 ? textHeightModelMm : 250.0;
             return Math.Round(effectiveHeight * StaggerStepFactor, 1);
+        }
+
+        /// <summary>
+        /// Safe perpendicular offset above the dimension line (in reading direction) for off-line leader placement.
+        /// Since text origin sits at the bottom of glyphs, +1.5*H leaves clear daylight above inline text and ticks.
+        /// </summary>
+        public static double RecommendedLeaderOffsetAboveMm(double textHeightModelMm)
+        {
+            double effectiveHeight = textHeightModelMm > 0 ? textHeightModelMm : 250.0;
+            return Math.Round(effectiveHeight * LeaderOffsetAboveFactor, 1);
+        }
+
+        /// <summary>
+        /// Safe perpendicular offset below the dimension line (opposite reading direction) for off-line leader placement.
+        /// Asymmetric (-2.0*H) because glyphs grow upward (+H) from their baseline toward the dimension line and ticks.
+        /// </summary>
+        public static double RecommendedLeaderOffsetBelowMm(double textHeightModelMm)
+        {
+            double effectiveHeight = textHeightModelMm > 0 ? textHeightModelMm : 250.0;
+            return Math.Round(-effectiveHeight * LeaderOffsetBelowFactor, 1);
+        }
+
+        /// <summary>
+        /// Minimum lateral shift along the dimension line when pulling text off-line onto a leader so the
+        /// entire label stays strictly to one side of Origin and Revit's diagonal leader does not cross the digits.
+        /// </summary>
+        public static double MinLeaderLateralOffsetMm(double estimatedTextWidthMm, double textHeightModelMm)
+        {
+            double effectiveHeight = textHeightModelMm > 0 ? textHeightModelMm : 250.0;
+            double effectiveWidth = Math.Max(0, estimatedTextWidthMm);
+            return Math.Round(effectiveWidth * LeaderMinLateralWidthFactor + effectiveHeight * LeaderMinLateralHeightFactor, 1);
         }
 
         public static bool BoxesOverlap(UvBoxMm? a, UvBoxMm? b, double marginMm = 0)

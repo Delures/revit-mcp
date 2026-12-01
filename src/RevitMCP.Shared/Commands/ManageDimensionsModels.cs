@@ -139,6 +139,14 @@ namespace RevitMCP.Shared.Commands
         public string? Suffix { get; set; }
         public string? Above { get; set; }
         public string? Below { get; set; }
+
+        /// <summary>
+        /// Automatically separate tight/overlapping segment labels within a linear dimension
+        /// (inline along the dimension line first, then diagonal-safe off-line leaders).
+        /// Default: true for create_linear, false for adjust_text.
+        /// </summary>
+        public bool? AutoStagger { get; set; }
+
         public List<DimensionTextAdjustmentSpec>? TextAdjustments { get; set; }
 
         // create_spot_elevation options

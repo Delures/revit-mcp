@@ -157,6 +157,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 suffix = new { type = "string", description = "Optional text suffix applied to all segments." },
                 above = new { type = "string", description = "Optional text above the dimension line." },
                 below = new { type = "string", description = "Optional text below the dimension line." },
+                autoStagger = new { type = "boolean", description = "Automatically separate tight/overlapping segment labels within a linear dimension (inline along the dimension line first, then diagonal-safe off-line leaders that never cross digits). Default: true for 'create_linear', false for 'adjust_text'." },
                 textAdjustments = new
                 {
                     type = "array",

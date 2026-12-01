@@ -275,16 +275,29 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             doc.Regenerate();
 
             // Optional global text overrides
-            ApplyTextOverrides(dim, request.Prefix, request.Suffix, request.Above, request.Below);
+            bool hasGlobalOverrides = !string.IsNullOrEmpty(request.Prefix) || !string.IsNullOrEmpty(request.Suffix) ||
+                                      !string.IsNullOrEmpty(request.Above) || !string.IsNullOrEmpty(request.Below);
+            if (hasGlobalOverrides)
+            {
+                ApplyTextOverrides(dim, request.Prefix, request.Suffix, request.Above, request.Below);
+                doc.Regenerate();
+            }
 
-            // Optional per-segment text adjustments
+            // Deterministic autoStagger (enabled by default for create_linear) + optional explicit adjustments
+            bool useAutoStagger = request.AutoStagger ?? true;
+            bool modifiedAfterCreate = false;
+            if (useAutoStagger)
+            {
+                modifiedAfterCreate |= ApplyAutoStagger(doc, dim, view, frame, request.TextAdjustments, resetBeforeStagger: false);
+            }
+
             if (request.TextAdjustments != null && request.TextAdjustments.Count > 0)
             {
                 ApplyAdjustments(dim, view, frame, request.TextAdjustments);
-                doc.Regenerate();
+                modifiedAfterCreate = true;
             }
-            else if (!string.IsNullOrEmpty(request.Prefix) || !string.IsNullOrEmpty(request.Suffix) ||
-                     !string.IsNullOrEmpty(request.Above) || !string.IsNullOrEmpty(request.Below))
+
+            if (modifiedAfterCreate)
             {
                 doc.Regenerate();
             }
@@ -395,17 +408,35 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 throw new InvalidOperationException("'dimensionId' is required for adjust_text.");
             }
 
-            if (request.Adjustments == null || request.Adjustments.Count == 0)
+            bool useAutoStagger = request.AutoStagger ?? false;
+            bool hasExplicit = request.Adjustments != null && request.Adjustments.Count > 0;
+
+            if (!useAutoStagger && !hasExplicit)
             {
-                throw new InvalidOperationException("'adjustments' array is required for adjust_text.");
+                throw new InvalidOperationException("Provide 'adjustments' array or set 'autoStagger: true' for adjust_text.");
             }
 
             var dim = doc.GetElement(ElementIdExtensions.FromLongId(request.DimensionId.Value)) as Dimension
                 ?? throw new InvalidOperationException($"Dimension {request.DimensionId.Value} not found.");
 
             var frame = DimensionReferenceResolver.BuildViewFrame(view);
-            ApplyAdjustments(dim, view, frame, request.Adjustments);
-            doc.Regenerate();
+            bool anyApplied = false;
+
+            if (useAutoStagger)
+            {
+                anyApplied |= ApplyAutoStagger(doc, dim, view, frame, request.Adjustments, resetBeforeStagger: true);
+            }
+
+            if (hasExplicit)
+            {
+                ApplyAdjustments(dim, view, frame, request.Adjustments!);
+                anyApplied = true;
+            }
+
+            if (anyApplied)
+            {
+                doc.Regenerate();
+            }
 
             result.DimensionId = dim.Id.ToLongId();
             result.TypeName = dim.DimensionType?.Name;
@@ -414,6 +445,104 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             result.ValueString = SafeGetValueString(dim);
             result.BboxUvMm = GetBboxUvMm(dim, view, frame);
             result.Segments = ExtractSegmentsInfo(dim, view, frame);
+        }
+
+        private static bool ApplyAutoStagger(
+            Document doc,
+            Dimension dim,
+            View view,
+            ViewCoordinateFrame frame,
+            IReadOnlyList<DimensionTextAdjustmentSpec>? explicitAdjustments,
+            bool resetBeforeStagger)
+        {
+            var excluded = new HashSet<int>();
+            if (explicitAdjustments != null)
+            {
+                foreach (var adj in explicitAdjustments)
+                {
+                    if (adj != null) excluded.Add(adj.SegmentIndex ?? 0);
+                }
+            }
+
+            if (resetBeforeStagger)
+            {
+                bool anyReset = false;
+                if (dim.NumberOfSegments == 0)
+                {
+                    if (!excluded.Contains(0) && SafeIsAdjustable(() => dim.IsTextPositionAdjustable()))
+                    {
+                        dim.ResetTextPosition();
+                        anyReset = true;
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < dim.NumberOfSegments; i++)
+                    {
+                        if (excluded.Contains(i)) continue;
+                        var seg = dim.Segments.get_Item(i);
+                        if (SafeIsAdjustable(() => seg.IsTextPositionAdjustable()))
+                        {
+                            seg.ResetTextPosition();
+                            anyReset = true;
+                        }
+                    }
+                }
+
+                if (anyReset)
+                {
+                    doc.Regenerate();
+                }
+            }
+
+            var segInfos = ExtractSegmentsInfo(dim, view, frame);
+            var inputs = segInfos
+                .Where(s => s.OriginUvMm != null)
+                .Select(s => new StaggerSegmentInput
+                {
+                    SegmentIndex = s.Index,
+                    OriginUvMm = s.OriginUvMm!,
+                    ValueMm = s.ValueMm,
+                    EstimatedTextWidthMm = s.EstimatedTextWidthMm,
+                    TextHeightModelMm = s.TextHeightModelMm,
+                    FitsInSegment = s.FitsInSegment,
+                    IsTextAdjustable = s.IsTextAdjustable
+                })
+                .ToList();
+
+            if (inputs.Count == 0)
+            {
+                return false;
+            }
+
+            var (dirU, dirV) = GetDimensionLineDirectionUv(dim, view);
+            var autoAdjustments = DimensionTextStaggerPlanner.ComputeAdjustments(
+                inputs, dirU, dirV, fromOrigin: false, excludedSegmentIndices: excluded);
+
+            if (autoAdjustments.Count == 0)
+            {
+                return false;
+            }
+
+            ApplyAdjustments(dim, view, frame, autoAdjustments);
+            return true;
+        }
+
+        private static (double dirU, double dirV) GetDimensionLineDirectionUv(Dimension dim, View view)
+        {
+            try
+            {
+                if (dim.Curve is Line line)
+                {
+                    XYZ d = line.Direction;
+                    return (d.DotProduct(view.RightDirection), d.DotProduct(view.UpDirection));
+                }
+            }
+            catch
+            {
+                // Fallback to horizontal view direction
+            }
+            return (1.0, 0.0);
         }
 
         private static void ApplyAdjustments(

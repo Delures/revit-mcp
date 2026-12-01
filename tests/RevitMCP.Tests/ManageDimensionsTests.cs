@@ -225,5 +225,215 @@ namespace RevitMCP.Tests
             Assert.Equal("Inspecting view dimensions", HumanFriendlyNaming.ResolveActivitySummary(null, "inspect", "dimensions"));
             Assert.Equal("Creating linear dimension (4 items)", HumanFriendlyNaming.ResolveActivitySummary(null, "create_linear", "dimensions", 4));
         }
+
+        [Fact]
+        public void AutoStagger_Serialization_And_LeaderMetrics()
+        {
+            var reqTrue = new ManageDimensionsRequest { Action = "create_linear", AutoStagger = true };
+            var reqFalse = new ManageDimensionsRequest { Action = "create_linear", AutoStagger = false };
+            var reqNull = new ManageDimensionsRequest { Action = "create_linear" };
+
+            Assert.True(JsonSerializer.Deserialize<ManageDimensionsRequest>(JsonSerializer.Serialize(reqTrue, CamelOpts), CamelOpts)!.AutoStagger);
+            Assert.False(JsonSerializer.Deserialize<ManageDimensionsRequest>(JsonSerializer.Serialize(reqFalse, CamelOpts), CamelOpts)!.AutoStagger);
+            Assert.Null(JsonSerializer.Deserialize<ManageDimensionsRequest>(JsonSerializer.Serialize(reqNull, CamelOpts), CamelOpts)!.AutoStagger);
+
+            Assert.Equal(375.0, DimensionTextMetrics.RecommendedLeaderOffsetAboveMm(250));
+            Assert.Equal(-500.0, DimensionTextMetrics.RecommendedLeaderOffsetBelowMm(250));
+            Assert.True(DimensionTextMetrics.MinLeaderLateralOffsetMm(438.75, 250) > 280.0);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Leaves_Wide_Chain_Untouched()
+        {
+            var segs = BuildTestChain(horizontal: true, new[] { 3200.0, 4930.0, 1890.0, 2290.0 });
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(segs, 1, 0, fromOrigin: false);
+            Assert.Empty(adj);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Single_Tight_Segment_Moves_Inline()
+        {
+            var segs = BuildTestChain(horizontal: true, new[] { 100.0 });
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(segs, 1, 0, fromOrigin: false);
+            var item = Assert.Single(adj);
+            Assert.Equal(0, item.SegmentIndex);
+            Assert.Equal(0, item.OffsetUvMm!.Dv);
+            Assert.True(item.OffsetUvMm.Du < -200);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Outer_Contour_Ties_Move_Outward_Inline_Even_When_Reversed()
+        {
+            // Horizontal [100, 20120, 100]
+            var hSegs = BuildTestChain(horizontal: true, new[] { 100.0, 20120.0, 100.0 });
+            var hAdj = DimensionTextStaggerPlanner.ComputeAdjustments(hSegs, 1, 0, fromOrigin: false);
+            Assert.Equal(2, hAdj.Count);
+            var h0 = Assert.Single(hAdj, a => a.SegmentIndex == 0);
+            var h2 = Assert.Single(hAdj, a => a.SegmentIndex == 2);
+            Assert.Equal(0, h0.OffsetUvMm!.Dv);
+            Assert.Equal(0, h2.OffsetUvMm!.Dv);
+            Assert.True(h0.OffsetUvMm.Du < -200);
+            Assert.True(h2.OffsetUvMm.Du > 200);
+
+            // Vertical [100, 32420, 100] with reversed Revit segment order (top-down segment indices!)
+            var vSegs = BuildTestChain(horizontal: false, new[] { 100.0, 32420.0, 100.0 });
+            vSegs[0].SegmentIndex = 2;
+            vSegs[2].SegmentIndex = 0;
+            var vAdj = DimensionTextStaggerPlanner.ComputeAdjustments(vSegs, 0, 1, fromOrigin: false);
+            Assert.Equal(2, vAdj.Count);
+            var bottom = Assert.Single(vAdj, a => a.SegmentIndex == 2);
+            var top = Assert.Single(vAdj, a => a.SegmentIndex == 0);
+            Assert.Equal(0, bottom.OffsetUvMm!.Du);
+            Assert.Equal(0, top.OffsetUvMm!.Du);
+            Assert.True(bottom.OffsetUvMm.Dv < -200);
+            Assert.True(top.OffsetUvMm.Dv > 200);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Symmetric_Tight_Pair_Separates_Inline_Into_Wide_Neighbors()
+        {
+            var segs = BuildTestChain(horizontal: true, new[] { 2080.0, 100.0, 100.0, 3980.0 });
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(segs, 1, 0, fromOrigin: false);
+            Assert.Equal(2, adj.Count);
+            var s1 = Assert.Single(adj, a => a.SegmentIndex == 1);
+            var s2 = Assert.Single(adj, a => a.SegmentIndex == 2);
+            Assert.Equal(0, s1.OffsetUvMm!.Dv);
+            Assert.Equal(0, s2.OffsetUvMm!.Dv);
+            Assert.True(s1.OffsetUvMm.Du < -200);
+            Assert.True(s2.OffsetUvMm.Du > 200);
+            AssertNoPlacedOverlaps(segs, adj, horizontal: true);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Stairwell_Core_Uses_DiagonalSafe_Leader_For_Squeezed_Segment()
+        {
+            // Mirrors real [2080, 100, 100, 640, 180, 2340] core layout
+            var segs = BuildTestChain(horizontal: true, new[] { 2080.0, 100.0, 100.0, 640.0, 180.0, 2340.0 });
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(segs, 1, 0, fromOrigin: false);
+
+            var s1 = Assert.Single(adj, a => a.SegmentIndex == 1);
+            var s2 = Assert.Single(adj, a => a.SegmentIndex == 2);
+            var s4 = Assert.Single(adj, a => a.SegmentIndex == 4);
+
+            Assert.Equal(0, s1.OffsetUvMm!.Dv);
+            Assert.True(s1.OffsetUvMm.Du < -200);
+
+            Assert.Equal(0, s4.OffsetUvMm!.Dv);
+            Assert.True(s4.OffsetUvMm.Du > 200);
+
+            double minLat = DimensionTextMetrics.MinLeaderLateralOffsetMm(segs[2].EstimatedTextWidthMm, segs[2].TextHeightModelMm);
+            Assert.True(Math.Abs(s2.OffsetUvMm!.Du) >= minLat);
+            Assert.True(s2.OffsetUvMm.Dv >= 375.0 || s2.OffsetUvMm.Dv <= -500.0);
+
+            AssertNoPlacedOverlaps(segs, adj, horizontal: true);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Four_Segment_Tight_Cluster_All_NonOverlapping_And_DiagonalSafe()
+        {
+            var segs = BuildTestChain(horizontal: false, new[] { 200.0, 100.0, 100.0, 200.0 });
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(segs, 0, -1, fromOrigin: false);
+            Assert.Equal(4, adj.Count);
+
+            var s0 = Assert.Single(adj, a => a.SegmentIndex == 0);
+            var s3 = Assert.Single(adj, a => a.SegmentIndex == 3);
+            Assert.Equal(0, s0.OffsetUvMm!.Du);
+            Assert.Equal(0, s3.OffsetUvMm!.Du);
+
+            foreach (int innerIdx in new[] { 1, 2 })
+            {
+                var si = Assert.Single(adj, a => a.SegmentIndex == innerIdx);
+                double minLat = DimensionTextMetrics.MinLeaderLateralOffsetMm(segs[innerIdx].EstimatedTextWidthMm, segs[innerIdx].TextHeightModelMm);
+                Assert.True(Math.Abs(si.OffsetUvMm!.Dv) >= minLat);
+                Assert.True(si.OffsetUvMm.Du <= -375.0 || si.OffsetUvMm.Du >= 500.0);
+            }
+
+            AssertNoPlacedOverlaps(segs, adj, horizontal: false);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Respects_Excluded_Segments()
+        {
+            var segs = BuildTestChain(horizontal: true, new[] { 100.0, 20120.0, 100.0 });
+            var excluded = new HashSet<int> { 0 };
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(segs, 1, 0, fromOrigin: false, excluded);
+            var only = Assert.Single(adj);
+            Assert.Equal(2, only.SegmentIndex);
+        }
+
+        private static List<StaggerSegmentInput> BuildTestChain(bool horizontal, double[] valuesMm)
+        {
+            var list = new List<StaggerSegmentInput>();
+            double cursor = 0;
+            const double h = 250.0;
+            for (int i = 0; i < valuesMm.Length; i++)
+            {
+                double val = valuesMm[i];
+                double center = cursor + val * 0.5;
+                cursor += val;
+
+                double w = DimensionTextMetrics.EstimateTextWidthMm($"{val:F0}", h, 0.9);
+                list.Add(new StaggerSegmentInput
+                {
+                    SegmentIndex = i,
+                    OriginUvMm = horizontal ? new UvPointMm(center, 1000) : new UvPointMm(1000, center),
+                    ValueMm = val,
+                    EstimatedTextWidthMm = w,
+                    TextHeightModelMm = h,
+                    FitsInSegment = DimensionTextMetrics.FitsInSegment(val, w),
+                    IsTextAdjustable = true
+                });
+            }
+            return list;
+        }
+
+        private static void AssertNoPlacedOverlaps(
+            List<StaggerSegmentInput> segs,
+            List<DimensionTextAdjustmentSpec> adjustments,
+            bool horizontal)
+        {
+            var byIdx = new Dictionary<int, DimensionTextAdjustmentSpec>();
+            foreach (var a in adjustments) byIdx[a.SegmentIndex ?? 0] = a;
+
+            var boxes = new List<UvBoxMm>();
+            foreach (var s in segs)
+            {
+                double du = byIdx.TryGetValue(s.SegmentIndex, out var a) && a.OffsetUvMm != null ? a.OffsetUvMm.Du : 0;
+                double dv = byIdx.TryGetValue(s.SegmentIndex, out a) && a.OffsetUvMm != null ? a.OffsetUvMm.Dv : 0;
+                double cx = s.OriginUvMm.U + du;
+                double cy = s.OriginUvMm.V + dv;
+
+                if (horizontal)
+                {
+                    boxes.Add(new UvBoxMm
+                    {
+                        MinU = cx - s.EstimatedTextWidthMm * 0.5,
+                        MaxU = cx + s.EstimatedTextWidthMm * 0.5,
+                        MinV = cy,
+                        MaxV = cy + s.TextHeightModelMm
+                    });
+                }
+                else
+                {
+                    boxes.Add(new UvBoxMm
+                    {
+                        MinU = cx - s.TextHeightModelMm,
+                        MaxU = cx,
+                        MinV = cy - s.EstimatedTextWidthMm * 0.5,
+                        MaxV = cy + s.EstimatedTextWidthMm * 0.5
+                    });
+                }
+            }
+
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                for (int j = i + 1; j < boxes.Count; j++)
+                {
+                    Assert.False(
+                        DimensionTextMetrics.BoxesOverlap(boxes[i], boxes[j], marginMm: 40.0),
+                        $"Segments {i} and {j} overlap!");
+                }
+            }
+        }
     }
 }
