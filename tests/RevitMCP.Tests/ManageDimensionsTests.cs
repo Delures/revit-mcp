@@ -361,6 +361,63 @@ namespace RevitMCP.Tests
             Assert.Equal(2, only.SegmentIndex);
         }
 
+        [Fact]
+        public void ComputePreferredPerpSign_Detects_WitnessFree_Side()
+        {
+            // Vertical opening chain at u=16800, witnesses extending left to u=15390 -> prefer RIGHT (+U = -perpAbove)
+            int openingsSign = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                new UvBoxMm { MinU = 15390, MaxU = 16950, MinV = 6850, MaxV = 7750 },
+                new UvPointMm(16800, 7100),
+                0, 1, 250);
+            Assert.Equal(-1, openingsSign);
+
+            // Horizontal bottom contour at v=-900, slab extends up to v=17365 -> prefer DOWN (-V = -1)
+            int bottomSign = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                new UvBoxMm { MinU = -265, MaxU = 20385, MinV = -1050, MaxV = 17365 },
+                new UvPointMm(10060, -900),
+                1, 0, 250);
+            Assert.Equal(-1, bottomSign);
+
+            // Horizontal top contour at v=33200, slab extends down to v=32620 -> prefer UP (+V = +1)
+            int topSign = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                new UvBoxMm { MinU = -265, MaxU = 20385, MinV = 32620, MaxV = 33688 },
+                new UvPointMm(10060, 33200),
+                1, 0, 250);
+            Assert.Equal(1, topSign);
+
+            // Symmetric interior chain at v=13150 -> neutral (0)
+            int interiorSign = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                new UvBoxMm { MinU = -265, MaxU = 20385, MinV = 12720, MaxV = 14020 },
+                new UvPointMm(10060, 13150),
+                1, 0, 250);
+            Assert.Equal(0, interiorSign);
+        }
+
+        [Fact]
+        public void StaggerPlanner_Four_Segment_Tight_Cluster_Prefers_WitnessFree_Side()
+        {
+            // Mirrors zoom3_openings: vertical [200, 100, 100, 200] at u=16800 with horizontal witnesses on the left (-1 => +U)
+            var segs = BuildTestChain(horizontal: false, new[] { 200.0, 100.0, 100.0, 200.0 });
+            int pref = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                new UvBoxMm { MinU = -410, MaxU = 1150, MinV = -50, MaxV = 750 },
+                new UvPointMm(1000, 100),
+                0, 1, 250);
+            Assert.Equal(-1, pref);
+
+            var adj = DimensionTextStaggerPlanner.ComputeAdjustments(
+                segs, 0, 1, fromOrigin: false, excludedSegmentIndices: null, preferredPerpSign: pref);
+            Assert.Equal(4, adj.Count);
+
+            var s1 = Assert.Single(adj, a => a.SegmentIndex == 1);
+            var s2 = Assert.Single(adj, a => a.SegmentIndex == 2);
+            Assert.True(s1.OffsetUvMm!.Du >= 500.0);
+            Assert.True(s2.OffsetUvMm!.Du >= 500.0);
+            Assert.True(s1.OffsetUvMm.Dv < -280.0);
+            Assert.True(s2.OffsetUvMm.Dv > 280.0);
+
+            AssertNoPlacedOverlaps(segs, adj, horizontal: false);
+        }
+
         private static List<StaggerSegmentInput> BuildTestChain(bool horizontal, double[] valuesMm)
         {
             var list = new List<StaggerSegmentInput>();

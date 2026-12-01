@@ -63,23 +63,18 @@ namespace RevitMCP.Shared.Dimensions
             }
         }
 
-        public static List<DimensionTextAdjustmentSpec> ComputeAdjustments(
-            IReadOnlyList<StaggerSegmentInput> segments,
+        private static void CanonicalizeDirection(
             double lineDirU,
             double lineDirV,
-            bool fromOrigin,
-            ISet<int>? excludedSegmentIndices = null)
+            out double alongU,
+            out double alongV,
+            out double perpU,
+            out double perpV)
         {
-            var result = new List<DimensionTextAdjustmentSpec>();
-            if (segments == null || segments.Count == 0)
-            {
-                return result;
-            }
-
             // Canonicalize along axis so horizontal points +U and vertical points +V.
             double len = Math.Sqrt(lineDirU * lineDirU + lineDirV * lineDirV);
-            double alongU = len > 1e-6 ? lineDirU / len : 1.0;
-            double alongV = len > 1e-6 ? lineDirV / len : 0.0;
+            alongU = len > 1e-6 ? lineDirU / len : 1.0;
+            alongV = len > 1e-6 ? lineDirV / len : 0.0;
             if (alongU < -1e-6 || (Math.Abs(alongU) <= 1e-6 && alongV < 0))
             {
                 alongU = -alongU;
@@ -87,8 +82,78 @@ namespace RevitMCP.Shared.Dimensions
             }
 
             // Reading "up" perpendicular vector: H -> (0, +1), V -> (-1, 0).
-            double perpU = -alongV;
-            double perpV = alongU;
+            perpU = -alongV;
+            perpV = alongU;
+        }
+
+        /// <summary>
+        /// Determines whether the dimension's witness extension lines lie predominantly on the
+        /// +perpAbove side (+1) or -perpAbove side (-1) using its unstaggered UV bounding box,
+        /// returning the opposite (witness-free) side preference:
+        /// +1 = prefer +perpAbove, -1 = prefer -perpAbove, 0 = symmetric/neutral.
+        /// </summary>
+        public static int ComputePreferredPerpSign(
+            UvBoxMm? unstaggeredBbox,
+            UvPointMm? lineOrigin,
+            double lineDirU,
+            double lineDirV,
+            double textHeightModelMm)
+        {
+            if (unstaggeredBbox == null || lineOrigin == null)
+            {
+                return 0;
+            }
+
+            CanonicalizeDirection(lineDirU, lineDirV, out _, out _, out double perpU, out double perpV);
+
+            double linePerp = lineOrigin.U * perpU + lineOrigin.V * perpV;
+            double[] us = { unstaggeredBbox.MinU, unstaggeredBbox.MaxU };
+            double[] vs = { unstaggeredBbox.MinV, unstaggeredBbox.MaxV };
+
+            double minPerp = double.MaxValue;
+            double maxPerp = double.MinValue;
+            foreach (double u in us)
+            {
+                foreach (double v in vs)
+                {
+                    double p = u * perpU + v * perpV;
+                    if (p < minPerp) minPerp = p;
+                    if (p > maxPerp) maxPerp = p;
+                }
+            }
+
+            double h = textHeightModelMm > 0 ? textHeightModelMm : 250.0;
+            // Subtract resting text height from +perpAbove extent (text sits on the reading-up side of the line).
+            double witnessAbove = Math.Max(0, (maxPerp - linePerp) - h);
+            double witnessBelow = Math.Max(0, linePerp - minPerp);
+            double threshold = Math.Max(200.0, h);
+
+            if (witnessAbove > witnessBelow + threshold)
+            {
+                return -1;
+            }
+            if (witnessBelow > witnessAbove + threshold)
+            {
+                return 1;
+            }
+            return 0;
+        }
+
+        public static List<DimensionTextAdjustmentSpec> ComputeAdjustments(
+            IReadOnlyList<StaggerSegmentInput> segments,
+            double lineDirU,
+            double lineDirV,
+            bool fromOrigin,
+            ISet<int>? excludedSegmentIndices = null,
+            int preferredPerpSign = 0)
+        {
+            var result = new List<DimensionTextAdjustmentSpec>();
+            if (segments == null || segments.Count == 0)
+            {
+                return result;
+            }
+
+            CanonicalizeDirection(lineDirU, lineDirV, out double alongU, out double alongV, out double perpU, out double perpV);
 
             bool IsExcluded(int segIdx) => excludedSegmentIndices != null && excludedSegmentIndices.Contains(segIdx);
 
@@ -229,13 +294,16 @@ namespace RevitMCP.Shared.Dimensions
                 double ext1 = preferLeftLat ? -extLat : extLat;
                 double ext2 = preferLeftLat ? extLat : -extLat;
 
-                bool preferAboveFirst = (clusterLeaderIndex % 2) == 0;
+                bool preferAboveFirst = preferredPerpSign > 0
+                    ? true
+                    : (preferredPerpSign < 0 ? false : (clusterLeaderIndex % 2) == 0);
                 clusterLeaderIndex++;
 
                 var candidates = BuildLeaderCandidates(
                     lat1, lat2, ext1, ext2,
                     above1, below1, above2, below2,
-                    preferAboveFirst);
+                    preferAboveFirst,
+                    strictPrimarySideFirst: preferredPerpSign != 0);
 
                 double chosenAlong = lat1;
                 double chosenPerp = preferAboveFirst ? above1 : below1;
@@ -323,12 +391,33 @@ namespace RevitMCP.Shared.Dimensions
             double ext1, double ext2,
             double above1, double below1,
             double above2, double below2,
-            bool preferAboveFirst)
+            bool preferAboveFirst,
+            bool strictPrimarySideFirst)
         {
             double tier1A = preferAboveFirst ? above1 : below1;
             double tier1B = preferAboveFirst ? below1 : above1;
             double tier2A = preferAboveFirst ? above2 : below2;
             double tier2B = preferAboveFirst ? below2 : above2;
+
+            if (strictPrimarySideFirst)
+            {
+                // Exhaust all witness-free tiers (primary side) before ever crossing onto the witness side.
+                return new List<(double, double)>
+                {
+                    (lat1, tier1A),
+                    (lat2, tier1A),
+                    (ext1, tier1A),
+                    (ext2, tier1A),
+                    (lat1, tier2A),
+                    (lat2, tier2A),
+                    (lat1, tier1B),
+                    (lat2, tier1B),
+                    (ext1, tier1B),
+                    (ext2, tier1B),
+                    (lat1, tier2B),
+                    (lat2, tier2B)
+                };
+            }
 
             return new List<(double, double)>
             {

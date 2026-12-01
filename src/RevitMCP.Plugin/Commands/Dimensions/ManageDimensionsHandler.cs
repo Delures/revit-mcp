@@ -516,8 +516,13 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             }
 
             var (dirU, dirV) = GetDimensionLineDirectionUv(dim, view);
+            var unstaggeredBbox = GetBboxUvMm(dim, view, frame);
+            double refH = inputs.Max(x => x.TextHeightModelMm);
+            int preferredPerpSign = DimensionTextStaggerPlanner.ComputePreferredPerpSign(
+                unstaggeredBbox, inputs[0].OriginUvMm, dirU, dirV, refH);
+
             var autoAdjustments = DimensionTextStaggerPlanner.ComputeAdjustments(
-                inputs, dirU, dirV, fromOrigin: false, excludedSegmentIndices: excluded);
+                inputs, dirU, dirV, fromOrigin: false, excludedSegmentIndices: excluded, preferredPerpSign: preferredPerpSign);
 
             if (autoAdjustments.Count == 0)
             {
