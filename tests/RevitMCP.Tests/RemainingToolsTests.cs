@@ -209,8 +209,8 @@ namespace RevitMCP.Tests
             var registry = McpToolRegistry.CreateDefault();
             var allTools = registry.GetAllTools();
 
-            // Total 25 tools in complete roster
-            Assert.Equal(25, allTools.Count);
+            // Total 26 tools in complete roster
+            Assert.Equal(26, allTools.Count);
 
             var expectedToolNames = new[]
             {
@@ -220,11 +220,11 @@ namespace RevitMCP.Tests
                 "record_lesson", "query_knowledge", "recall_knowledge", "knowledge_health", "consolidate_knowledge",
                 // Document, Parameter & Schedule (4)
                 "manage_documents", "inspect_schema", "manage_parameters", "export_schedule",
-                // Query & BIM-Map (6)
+                // Query & BIM-Map (5)
                 "query_elements", "get_bim_map", "search_bim_map", "rebuild_bim_map", "manage_cache",
-                // Modeling (2)
-                "transform_elements", "create_elements",
-                // Analysis, UI & Vision (4)
+                // Modeling & Dimensions (3)
+                "transform_elements", "create_elements", "manage_dimensions",
+                // Analysis, UI & Vision (5)
                 "export_view_image", "check_intersections", "manage_selection", "inspect_element_geometry", "visual_override"
             };
 
@@ -237,7 +237,7 @@ namespace RevitMCP.Tests
             }
 
             var schemas = registry.GetToolsListSchema();
-            Assert.Equal(25, schemas.Length);
+            Assert.Equal(26, schemas.Length);
         }
     }
 }

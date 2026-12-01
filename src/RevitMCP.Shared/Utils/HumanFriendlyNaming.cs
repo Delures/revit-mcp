@@ -33,6 +33,7 @@ namespace RevitMCP.Shared.Utils
                 ("transform", _) => GetTransformTransactionName(action),
                 ("visual_override", _) => GetVisualOverrideTransactionName(action),
                 ("parameters", _) => GetParametersTransactionName(),
+                ("dimensions", _) => GetDimensionsTransactionName(action),
                 _ => string.IsNullOrWhiteSpace(action) ? "MCP: Command" : $"MCP: {action}"
             };
         }
@@ -62,6 +63,7 @@ namespace RevitMCP.Shared.Utils
                 ("manage_documents", _) => string.IsNullOrWhiteSpace(action) ? "Manage Document" : $"Manage Document ({action})",
                 ("export_view_image", _) => "Export View Image",
                 ("export_schedule", _) => string.IsNullOrWhiteSpace(action) ? "Export Schedule" : $"Export Schedule ({action})",
+                ("dimensions", _) => GetDimensionsActivitySummary(action, (int)countOrId),
                 _ => string.IsNullOrWhiteSpace(action) ? "Execute Command" : $"Execute ({action})"
             };
         }
@@ -187,6 +189,30 @@ namespace RevitMCP.Shared.Utils
         public static string GetParametersTransactionName()
         {
             return "MCP: Set Parameters";
+        }
+
+        public static string GetDimensionsActivitySummary(string? action, int count)
+        {
+            string countStr = count > 0 ? $" ({count} items)" : string.Empty;
+            return action?.ToLowerInvariant() switch
+            {
+                "inspect" => "Inspecting view dimensions",
+                "create_linear" => $"Creating linear dimension{countStr}",
+                "create_spot_elevation" => "Creating spot elevation",
+                "adjust_text" => $"Adjusting dimension text{countStr}",
+                _ => string.IsNullOrWhiteSpace(action) ? "Managing dimensions" : $"Dimensions ({action})"
+            };
+        }
+
+        public static string GetDimensionsTransactionName(string? action)
+        {
+            return action?.ToLowerInvariant() switch
+            {
+                "create_linear" => "MCP: Create Dimension",
+                "create_spot_elevation" => "MCP: Spot Elevation",
+                "adjust_text" => "MCP: Adjust Dimension Text",
+                _ => "MCP: Dimensions"
+            };
         }
     }
 }

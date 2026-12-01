@@ -21,6 +21,10 @@ Write-Host "==========================================" -ForegroundColor Cyan
 # 1. Build the solution
 Write-Host "Building project for $Configuration..." -ForegroundColor Yellow
 dotnet build RevitMCP.sln -c $Configuration
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "dotnet build failed with exit code $LASTEXITCODE."
+    exit $LASTEXITCODE
+}
 
 $binDir = Join-Path $PSScriptRoot "src\RevitMCP.Plugin\bin\$Configuration"
 $pluginDll = Join-Path $binDir "RevitMCP.Plugin.dll"
@@ -86,8 +90,25 @@ Set-Content -Path $addinManifestPath -Value $manifestContent -Encoding UTF8
 # 6. Publish CLI to %LocalAppData%\<McpName>\bin\cli as well as workspace publish/cli
 Write-Host "Publishing CLI Release..." -ForegroundColor Yellow
 $cliTargetDir = Join-Path $mcpCentralFolder "bin\cli"
-dotnet publish "$PSScriptRoot\src\RevitMCP.Cli\RevitMCP.Cli.csproj" -c Release -o $cliTargetDir | Out-Null
-dotnet publish "$PSScriptRoot\src\RevitMCP.Cli\RevitMCP.Cli.csproj" -c Release -o "$PSScriptRoot\publish\cli" | Out-Null
+$cliExeTarget = Join-Path $cliTargetDir "$McpName.Cli.exe"
+
+$runningCli = Get-Process -Name "$McpName.Cli" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $cliExeTarget }
+if ($runningCli) {
+    $pids = ($runningCli | ForEach-Object { $_.Id }) -join ", "
+    Write-Warning "$McpName.Cli.exe is currently running from '$cliTargetDir' (PID: $pids). Stop/disconnect the MCP server (e.g. in Antigravity) if publish fails due to file lock."
+}
+
+dotnet publish "$PSScriptRoot\src\RevitMCP.Cli\RevitMCP.Cli.csproj" -c Release -o $cliTargetDir
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to publish CLI to '$cliTargetDir' (exit code $LASTEXITCODE). If locked by an active MCP client, disconnect/stop the MCP server and re-run deploy-addin.ps1."
+    exit $LASTEXITCODE
+}
+
+dotnet publish "$PSScriptRoot\src\RevitMCP.Cli\RevitMCP.Cli.csproj" -c Release -o "$PSScriptRoot\publish\cli"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to publish CLI to '$PSScriptRoot\publish\cli' (exit code $LASTEXITCODE)."
+    exit $LASTEXITCODE
+}
 
 Write-Host "==========================================" -ForegroundColor Green
 Write-Host " Deployment Completed Successfully!" -ForegroundColor Green

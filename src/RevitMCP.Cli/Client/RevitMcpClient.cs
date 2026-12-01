@@ -302,6 +302,20 @@ namespace RevitMCP.Cli.Client
             return JsonSerializer.Deserialize<ExportScheduleResult>(json) ?? new ExportScheduleResult();
         }
 
+        public async Task<ManageDimensionsResult> ManageDimensionsAsync(ManageDimensionsRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("manage_dimensions", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"manage_dimensions failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ManageDimensionsResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ManageDimensionsResult>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? new ManageDimensionsResult();
+        }
+
         public void Dispose()
         {
             _pipeClient?.Dispose();

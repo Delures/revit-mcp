@@ -67,6 +67,7 @@ namespace RevitMCP.Cli.Mcp
             // Modeling tools
             registry.Register(new TransformElementsTool());
             registry.Register(new CreateElementsTool());
+            registry.Register(new ManageDimensionsTool());
 
             // Analysis, UI & Vision tools
             registry.Register(new ExportViewImageTool());
