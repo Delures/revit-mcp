@@ -174,7 +174,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                                 required = new[] { "du", "dv" },
                                 description = "Relative shift in view UV mm."
                             },
-                            fromOrigin = new { type = "boolean", description = "If true, offsetUvMm is relative to segment Origin instead of current TextPosition." },
+                            fromOrigin = new { type = "boolean", description = "If true, resets text to its default resting position on the dimension line (preserving Revit's text-to-line offset) before applying offsetUvMm." },
                             positionUvMm = new
                             {
                                 type = "object",
@@ -251,7 +251,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                                 properties = new { du = new { type = "number" }, dv = new { type = "number" } },
                                 required = new[] { "du", "dv" }
                             },
-                            fromOrigin = new { type = "boolean" },
+                            fromOrigin = new { type = "boolean", description = "If true, resets text to its default resting position on the dimension line (preserving Revit's text-to-line offset) before applying offsetUvMm." },
                             positionUvMm = new
                             {
                                 type = "object",

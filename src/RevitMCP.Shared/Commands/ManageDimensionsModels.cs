@@ -93,6 +93,10 @@ namespace RevitMCP.Shared.Commands
     {
         public int? SegmentIndex { get; set; }
         public UvOffsetMm? OffsetUvMm { get; set; }
+        /// <summary>
+        /// If true, resets the text to its default resting position on the dimension line
+        /// (preserving Revit's text-to-line offset) before applying OffsetUvMm.
+        /// </summary>
         public bool FromOrigin { get; set; }
         public UvPointMm? PositionUvMm { get; set; }
         public TransformPoint3D? PositionMm { get; set; }

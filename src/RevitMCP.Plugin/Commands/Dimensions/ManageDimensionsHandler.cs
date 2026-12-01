@@ -423,7 +423,54 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             IReadOnlyList<DimensionTextAdjustmentSpec> adjustments)
         {
             bool isChain = dim.NumberOfSegments > 0;
+            bool anyPreReset = false;
 
+            // Pass 1: Validate bounds/adjustability and reset segments that use fromOrigin: true
+            // so Revit recomputes each segment's resting TextPosition (preserving TEXT_DIST_FROM_LINE * Scale).
+            foreach (var adj in adjustments)
+            {
+                if (adj == null) continue;
+
+                if (!isChain)
+                {
+                    if (!adj.Reset && adj.FromOrigin && adj.OffsetUvMm != null && adj.PositionMm == null && adj.PositionUvMm == null)
+                    {
+                        if (!dim.IsTextPositionAdjustable())
+                        {
+                            throw new InvalidOperationException("Dimension text position is not adjustable for this segment/dimension.");
+                        }
+                        dim.ResetTextPosition();
+                        anyPreReset = true;
+                    }
+                }
+                else
+                {
+                    int segIdx = adj.SegmentIndex ?? 0;
+                    if (segIdx < 0 || segIdx >= dim.NumberOfSegments)
+                    {
+                        throw new InvalidOperationException(
+                            $"segmentIndex {segIdx} is out of range for dimension {dim.Id.ToLongId()} (0..{dim.NumberOfSegments - 1}).");
+                    }
+
+                    if (!adj.Reset && adj.FromOrigin && adj.OffsetUvMm != null && adj.PositionMm == null && adj.PositionUvMm == null)
+                    {
+                        DimensionSegment seg = dim.Segments.get_Item(segIdx);
+                        if (!seg.IsTextPositionAdjustable())
+                        {
+                            throw new InvalidOperationException("Dimension text position is not adjustable for this segment/dimension.");
+                        }
+                        seg.ResetTextPosition();
+                        anyPreReset = true;
+                    }
+                }
+            }
+
+            if (anyPreReset)
+            {
+                dim.Document.Regenerate();
+            }
+
+            // Pass 2: Apply resets, absolute positions, relative offsets (from regenerated resting TextPosition), and text labels.
             foreach (var adj in adjustments)
             {
                 if (adj == null) continue;
@@ -437,7 +484,6 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                     else
                     {
                         XYZ? newPos = ComputeNewTextPosition(
-                            () => dim.Origin,
                             () => dim.TextPosition,
                             () => dim.IsTextPositionAdjustable(),
                             adj, view, frame);
@@ -452,12 +498,6 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 else
                 {
                     int segIdx = adj.SegmentIndex ?? 0;
-                    if (segIdx < 0 || segIdx >= dim.NumberOfSegments)
-                    {
-                        throw new InvalidOperationException(
-                            $"segmentIndex {segIdx} is out of range for dimension {dim.Id.ToLongId()} (0..{dim.NumberOfSegments - 1}).");
-                    }
-
                     DimensionSegment seg = dim.Segments.get_Item(segIdx);
                     if (adj.Reset)
                     {
@@ -466,7 +506,6 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                     else
                     {
                         XYZ? newPos = ComputeNewTextPosition(
-                            () => seg.Origin,
                             () => seg.TextPosition,
                             () => seg.IsTextPositionAdjustable(),
                             adj, view, frame);
@@ -482,7 +521,6 @@ namespace RevitMCP.Plugin.Commands.Dimensions
         }
 
         private static XYZ? ComputeNewTextPosition(
-            Func<XYZ> getOrigin,
             Func<XYZ> getCurrentTextPos,
             Func<bool> isAdjustable,
             DimensionTextAdjustmentSpec adj,
@@ -511,7 +549,7 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                 return DimensionReferenceResolver.ToXyzFeet(worldMm);
             }
 
-            XYZ basePt = adj.FromOrigin ? getOrigin() : getCurrentTextPos();
+            XYZ basePt = getCurrentTextPos();
             return basePt
                 + RevitUnitConverter.MmToFeet(adj.OffsetUvMm!.Du) * view.RightDirection
                 + RevitUnitConverter.MmToFeet(adj.OffsetUvMm!.Dv) * view.UpDirection;
