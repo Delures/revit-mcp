@@ -4,6 +4,14 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-03
+
+### Added
+- Lightweight WPF `MarkdownText` renderer (`src/Localization/MarkdownText.cs`) formatting headings, bullet lists, bold text, and inline code inside `AgentActivityDockablePane` and `RevitMCP.Updater`.
+
+### Changed
+- Clicking **Download & Install** in `RevitMCP.Updater` now hides the window immediately, shows a Windows system notification, and downloads/installs silently in the background once all `Revit.exe` instances close.
+
 ## [1.2.1] - 2026-12-02
 
 ### Added
