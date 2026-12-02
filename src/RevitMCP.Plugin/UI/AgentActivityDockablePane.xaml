@@ -154,13 +154,17 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Image Source="/RevitMCP.Plugin;component/Resources/icon16.png" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="Revit MCP Agent Activity" FontWeight="SemiBold" FontSize="13" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="HeaderTitleTextBlock" Text="Revit MCP Agent Activity" FontWeight="SemiBold" FontSize="13" Foreground="#FFFFFF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     <Border Background="#333337" CornerRadius="8" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                         <TextBlock x:Name="ItemCountTextBlock" Text="0" Foreground="#858585" FontSize="10"/>
                     </Border>
                 </StackPanel>
-                <Button Grid.Column="1" Content="Clear" Click="OnClearClick"
-                        Style="{StaticResource FlatButtonStyle}"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                    <Button x:Name="LanguageToggleButton" Content="RU / EN" Click="OnLanguageToggleClick"
+                            Style="{StaticResource FlatButtonStyle}" Margin="0,0,6,0" ToolTip="Switch language (RU / EN)"/>
+                    <Button x:Name="ClearButton" Content="Clear" Click="OnClearClick"
+                            Style="{StaticResource FlatButtonStyle}"/>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -258,7 +262,7 @@
                                     <Button Content="{Binding ButtonSelectText}" 
                                             Style="{StaticResource SelectElementsButtonStyle}"
                                             Click="OnSelectElementsClick"
-                                            ToolTip="Click to select these elements"/>
+                                            ToolTip="{Binding ButtonSelectToolTip}"/>
                                 </StackPanel>
                             </Grid>
                         </Grid>
@@ -281,11 +285,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="UpdatesPanelHeaderText" Text="Updates &amp; What's New" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="LanguageToggleButton" Content="RU / EN" Style="{StaticResource FlatButtonStyle}"
-                                Click="OnLanguageToggleClick" Margin="0,0,6,0" ToolTip="Switch language (RU / EN)"/>
-                        <Button x:Name="BackFromUpdatesButton" Content="← Back" Style="{StaticResource FlatButtonStyle}" Click="OnBackFromUpdatesClick"/>
-                    </StackPanel>
+                    <Button Grid.Column="1" x:Name="BackFromUpdatesButton" Content="← Back" Style="{StaticResource FlatButtonStyle}" Click="OnBackFromUpdatesClick"/>
                 </Grid>
             </Border>
 
