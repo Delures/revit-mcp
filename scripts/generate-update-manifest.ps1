@@ -121,18 +121,29 @@ function Get-GitFallbackNotes {
     return "- Release v$Version"
 }
 
-$enWhatsNewPath = if ($WhatsNewDir) { Join-Path $WhatsNewDir "en.md" } else { "" }
-$ruWhatsNewPath = if ($WhatsNewDir) { Join-Path $WhatsNewDir "ru.md" } else { "" }
+$parsedByLang = [ordered]@{}
+$sources = New-Object System.Collections.Generic.List[object]
 
-$parsedEn = Parse-ReleaseSections -Path $enWhatsNewPath
-$parsedRu = Parse-ReleaseSections -Path $ruWhatsNewPath
+if (-not [string]::IsNullOrWhiteSpace($WhatsNewDir) -and (Test-Path $WhatsNewDir)) {
+    $langFiles = Get-ChildItem -Path $WhatsNewDir -Filter "*.md" -File | Sort-Object {
+        if ($_.BaseName -ieq "en") { "0" } else { "1_" + $_.BaseName.ToLowerInvariant() }
+    }
+    foreach ($file in $langFiles) {
+        $langCode = $file.BaseName.ToLowerInvariant()
+        $parsedLang = Parse-ReleaseSections -Path $file.FullName
+        $parsedByLang[$langCode] = $parsedLang
+        $sources.Add($parsedLang.Releases)
+    }
+}
+
 $parsedChangelog = Parse-ReleaseSections -Path $ChangelogPath
+$sources.Add($parsedChangelog.Releases)
 
-# Determine ordered version list (preferring user-facing whats-new en/ru, then CHANGELOG)
+# Determine ordered version list (preferring user-facing whats-new files, then CHANGELOG)
 $orderedVersions = New-Object System.Collections.Generic.List[string]
 $seenVersions = New-Object 'System.Collections.Generic.HashSet[string]'
 
-foreach ($source in @($parsedEn.Releases, $parsedRu.Releases, $parsedChangelog.Releases)) {
+foreach ($source in $sources) {
     foreach ($item in $source) {
         if ($seenVersions.Add($item.version)) {
             $orderedVersions.Add($item.version)
@@ -164,40 +175,38 @@ if (-not $seenVersions.Contains($cleanVersion)) {
 foreach ($ver in $orderedVersions) {
     if ($releasesList.Count -ge $MaxReleases) { break }
 
-    $enEntry = $parsedEn.ByVersion[$ver]
-    $ruEntry = $parsedRu.ByVersion[$ver]
     $clEntry = $parsedChangelog.ByVersion[$ver]
-
     $date = ""
-    foreach ($candidate in @($enEntry, $ruEntry, $clEntry)) {
-        if ($candidate -and -not [string]::IsNullOrWhiteSpace($candidate.date)) {
-            $date = $candidate.date
-            break
+    $notesByLang = [ordered]@{}
+
+    foreach ($langCode in $parsedByLang.Keys) {
+        $entry = $parsedByLang[$langCode].ByVersion[$ver]
+        if ($entry) {
+            if ([string]::IsNullOrWhiteSpace($date) -and -not [string]::IsNullOrWhiteSpace($entry.date)) {
+                $date = $entry.date
+            }
+            if (-not [string]::IsNullOrWhiteSpace($entry.notes)) {
+                $notesByLang[$langCode] = $entry.notes
+            }
         }
     }
 
-    $enNotes = if ($enEntry -and -not [string]::IsNullOrWhiteSpace($enEntry.notes)) {
-        $enEntry.notes
-    } elseif ($clEntry -and -not [string]::IsNullOrWhiteSpace($clEntry.notes)) {
-        $clEntry.notes
+    if ([string]::IsNullOrWhiteSpace($date) -and $clEntry -and -not [string]::IsNullOrWhiteSpace($clEntry.date)) {
+        $date = $clEntry.date
+    }
+
+    if (-not $notesByLang.Contains("en") -and $clEntry -and -not [string]::IsNullOrWhiteSpace($clEntry.notes)) {
+        $notesByLang["en"] = $clEntry.notes
+    }
+
+    $defaultNotes = ""
+    if ($notesByLang.Contains("en")) {
+        $defaultNotes = $notesByLang["en"]
     } else {
-        ""
-    }
-
-    $ruNotes = if ($ruEntry -and -not [string]::IsNullOrWhiteSpace($ruEntry.notes)) {
-        $ruEntry.notes
-    } else {
-        ""
-    }
-
-    $defaultNotes = if (-not [string]::IsNullOrWhiteSpace($enNotes)) { $enNotes } else { $ruNotes }
-
-    $notesByLang = [ordered]@{}
-    if (-not [string]::IsNullOrWhiteSpace($enNotes)) {
-        $notesByLang["en"] = $enNotes
-    }
-    if (-not [string]::IsNullOrWhiteSpace($ruNotes)) {
-        $notesByLang["ru"] = $ruNotes
+        foreach ($langCode in $notesByLang.Keys) {
+            $defaultNotes = $notesByLang[$langCode]
+            break
+        }
     }
 
     $releasesList.Add([ordered]@{

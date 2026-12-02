@@ -34,7 +34,9 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="SizeBadgeText" Foreground="#858585" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <Button x:Name="LanguageToggleButton" Content="RU / EN" Style="{StaticResource DarkButtonStyle}"
+                    <Button x:Name="LanguageToggleButton" Content="{DynamicResource Loc.LangSwitchLabel}"
+                            ToolTip="{DynamicResource Loc.LangSwitchToolTip}"
+                            Style="{StaticResource DarkButtonStyle}"
                             Padding="8,4" FontSize="11" Click="OnLanguageToggleClick"/>
                 </StackPanel>
             </Grid>
@@ -44,7 +46,7 @@
         <Grid Grid.Row="1" Margin="16,14">
             <!-- State 1: Checking -->
             <StackPanel x:Name="CheckingPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-                <TextBlock x:Name="CheckingStatusText" Text="Checking for updates..." FontSize="14" Foreground="#FFFFFF" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                <TextBlock x:Name="CheckingStatusText" Text="{DynamicResource Loc.Updater.Checking}" FontSize="14" Foreground="#FFFFFF" HorizontalAlignment="Center" Margin="0,0,0,12"/>
                 <ProgressBar IsIndeterminate="True" Width="260" Height="6" Background="#2D2D30" Foreground="#4EC9B0" BorderThickness="0"/>
             </StackPanel>
 
@@ -89,7 +91,7 @@
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
                     <TextBlock x:Name="ReleaseLinkBlock" Visibility="Collapsed">
-                        <Hyperlink x:Name="ReleaseHyperlink" Click="OnOpenReleaseClick" Foreground="#75BEFF"><Run x:Name="ReleaseHyperlinkRun" Text="Open release on GitHub"/></Hyperlink>
+                        <Hyperlink x:Name="ReleaseHyperlink" Click="OnOpenReleaseClick" Foreground="#75BEFF"><Run x:Name="ReleaseHyperlinkRun" Text="{DynamicResource Loc.Updater.OpenOnGitHub}"/></Hyperlink>
                     </TextBlock>
                 </StackPanel>
             </Grid>
@@ -103,19 +105,19 @@
 
             <!-- State 5: Waiting for Revit processes to exit -->
             <StackPanel x:Name="WaitingPanel" VerticalAlignment="Center" Visibility="Collapsed">
-                <TextBlock x:Name="WaitingTitleText" Text="Update downloaded and verified" FontSize="14" FontWeight="SemiBold" Foreground="#4EC9B0" Margin="0,0,0,10"/>
-                <TextBlock x:Name="WaitingBodyText" Text="Please save your projects and close all Autodesk Revit windows. Installation will start automatically." TextWrapping="Wrap" Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,14"/>
+                <TextBlock x:Name="WaitingTitleText" Text="{DynamicResource Loc.Updater.WaitingTitle}" FontSize="14" FontWeight="SemiBold" Foreground="#4EC9B0" Margin="0,0,0,10"/>
+                <TextBlock x:Name="WaitingBodyText" Text="{DynamicResource Loc.Updater.WaitingBody}" TextWrapping="Wrap" Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,14"/>
                 <Border Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="12">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse Width="10" Height="10" Fill="#CE9178" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="RevitCountText" Text="Open Revit windows: 1" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="RevitCountText" Text="" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
 
             <!-- State 6: Error -->
             <StackPanel x:Name="ErrorPanel" VerticalAlignment="Center" Visibility="Collapsed">
-                <TextBlock x:Name="ErrorTitleText" Text="Update failed" FontSize="14" FontWeight="SemiBold" Foreground="#F48771" Margin="0,0,0,8"/>
+                <TextBlock x:Name="ErrorTitleText" Text="{DynamicResource Loc.Updater.ErrorTitle}" FontSize="14" FontWeight="SemiBold" Foreground="#F48771" Margin="0,0,0,8"/>
                 <Border Background="#381D1D" BorderBrush="#592525" BorderThickness="1" CornerRadius="4" Padding="10">
                     <TextBlock x:Name="ErrorMessageText" TextWrapping="Wrap" Foreground="#F48771" FontSize="12"/>
                 </Border>
@@ -131,7 +133,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <Button Grid.Column="0" x:Name="LeftSecondaryButton" Content="Пропустить версию"
+                <Button Grid.Column="0" x:Name="LeftSecondaryButton" Content="{DynamicResource Loc.Updater.SkipVersion}"
                         Style="{StaticResource DarkButtonStyle}" Click="OnSkipClick" Visibility="Collapsed"/>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal">

@@ -19,6 +19,7 @@ namespace RevitMCP.Shared.Updates
     {
         public const string English = "en";
         public const string Russian = "ru";
+        public static readonly string[] SupportedLanguages = { English, Russian };
 
         public static string? Normalize(string? lang)
         {
@@ -88,7 +89,10 @@ namespace RevitMCP.Shared.Updates
 
         public static string Toggle(string? currentLanguage)
         {
-            return Normalize(currentLanguage) == Russian ? English : Russian;
+            string normalized = Normalize(currentLanguage) ?? English;
+            int idx = Array.IndexOf(SupportedLanguages, normalized);
+            int next = idx >= 0 ? (idx + 1) % SupportedLanguages.Length : 0;
+            return SupportedLanguages[next];
         }
 
         public static string ResolveNotes(ReleaseEntry? entry, string? language)
