@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Localization;
 using RevitMCP.Shared.Updates;
 
 namespace RevitMCP.Updater
@@ -15,7 +16,7 @@ namespace RevitMCP.Updater
     {
         public long BytesReceived { get; set; }
         public long TotalBytes { get; set; }
-        public string StatusText { get; set; } = string.Empty;
+        public bool IsVerifying { get; set; }
     }
 
     public sealed class UpdaterRuntimeContext
@@ -120,10 +121,11 @@ namespace RevitMCP.Updater
             string manifestUrl,
             string currentVersion,
             string mcpName,
+            string language,
             CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(manifestUrl))
-                throw new InvalidOperationException("URL манифеста обновлений не настроен.");
+                throw new InvalidOperationException(UiLocalization.Get("Loc.Updater.ErrorNoManifestUrl", language));
 
             using (var handler = new HttpClientHandler { AllowAutoRedirect = true })
             using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) })
@@ -137,7 +139,7 @@ namespace RevitMCP.Updater
                     string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     var manifest = JsonSerializer.Deserialize<UpdateManifest>(json, UpdateStateStore.JsonOptions);
                     if (manifest == null || string.IsNullOrWhiteSpace(manifest.LatestVersion))
-                        throw new InvalidDataException("Получен некорректный манифест обновлений.");
+                        throw new InvalidDataException(UiLocalization.Get("Loc.Updater.ErrorInvalidManifest", language));
                     return manifest;
                 }
             }
@@ -148,12 +150,13 @@ namespace RevitMCP.Updater
             string updatesDir,
             string currentVersion,
             string mcpName,
+            string language,
             IProgress<DownloadProgress>? progress,
             CancellationToken ct)
         {
             if (update == null) throw new ArgumentNullException(nameof(update));
             if (string.IsNullOrWhiteSpace(update.InstallerUrl))
-                throw new InvalidOperationException("В манифесте отсутствует ссылка на установщик.");
+                throw new InvalidOperationException(UiLocalization.Get("Loc.Updater.ErrorMissingInstallerUrl", language));
 
             if (!Directory.Exists(updatesDir))
             {
@@ -213,7 +216,7 @@ namespace RevitMCP.Updater
                             {
                                 BytesReceived = totalRead,
                                 TotalBytes = totalBytes,
-                                StatusText = "Загрузка установщика..."
+                                IsVerifying = false
                             });
                         }
                     }
@@ -224,13 +227,13 @@ namespace RevitMCP.Updater
             {
                 BytesReceived = update.SizeBytes,
                 TotalBytes = update.SizeBytes,
-                StatusText = "Проверка контрольной суммы SHA-256..."
+                IsVerifying = true
             });
 
             if (!UpdateStateStore.VerifyFileSha256(partPath, update.Sha256))
             {
                 try { File.Delete(partPath); } catch { /* ignore */ }
-                throw new InvalidOperationException("Контрольная сумма SHA-256 скачанного файла не совпадает с манифестом. Файл удалён.");
+                throw new InvalidOperationException(UiLocalization.Get("Loc.Updater.ErrorSha256Mismatch", language));
             }
 
             if (File.Exists(finalPath))

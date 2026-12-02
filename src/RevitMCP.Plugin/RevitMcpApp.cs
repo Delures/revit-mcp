@@ -11,6 +11,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
+using RevitMCP.Localization;
 using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Ipc;
 using RevitMCP.Plugin.UI;
@@ -136,17 +137,16 @@ namespace RevitMCP.Plugin
 
                 string uiLanguage = UpdateLanguage.ResolveLanguage(
                     UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory)).PreferredLanguage);
-                bool ru = uiLanguage == UpdateLanguage.Russian;
 
                 // 2. Register Dockable Pane
                 _dockablePane = new AgentActivityDockablePane();
                 application.RegisterDockablePane(
                     AgentActivityDockablePane.DockablePaneId,
-                    ru ? "Активность агента Revit MCP" : "Revit MCP Agent Activity",
+                    UiLocalization.Get("Loc.Pane.Title", uiLanguage),
                     _dockablePane);
 
                 // 3. Register Ribbon Panel & Button to show Dockable Pane
-                CreateRibbon(application, ru);
+                CreateRibbon(application, uiLanguage);
 
                 // 4. Start Named Pipe IPC Server
                 _pipeServer = new NamedPipeIpcServer(
@@ -223,7 +223,7 @@ namespace RevitMCP.Plugin
             }
         }
 
-        private void CreateRibbon(UIControlledApplication application, bool isRussian)
+        private void CreateRibbon(UIControlledApplication application, string uiLanguage)
         {
             string tabName = "Revit MCP";
             try
@@ -244,9 +244,7 @@ namespace RevitMCP.Plugin
                 assemblyPath,
                 typeof(ShowAgentPaneCommand).FullName)
             {
-                ToolTip = isRussian
-                    ? "Открыть панель активности агента Revit MCP"
-                    : "Open the Revit MCP agent activity pane",
+                ToolTip = UiLocalization.Get("Loc.Ribbon.ShowPaneToolTip", uiLanguage),
                 LargeImage = LoadRibbonImage("icon32.png"),
                 Image = LoadRibbonImage("icon16.png")
             };

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
+using RevitMCP.Localization;
 using RevitMCP.Shared.Updates;
 
 namespace RevitMCP.Updater
@@ -33,8 +34,6 @@ namespace RevitMCP.Updater
         private int _lastRevitCount;
         private UiState _uiState;
 
-        private bool IsRu => _language == UpdateLanguage.Russian;
-
         public MainWindow(UpdaterRuntimeContext ctx, UpdaterMode mode)
         {
             InitializeComponent();
@@ -43,29 +42,20 @@ namespace RevitMCP.Updater
             _state = UpdateStateStore.LoadState(_ctx.StateFilePath);
             _language = UpdateLanguage.ResolveLanguage(_state.PreferredLanguage);
 
-            ApplyStaticLanguageStrings();
+            ApplyLocalization();
 
             Loaded += OnLoaded;
             Closing += OnWindowClosing;
         }
 
-        private void ApplyStaticLanguageStrings()
+        private void ApplyLocalization()
         {
-            Title = IsRu ? $"Обновление {_ctx.Config.McpTitle}" : $"{_ctx.Config.McpTitle} Update";
-            HeaderTitleText.Text = IsRu ? $"Обновление {_ctx.Config.McpTitle}" : $"{_ctx.Config.McpTitle} Update";
-            LanguageToggleButton.Content = IsRu ? "RU → EN" : "EN → RU";
-            LanguageToggleButton.ToolTip = IsRu ? "Switch to English" : "Переключить на русский";
+            UiLocalization.ApplyTo(Application.Current.Resources, _language);
 
-            CheckingStatusText.Text = IsRu ? "Проверка обновлений..." : "Checking for updates...";
-            ReleaseHyperlinkRun.Text = IsRu ? "Открыть релиз на GitHub" : "Open release on GitHub";
-            LeftSecondaryButton.Content = IsRu ? "Пропустить версию" : "Skip version";
-            WaitingTitleText.Text = IsRu
-                ? "Обновление скачано и проверено (SHA-256)"
-                : "Update downloaded and verified (SHA-256)";
-            WaitingBodyText.Text = IsRu
-                ? "Сохраните проекты и закройте все окна Autodesk Revit. Установка запустится автоматически."
-                : "Please save your projects and close all Autodesk Revit windows. Installation will start automatically.";
-            ErrorTitleText.Text = IsRu ? "Не удалось выполнить обновление" : "Could not complete update";
+            string title = UiLocalization.Format("Loc.Updater.WindowTitleFormat", _language, _ctx.Config.McpTitle);
+            Title = title;
+            HeaderTitleText.Text = title;
+            ReleaseHyperlinkRun.Text = UiLocalization.Get("Loc.Updater.OpenOnGitHub", _language);
         }
 
         private void OnLanguageToggleClick(object sender, RoutedEventArgs e)
@@ -81,7 +71,7 @@ namespace RevitMCP.Updater
                 // Ignore save failure
             }
 
-            ApplyStaticLanguageStrings();
+            ApplyLocalization();
             RefreshCurrentViewLanguage();
         }
 
@@ -90,9 +80,7 @@ namespace RevitMCP.Updater
             switch (_uiState)
             {
                 case UiState.Checking:
-                    HeaderSubtitleText.Text = IsRu
-                        ? $"Текущая версия: v{_ctx.Config.Version}"
-                        : $"Current version: v{_ctx.Config.Version}";
+                    HeaderSubtitleText.Text = UiLocalization.Format("Loc.Updater.CurrentVersionFormat", _language, _ctx.Config.Version);
                     SetUiState(UiState.Checking);
                     break;
                 case UiState.UpToDate:
@@ -106,9 +94,7 @@ namespace RevitMCP.Updater
                     break;
                 case UiState.WaitingForRevit:
                     SetUiState(UiState.WaitingForRevit);
-                    RevitCountText.Text = IsRu
-                        ? $"Открыто окон Revit: {_lastRevitCount}"
-                        : $"Open Revit windows: {_lastRevitCount}";
+                    RevitCountText.Text = UiLocalization.Format("Loc.Updater.RevitOpenCountFormat", _language, _lastRevitCount);
                     break;
                 case UiState.Error:
                     SetUiState(UiState.Error);
@@ -136,16 +122,12 @@ namespace RevitMCP.Updater
         {
             if (string.IsNullOrWhiteSpace(_ctx.Config.ManifestUrl))
             {
-                ShowErrorState(IsRu
-                    ? "Для этой сборки источник обновлений отключён (не задан manifestUrl)."
-                    : "Update source is disabled for this build (manifestUrl is not configured).");
+                ShowErrorState(UiLocalization.Get("Loc.Updater.ErrorNoManifestUrl", _language));
                 return;
             }
 
             SetUiState(UiState.Checking);
-            HeaderSubtitleText.Text = IsRu
-                ? $"Текущая версия: v{_ctx.Config.Version}"
-                : $"Current version: v{_ctx.Config.Version}";
+            HeaderSubtitleText.Text = UiLocalization.Format("Loc.Updater.CurrentVersionFormat", _language, _ctx.Config.Version);
             SizeBadgeText.Text = string.Empty;
 
             _cts?.Dispose();
@@ -157,6 +139,7 @@ namespace RevitMCP.Updater
                     _ctx.Config.ManifestUrl,
                     _ctx.Config.Version,
                     _ctx.Config.McpName,
+                    _language,
                     _cts.Token);
 
                 DateTime now = DateTime.UtcNow;
@@ -187,28 +170,20 @@ namespace RevitMCP.Updater
             }
             catch (OperationCanceledException)
             {
-                ShowErrorState(IsRu
-                    ? "Проверка обновлений отменена или превышен таймаут ожидания."
-                    : "Update check was canceled or timed out.");
+                ShowErrorState(UiLocalization.Get("Loc.Updater.ErrorCanceledOrTimeout", _language));
             }
             catch (Exception ex)
             {
-                ShowErrorState(IsRu
-                    ? $"Не удалось получить информацию об обновлениях:\n{ex.Message}"
-                    : $"Failed to retrieve update information:\n{ex.Message}");
+                ShowErrorState(UiLocalization.Format("Loc.Updater.ErrorFetchFailedFormat", _language, ex.Message));
             }
         }
 
         private void ShowUpToDateState()
         {
             SetUiState(UiState.UpToDate);
-            HeaderSubtitleText.Text = IsRu
-                ? $"Установлена версия v{_ctx.Config.Version}"
-                : $"Installed version v{_ctx.Config.Version}";
+            HeaderSubtitleText.Text = UiLocalization.Format("Loc.Updater.InstalledVersionFormat", _language, _ctx.Config.Version);
             SizeBadgeText.Text = string.Empty;
-            UpToDateTitleText.Text = IsRu
-                ? "Установлена последняя версия"
-                : "You are up to date";
+            UpToDateTitleText.Text = UiLocalization.Get("Loc.Updater.UpToDateTitle", _language);
             UpToDateDetailText.Text = $"{_ctx.Config.McpTitle} v{_ctx.Config.Version}";
         }
 
@@ -224,7 +199,7 @@ namespace RevitMCP.Updater
             HeaderSubtitleText.Text = $"v{_ctx.Config.Version} → v{_availableUpdate.Version}";
             if (_availableUpdate.SizeBytes > 0)
             {
-                string unit = IsRu ? "МБ" : "MB";
+                string unit = UiLocalization.Get("Loc.UnitMb", _language);
                 SizeBadgeText.Text = $"{(_availableUpdate.SizeBytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)} {unit}";
             }
             else
@@ -233,18 +208,9 @@ namespace RevitMCP.Updater
             }
 
             int count = _availableUpdate.Releases?.Count ?? 0;
-            if (IsRu)
-            {
-                ReleasesHeaderText.Text = count > 1
-                    ? $"Что нового (обновление через {count} верс.):"
-                    : "Что нового:";
-            }
-            else
-            {
-                ReleasesHeaderText.Text = count > 1
-                    ? $"What's new ({count} releases):"
-                    : "What's new:";
-            }
+            ReleasesHeaderText.Text = count > 1
+                ? UiLocalization.Format("Loc.Updater.WhatsNewMultiFormat", _language, count)
+                : UiLocalization.Get("Loc.Updater.WhatsNewSingle", _language);
 
             ReleasesItemsControl.ItemsSource = UpdateLanguage.ToLocalizedItems(_availableUpdate.Releases, _language);
 
@@ -275,30 +241,30 @@ namespace RevitMCP.Updater
             switch (uiState)
             {
                 case UiState.Checking:
-                    CancelOrLaterButton.Content = IsRu ? "Отмена" : "Cancel";
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Cancel", _language);
                     PrimaryActionButton.Visibility = Visibility.Collapsed;
                     break;
                 case UiState.UpToDate:
-                    CancelOrLaterButton.Content = IsRu ? "Закрыть" : "Close";
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Close", _language);
                     PrimaryActionButton.Visibility = Visibility.Collapsed;
                     break;
                 case UiState.Available:
-                    CancelOrLaterButton.Content = IsRu ? "Позже" : "Later";
-                    PrimaryActionButton.Content = IsRu ? "Скачать и установить" : "Download & Install";
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Later", _language);
+                    PrimaryActionButton.Content = UiLocalization.Get("Loc.Updater.DownloadAndInstall", _language);
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
                 case UiState.Downloading:
-                    CancelOrLaterButton.Content = IsRu ? "Отмена" : "Cancel";
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Cancel", _language);
                     PrimaryActionButton.Visibility = Visibility.Collapsed;
                     break;
                 case UiState.WaitingForRevit:
-                    CancelOrLaterButton.Content = IsRu ? "Отменить установку" : "Cancel installation";
-                    PrimaryActionButton.Content = IsRu ? "Свернуть" : "Minimize";
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.CancelInstall", _language);
+                    PrimaryActionButton.Content = UiLocalization.Get("Loc.Updater.Minimize", _language);
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
                 case UiState.Error:
-                    CancelOrLaterButton.Content = IsRu ? "Закрыть" : "Close";
-                    PrimaryActionButton.Content = IsRu ? "Повторить" : "Retry";
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Close", _language);
+                    PrimaryActionButton.Content = UiLocalization.Get("Loc.Updater.Retry", _language);
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
             }
@@ -379,18 +345,18 @@ namespace RevitMCP.Updater
             SetUiState(UiState.Downloading);
             DownloadProgressBar.IsIndeterminate = false;
             DownloadProgressBar.Value = 0;
-            DownloadStatusText.Text = IsRu ? "Загрузка установщика..." : "Downloading installer...";
-            DownloadBytesText.Text = IsRu ? "Подключение..." : "Connecting...";
+            DownloadStatusText.Text = UiLocalization.Get("Loc.Updater.Downloading", _language);
+            DownloadBytesText.Text = UiLocalization.Get("Loc.Updater.Connecting", _language);
 
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
 
             var progress = new Progress<DownloadProgress>(p =>
             {
-                string unit = IsRu ? "МБ" : "MB";
-                DownloadStatusText.Text = p.StatusText.Contains("SHA-256")
-                    ? (IsRu ? "Проверка контрольной суммы SHA-256..." : "Verifying SHA-256 checksum...")
-                    : (IsRu ? "Загрузка установщика..." : "Downloading installer...");
+                string unit = UiLocalization.Get("Loc.UnitMb", _language);
+                DownloadStatusText.Text = UiLocalization.Get(
+                    p.IsVerifying ? "Loc.Updater.VerifyingSha256" : "Loc.Updater.Downloading",
+                    _language);
 
                 if (p.TotalBytes > 0)
                 {
@@ -422,6 +388,7 @@ namespace RevitMCP.Updater
                     _ctx.UpdatesDirectory,
                     _ctx.Config.Version,
                     _ctx.Config.McpName,
+                    _language,
                     progress,
                     _cts.Token);
 
@@ -457,9 +424,7 @@ namespace RevitMCP.Updater
         {
             _lastRevitCount = initialCount;
             SetUiState(UiState.WaitingForRevit);
-            RevitCountText.Text = IsRu
-                ? $"Открыто окон Revit: {initialCount}"
-                : $"Open Revit windows: {initialCount}";
+            RevitCountText.Text = UiLocalization.Format("Loc.Updater.RevitOpenCountFormat", _language, initialCount);
 
             StopRevitWaitTimer();
             _revitWaitTimer = new DispatcherTimer
@@ -474,16 +439,12 @@ namespace RevitMCP.Updater
                 if (count > 0)
                 {
                     _lastRevitCount = count;
-                    RevitCountText.Text = IsRu
-                        ? $"Открыто окон Revit: {count}"
-                        : $"Open Revit windows: {count}";
+                    RevitCountText.Text = UiLocalization.Format("Loc.Updater.RevitOpenCountFormat", _language, count);
                     return;
                 }
 
                 StopRevitWaitTimer();
-                RevitCountText.Text = IsRu
-                    ? "Все окна Revit закрыты. Подготовка установки..."
-                    : "All Revit windows closed. Starting installation...";
+                RevitCountText.Text = UiLocalization.Get("Loc.Updater.RevitAllClosed", _language);
                 await Task.Delay(1500);
 
                 int recheck = UpdateService.CountRunningRevitProcesses();
@@ -513,9 +474,7 @@ namespace RevitMCP.Updater
             catch (Exception ex)
             {
                 _launchingInstaller = false;
-                ShowErrorState(IsRu
-                    ? $"Не удалось запустить установщик:\n{ex.Message}"
-                    : $"Failed to launch installer:\n{ex.Message}");
+                ShowErrorState(UiLocalization.Format("Loc.Updater.ErrorLaunchFailedFormat", _language, ex.Message));
             }
         }
 

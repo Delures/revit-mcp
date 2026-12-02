@@ -16,6 +16,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using RevitMCP.Localization;
 using RevitMCP.Shared;
 using RevitMCP.Shared.Updates;
 
@@ -182,13 +183,7 @@ namespace RevitMCP.Plugin.UI
         private void ApplyActivityPaneLocalization(string lang)
         {
             _currentLanguage = lang;
-            bool ru = lang == UpdateLanguage.Russian;
-
-            HeaderTitleTextBlock.Text = ru ? "Активность агента Revit MCP" : "Revit MCP Agent Activity";
-            ClearButton.Content = ru ? "Очистить" : "Clear";
-            LanguageToggleButton.Content = ru ? "RU → EN" : "EN → RU";
-            LanguageToggleButton.ToolTip = ru ? "Switch to English" : "Переключить на русский";
-
+            UiLocalization.ApplyTo(Resources, lang);
             ApplyStatusBarLocalization();
 
             foreach (var item in _items)
@@ -199,20 +194,18 @@ namespace RevitMCP.Plugin.UI
 
         private void ApplyStatusBarLocalization()
         {
-            bool ru = _currentLanguage == UpdateLanguage.Russian;
-
             UiStateTextBlock.Text = _lastUiState switch
             {
-                "Ready" => ru ? "Готов" : "Ready",
-                "InSketchMode" => ru ? "Режим эскиза" : "In Sketch Mode",
-                "Busy" => ru ? "Занят" : "Busy",
+                "Ready" => UiLocalization.Get("Loc.State.Ready", _currentLanguage),
+                "InSketchMode" => UiLocalization.Get("Loc.State.InSketchMode", _currentLanguage),
+                "Busy" => UiLocalization.Get("Loc.State.Busy", _currentLanguage),
                 _ => _lastUiState
             };
 
             if (string.IsNullOrWhiteSpace(_lastDocTitle) ||
                 string.Equals(_lastDocTitle, "No document open", StringComparison.OrdinalIgnoreCase))
             {
-                DocNameTextBlock.Text = ru ? "Документ не открыт" : "No document open";
+                DocNameTextBlock.Text = UiLocalization.Get("Loc.Doc.None", _currentLanguage);
             }
             else
             {
@@ -221,10 +214,10 @@ namespace RevitMCP.Plugin.UI
 
             PipeStatusTextBlock.Text = _lastPipeStatus switch
             {
-                "Waiting for client" => ru ? "Ожидание клиента" : "Waiting for client",
-                "Client connected" => ru ? "Клиент подключён" : "Client connected",
-                "Connected" => ru ? "Подключено" : "Connected",
-                "Disconnected" => ru ? "Отключено" : "Disconnected",
+                "Waiting for client" => UiLocalization.Get("Loc.Pipe.Waiting", _currentLanguage),
+                "Client connected" => UiLocalization.Get("Loc.Pipe.ConnectedClient", _currentLanguage),
+                "Connected" => UiLocalization.Get("Loc.Pipe.Connected", _currentLanguage),
+                "Disconnected" => UiLocalization.Get("Loc.Pipe.Disconnected", _currentLanguage),
                 _ => _lastPipeStatus
             };
         }
@@ -366,20 +359,13 @@ namespace RevitMCP.Plugin.UI
                 UpdateState state = UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(rootDir));
                 string currentVersion = ResolveCurrentVersion(config);
                 string lang = UpdateLanguage.ResolveLanguage(state.PreferredLanguage);
-                bool ru = lang == UpdateLanguage.Russian;
 
                 ApplyActivityPaneLocalization(lang);
 
                 AvailableUpdateInfo? available = GetValidAvailableUpdate(state, currentVersion);
                 if (available != null)
                 {
-                    UpdateBannerTextBlock.Text = ru
-                        ? $"Доступно обновление v{available.Version}"
-                        : $"Update available: v{available.Version}";
-                    UpdateBannerActionText.Text = ru ? "Обновить →" : "Update →";
-                    UpdateBannerButton.ToolTip = ru
-                        ? "Нажмите, чтобы просмотреть изменения и установить обновление"
-                        : "Click to view release notes and install the update";
+                    UpdateBannerTextBlock.Text = UiLocalization.Format("Loc.Banner.AvailableFormat", lang, available.Version);
                     UpdateBannerButton.Visibility = System.Windows.Visibility.Visible;
                 }
                 else
@@ -392,7 +378,6 @@ namespace RevitMCP.Plugin.UI
                                         string.Equals(state.LastAppliedUpdate.ToVersion, currentVersion, StringComparison.OrdinalIgnoreCase);
 
                 VersionButton.Content = hasUnreadApplied ? $"v{currentVersion} ★" : $"v{currentVersion}";
-                VersionButton.ToolTip = ru ? "Обновления и список изменений" : "Updates and release notes";
                 VersionButton.Foreground = hasUnreadApplied
                     ? new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4EC9B0"))
                     : new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#858585"));
@@ -419,51 +404,31 @@ namespace RevitMCP.Plugin.UI
             _isPopulatingUpdatesPanel = true;
             try
             {
-                bool ru = lang == UpdateLanguage.Russian;
-
-                UpdatesPanelHeaderText.Text = ru ? "Обновления и история" : "Updates & What's New";
-                BackFromUpdatesButton.Content = ru ? "← Назад" : "← Back";
-                LanguageToggleButton.Content = ru ? "RU → EN" : "EN → RU";
-                LanguageToggleButton.ToolTip = ru ? "Switch to English" : "Переключить на русский";
-
-                CurrentVersionLabel.Text = ru
-                    ? $"Установлено: v{currentVersion}"
-                    : $"Installed: v{currentVersion}";
+                CurrentVersionLabel.Text = UiLocalization.Format("Loc.Updates.InstalledFormat", lang, currentVersion);
 
                 if (state.LastCheckedUtc.HasValue)
                 {
                     DateTime local = state.LastCheckedUtc.Value.ToLocalTime();
-                    LastCheckedLabel.Text = ru
-                        ? $"Последняя проверка: {local.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}"
-                        : $"Last checked: {local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}";
+                    string dateFormat = UiLocalization.Get("Loc.Updates.LastCheckedDateFormat", lang);
+                    string formattedDate = local.ToString(dateFormat, CultureInfo.InvariantCulture);
+                    LastCheckedLabel.Text = UiLocalization.Format("Loc.Updates.LastCheckedFormat", lang, formattedDate);
                 }
                 else
                 {
-                    LastCheckedLabel.Text = ru
-                        ? "Последняя проверка: не выполнялась"
-                        : "Last checked: never";
+                    LastCheckedLabel.Text = UiLocalization.Get("Loc.Updates.LastCheckedNever", lang);
                 }
 
-                CheckUpdatesButton.Content = ru ? "Проверить обновления" : "Check for updates";
-                AutoCheckCheckBox.Content = ru
-                    ? "Проверять обновления при запуске Revit"
-                    : "Check for updates when Revit starts";
                 AutoCheckCheckBox.IsChecked = state.AutoCheckEnabled;
 
                 bool updaterExists = File.Exists(UpdateStateStore.GetUpdaterExePath(rootDir));
                 CheckUpdatesButton.IsEnabled = updaterExists;
-                UpdaterMissingNoteText.Text = ru
-                    ? "Автообновление доступно при установке через официальный инсталлятор."
-                    : "Automatic updates are available when installed via the official setup package.";
                 UpdaterMissingNoteText.Visibility = updaterExists
                     ? System.Windows.Visibility.Collapsed
                     : System.Windows.Visibility.Visible;
 
                 if (available != null && updaterExists)
                 {
-                    InstallUpdateButton.Content = ru
-                        ? $"Обновить до v{available.Version}"
-                        : $"Update to v{available.Version}";
+                    InstallUpdateButton.Content = UiLocalization.Format("Loc.Updates.InstallButtonFormat", lang, available.Version);
                     InstallUpdateButton.Visibility = System.Windows.Visibility.Visible;
                 }
                 else
@@ -472,9 +437,7 @@ namespace RevitMCP.Plugin.UI
                 }
 
                 List<ReleaseEntry> appliedReleases = new List<ReleaseEntry>();
-                string subtitle = ru
-                    ? $"Установленная версия v{currentVersion}"
-                    : $"Installed version v{currentVersion}";
+                string subtitle = UiLocalization.Format("Loc.Updates.InstalledVersionFormat", lang, currentVersion);
 
                 if (state.LastAppliedUpdate != null && state.LastAppliedUpdate.Releases != null && state.LastAppliedUpdate.Releases.Count > 0)
                 {
@@ -482,18 +445,9 @@ namespace RevitMCP.Plugin.UI
                     if (!string.IsNullOrWhiteSpace(state.LastAppliedUpdate.FromVersion) &&
                         !string.IsNullOrWhiteSpace(state.LastAppliedUpdate.ToVersion))
                     {
-                        if (ru)
-                        {
-                            subtitle = appliedReleases.Count > 1
-                                ? $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion} ({appliedReleases.Count} верс.)"
-                                : $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion}";
-                        }
-                        else
-                        {
-                            subtitle = appliedReleases.Count > 1
-                                ? $"Last update: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion} ({appliedReleases.Count} releases)"
-                                : $"Last update: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion}";
-                        }
+                        subtitle = appliedReleases.Count > 1
+                            ? UiLocalization.Format("Loc.Updates.LastUpdateMultiFormat", lang, state.LastAppliedUpdate.FromVersion, state.LastAppliedUpdate.ToVersion, appliedReleases.Count)
+                            : UiLocalization.Format("Loc.Updates.LastUpdateSingleFormat", lang, state.LastAppliedUpdate.FromVersion, state.LastAppliedUpdate.ToVersion);
                     }
                 }
                 else if (config?.RecentReleases != null && config.RecentReleases.Count > 0)
@@ -507,23 +461,14 @@ namespace RevitMCP.Plugin.UI
                 ShowAllHistoryButton.Visibility = hasMoreHistory
                     ? System.Windows.Visibility.Visible
                     : System.Windows.Visibility.Collapsed;
-                if (ru)
-                {
-                    ShowAllHistoryButton.Content = _showFullHistory ? "Скрыть старые версии" : "Показать всю историю";
-                }
-                else
-                {
-                    ShowAllHistoryButton.Content = _showFullHistory ? "Hide older versions" : "Show full history";
-                }
+                ShowAllHistoryButton.Content = UiLocalization.Get(
+                    _showFullHistory ? "Loc.Updates.HideOlderVersions" : "Loc.Updates.ShowFullHistory",
+                    lang);
 
                 List<ReleaseEntry> displayedRaw = (_showFullHistory && fullHistory.Count > 0) ? fullHistory : appliedReleases;
                 WhatsNewSubtitleText.Text = (_showFullHistory && fullHistory.Count > 0)
-                    ? (ru ? $"История версий ({fullHistory.Count})" : $"Release history ({fullHistory.Count})")
+                    ? UiLocalization.Format("Loc.Updates.HistoryHeaderFormat", lang, fullHistory.Count)
                     : subtitle;
-
-                NoChangelogText.Text = ru
-                    ? "Информация об изменениях появится после следующего обновления."
-                    : "Release notes will appear here after the next update.";
 
                 var localizedItems = UpdateLanguage.ToLocalizedItems(displayedRaw, lang);
                 WhatsNewItemsControl.ItemsSource = localizedItems;
@@ -702,23 +647,22 @@ namespace RevitMCP.Plugin.UI
         private string? _errorMessage;
         private string _summary = string.Empty;
         private string _agentName = "Agent";
-        private bool _isRussian;
+        private string _language;
 
         public ActivityItemViewModel(string language = UpdateLanguage.English)
         {
-            _isRussian = UpdateLanguage.Normalize(language) == UpdateLanguage.Russian;
+            _language = UpdateLanguage.Normalize(language) ?? UpdateLanguage.English;
         }
 
         public void SetLanguage(string language)
         {
-            bool next = UpdateLanguage.Normalize(language) == UpdateLanguage.Russian;
-            if (_isRussian == next) return;
-            _isRussian = next;
+            string next = UpdateLanguage.Normalize(language) ?? UpdateLanguage.English;
+            if (string.Equals(_language, next, StringComparison.OrdinalIgnoreCase)) return;
+            _language = next;
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(DurationText));
             OnPropertyChanged(nameof(ElementCountText));
             OnPropertyChanged(nameof(ButtonSelectText));
-            OnPropertyChanged(nameof(ButtonSelectToolTip));
         }
 
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -792,7 +736,7 @@ namespace RevitMCP.Plugin.UI
         public string TimestampText => Timestamp.ToString("HH:mm:ss");
 
         public string DurationText => DurationMs > 0
-            ? (_isRussian ? $"⚡ {DurationMs:N0} мс" : $"⚡ {DurationMs:N0} ms")
+            ? UiLocalization.Format("Loc.Activity.DurationFormat", _language, DurationMs.ToString("N0", CultureInfo.CurrentCulture))
             : string.Empty;
         public System.Windows.Visibility HasDurationVisibility => DurationMs > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
@@ -800,9 +744,9 @@ namespace RevitMCP.Plugin.UI
 
         public string StatusText => Status switch
         {
-            "Success" => _isRussian ? "✅ Готово" : "✅ Done",
-            "Error" => _isRussian ? "❌ Ошибка" : "❌ Error",
-            "Running" => _isRussian ? "⏳ Выполняется..." : "⏳ Running...",
+            "Success" => UiLocalization.Get("Loc.Activity.Done", _language),
+            "Error" => UiLocalization.Get("Loc.Activity.Error", _language),
+            "Running" => UiLocalization.Get("Loc.Activity.Running", _language),
             _ => Status
         };
 
@@ -815,15 +759,8 @@ namespace RevitMCP.Plugin.UI
         };
 
         public System.Windows.Visibility HasElementsVisibility => AffectedElementIds.Count > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        public string ElementCountText => _isRussian
-            ? $"{AffectedElementIds.Count} элем."
-            : $"{AffectedElementIds.Count} items";
-        public string ButtonSelectText => _isRussian
-            ? $"🎯 Выбрать ({AffectedElementIds.Count})"
-            : $"🎯 Select ({AffectedElementIds.Count})";
-        public string ButtonSelectToolTip => _isRussian
-            ? "Нажмите, чтобы выделить элементы в Revit"
-            : "Click to select these elements";
+        public string ElementCountText => UiLocalization.Format("Loc.Activity.ItemsFormat", _language, AffectedElementIds.Count);
+        public string ButtonSelectText => UiLocalization.Format("Loc.Activity.SelectFormat", _language, AffectedElementIds.Count);
 
         public System.Windows.Visibility HasErrorVisibility => !string.IsNullOrEmpty(ErrorMessage) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 

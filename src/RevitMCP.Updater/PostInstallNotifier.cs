@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
+using RevitMCP.Localization;
 using RevitMCP.Shared.Updates;
 using WinForms = System.Windows.Forms;
 
@@ -16,14 +17,10 @@ namespace RevitMCP.Updater
         public static void Run(UpdaterRuntimeContext ctx)
         {
             UpdateState state = LoadStateWithRetry(ctx.StateFilePath);
-            bool ru = UpdateLanguage.ResolveLanguage(state.PreferredLanguage) == UpdateLanguage.Russian;
+            string lang = UpdateLanguage.ResolveLanguage(state.PreferredLanguage);
 
-            string title = ru
-                ? $"{ctx.Config.McpTitle} обновлён до v{ctx.Config.Version}"
-                : $"{ctx.Config.McpTitle} updated to v{ctx.Config.Version}";
-            string message = ru
-                ? $"Установлена версия v{ctx.Config.Version}. Подробности — в панели агента Revit."
-                : $"Version v{ctx.Config.Version} installed. Open the Revit agent pane for details.";
+            string title = UiLocalization.Format("Loc.Notify.TitleFormat", lang, ctx.Config.McpTitle, ctx.Config.Version);
+            string message = UiLocalization.Format("Loc.Notify.SingleFormat", lang, ctx.Config.Version);
 
             if (state.PendingPostInstall != null)
             {
@@ -54,22 +51,11 @@ namespace RevitMCP.Updater
                     // Ignore state save failure during post-install
                 }
 
-                title = ru
-                    ? $"{ctx.Config.McpTitle} обновлён до v{toVersion}"
-                    : $"{ctx.Config.McpTitle} updated to v{toVersion}";
+                title = UiLocalization.Format("Loc.Notify.TitleFormat", lang, ctx.Config.McpTitle, toVersion);
                 int count = state.LastAppliedUpdate.Releases?.Count ?? 0;
-                if (count > 1 && !string.IsNullOrWhiteSpace(pending.FromVersion))
-                {
-                    message = ru
-                        ? $"Обновлено с v{pending.FromVersion} до v{toVersion} ({count} верс.). Подробности — в панели агента Revit."
-                        : $"Updated from v{pending.FromVersion} to v{toVersion} ({count} releases). Open the Revit agent pane for details.";
-                }
-                else
-                {
-                    message = ru
-                        ? $"Установлена версия v{toVersion}. Подробности — в панели агента Revit."
-                        : $"Version v{toVersion} installed. Open the Revit agent pane for details.";
-                }
+                message = (count > 1 && !string.IsNullOrWhiteSpace(pending.FromVersion))
+                    ? UiLocalization.Format("Loc.Notify.MultiFormat", lang, pending.FromVersion, toVersion, count)
+                    : UiLocalization.Format("Loc.Notify.SingleFormat", lang, toVersion);
             }
             else if (state.AvailableUpdate != null &&
                      SemVersion.TryParse(ctx.Config.Version, out var curVer) &&

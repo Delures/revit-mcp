@@ -8,6 +8,8 @@
     </ItemGroup>
     <ItemGroup>
         <Resource Include="Resources\*.png" />
+        <Page Include="..\Localization\Strings.*.xaml" Link="Localization\%(Filename)%(Extension)" />
+        <Compile Include="..\Localization\UiLocalization.cs" Link="Localization\UiLocalization.cs" />
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.8.0" />

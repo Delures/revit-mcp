@@ -1,0 +1,95 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <sys:String x:Key="Loc.LanguageCode">ru</sys:String>
+    <sys:String x:Key="Loc.LangSwitchLabel">RU → EN</sys:String>
+    <sys:String x:Key="Loc.LangSwitchToolTip">Switch to English</sys:String>
+    <sys:String x:Key="Loc.UnitMb">МБ</sys:String>
+    <sys:String x:Key="Loc.UnitMs">мс</sys:String>
+
+    <!-- Ribbon & Pane Chrome -->
+    <sys:String x:Key="Loc.Pane.Title">Активность агента Revit MCP</sys:String>
+    <sys:String x:Key="Loc.Ribbon.ShowPaneToolTip">Открыть панель активности агента Revit MCP</sys:String>
+    <sys:String x:Key="Loc.Pane.Clear">Очистить</sys:String>
+    <sys:String x:Key="Loc.Pane.VersionToolTip">Обновления и список изменений</sys:String>
+
+    <!-- Status Bar -->
+    <sys:String x:Key="Loc.State.Ready">Готов</sys:String>
+    <sys:String x:Key="Loc.State.InSketchMode">Режим эскиза</sys:String>
+    <sys:String x:Key="Loc.State.Busy">Занят</sys:String>
+    <sys:String x:Key="Loc.Doc.None">Документ не открыт</sys:String>
+    <sys:String x:Key="Loc.Pipe.Waiting">Ожидание клиента</sys:String>
+    <sys:String x:Key="Loc.Pipe.ConnectedClient">Клиент подключён</sys:String>
+    <sys:String x:Key="Loc.Pipe.Connected">Подключено</sys:String>
+    <sys:String x:Key="Loc.Pipe.Disconnected">Отключено</sys:String>
+
+    <!-- Activity Cards -->
+    <sys:String x:Key="Loc.Activity.Done">✅ Готово</sys:String>
+    <sys:String x:Key="Loc.Activity.Error">❌ Ошибка</sys:String>
+    <sys:String x:Key="Loc.Activity.Running">⏳ Выполняется...</sys:String>
+    <sys:String x:Key="Loc.Activity.ItemsFormat">{0} элем.</sys:String>
+    <sys:String x:Key="Loc.Activity.SelectFormat">🎯 Выбрать ({0})</sys:String>
+    <sys:String x:Key="Loc.Activity.SelectToolTip">Нажмите, чтобы выделить элементы в Revit</sys:String>
+    <sys:String x:Key="Loc.Activity.DurationFormat">⚡ {0} мс</sys:String>
+
+    <!-- Update Banner & Updates View in Pane -->
+    <sys:String x:Key="Loc.Banner.AvailableFormat">Доступно обновление v{0}</sys:String>
+    <sys:String x:Key="Loc.Banner.Action">Обновить →</sys:String>
+    <sys:String x:Key="Loc.Banner.ToolTip">Нажмите, чтобы просмотреть изменения и установить обновление</sys:String>
+    <sys:String x:Key="Loc.Updates.Header">Обновления и история</sys:String>
+    <sys:String x:Key="Loc.Updates.Back">← Назад</sys:String>
+    <sys:String x:Key="Loc.Updates.InstalledFormat">Установлено: v{0}</sys:String>
+    <sys:String x:Key="Loc.Updates.LastCheckedFormat">Последняя проверка: {0}</sys:String>
+    <sys:String x:Key="Loc.Updates.LastCheckedDateFormat">dd.MM.yyyy HH:mm</sys:String>
+    <sys:String x:Key="Loc.Updates.LastCheckedNever">Последняя проверка: не выполнялась</sys:String>
+    <sys:String x:Key="Loc.Updates.CheckButton">Проверить обновления</sys:String>
+    <sys:String x:Key="Loc.Updates.InstallButtonFormat">Обновить до v{0}</sys:String>
+    <sys:String x:Key="Loc.Updates.AutoCheckLabel">Проверять обновления при запуске Revit</sys:String>
+    <sys:String x:Key="Loc.Updates.MissingUpdaterNote">Автообновление доступно при установке через официальный инсталлятор.</sys:String>
+    <sys:String x:Key="Loc.Updates.InstalledVersionFormat">Установленная версия v{0}</sys:String>
+    <sys:String x:Key="Loc.Updates.LastUpdateSingleFormat">Последнее обновление: v{0} → v{1}</sys:String>
+    <sys:String x:Key="Loc.Updates.LastUpdateMultiFormat">Последнее обновление: v{0} → v{1} ({2} верс.)</sys:String>
+    <sys:String x:Key="Loc.Updates.HistoryHeaderFormat">История версий ({0})</sys:String>
+    <sys:String x:Key="Loc.Updates.ShowFullHistory">Показать всю историю</sys:String>
+    <sys:String x:Key="Loc.Updates.HideOlderVersions">Скрыть старые версии</sys:String>
+    <sys:String x:Key="Loc.Updates.NoChangelog">Информация об изменениях появится после следующего обновления.</sys:String>
+
+    <!-- Standalone Updater Window -->
+    <sys:String x:Key="Loc.Updater.WindowTitleFormat">Обновление {0}</sys:String>
+    <sys:String x:Key="Loc.Updater.Checking">Проверка обновлений...</sys:String>
+    <sys:String x:Key="Loc.Updater.CurrentVersionFormat">Текущая версия: v{0}</sys:String>
+    <sys:String x:Key="Loc.Updater.InstalledVersionFormat">Установлена версия v{0}</sys:String>
+    <sys:String x:Key="Loc.Updater.UpToDateTitle">Установлена последняя версия</sys:String>
+    <sys:String x:Key="Loc.Updater.WhatsNewSingle">Что нового:</sys:String>
+    <sys:String x:Key="Loc.Updater.WhatsNewMultiFormat">Что нового (обновление через {0} верс.):</sys:String>
+    <sys:String x:Key="Loc.Updater.OpenOnGitHub">Открыть релиз на GitHub</sys:String>
+    <sys:String x:Key="Loc.Updater.SkipVersion">Пропустить версию</sys:String>
+    <sys:String x:Key="Loc.Updater.Later">Позже</sys:String>
+    <sys:String x:Key="Loc.Updater.Close">Закрыть</sys:String>
+    <sys:String x:Key="Loc.Updater.Cancel">Отмена</sys:String>
+    <sys:String x:Key="Loc.Updater.DownloadAndInstall">Скачать и установить</sys:String>
+    <sys:String x:Key="Loc.Updater.CancelInstall">Отменить установку</sys:String>
+    <sys:String x:Key="Loc.Updater.Minimize">Свернуть</sys:String>
+    <sys:String x:Key="Loc.Updater.Retry">Повторить</sys:String>
+    <sys:String x:Key="Loc.Updater.Downloading">Загрузка установщика...</sys:String>
+    <sys:String x:Key="Loc.Updater.Connecting">Подключение...</sys:String>
+    <sys:String x:Key="Loc.Updater.VerifyingSha256">Проверка контрольной суммы SHA-256...</sys:String>
+    <sys:String x:Key="Loc.Updater.WaitingTitle">Обновление скачано и проверено (SHA-256)</sys:String>
+    <sys:String x:Key="Loc.Updater.WaitingBody">Сохраните проекты и закройте все окна Autodesk Revit. Установка запустится автоматически.</sys:String>
+    <sys:String x:Key="Loc.Updater.RevitOpenCountFormat">Открыто окон Revit: {0}</sys:String>
+    <sys:String x:Key="Loc.Updater.RevitAllClosed">Все окна Revit закрыты. Подготовка установки...</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorTitle">Не удалось выполнить обновление</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorNoManifestUrl">Для этой сборки источник обновлений отключён (не задан manifestUrl).</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorCanceledOrTimeout">Проверка обновлений отменена или превышен таймаут ожидания.</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorFetchFailedFormat">Не удалось получить информацию об обновлениях:&#10;{0}</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorLaunchFailedFormat">Не удалось запустить установщик:&#10;{0}</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorSha256Mismatch">Контрольная сумма SHA-256 скачанного файла не совпадает с манифестом. Файл удалён.</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorInvalidManifest">Получен некорректный манифест обновлений.</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorMissingInstallerUrl">В манифесте отсутствует ссылка на установщик.</sys:String>
+
+    <!-- Post-Install System Notification -->
+    <sys:String x:Key="Loc.Notify.TitleFormat">{0} обновлён до v{1}</sys:String>
+    <sys:String x:Key="Loc.Notify.SingleFormat">Установлена версия v{0}. Подробности — в панели агента Revit.</sys:String>
+    <sys:String x:Key="Loc.Notify.MultiFormat">Обновлено с v{0} до v{1} ({2} верс.). Подробности — в панели агента Revit.</sys:String>
+</ResourceDictionary>

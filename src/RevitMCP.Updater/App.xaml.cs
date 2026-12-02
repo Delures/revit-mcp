@@ -130,6 +130,7 @@ namespace RevitMCP.Updater
                         ctx.Config.ManifestUrl,
                         ctx.Config.Version,
                         ctx.Config.McpName,
+                        UpdateLanguage.English,
                         cts.Token).ConfigureAwait(false);
 
                     state.LastCheckedUtc = now;
