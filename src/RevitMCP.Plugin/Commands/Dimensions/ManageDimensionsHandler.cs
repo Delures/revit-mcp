@@ -955,7 +955,11 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             result.TypeName = spot.DimensionType?.Name;
             result.ValueString = SafeGetValueString(spot);
             result.OriginUvMm = TryPointToUv(frame, () => spot.Origin);
+#if REVIT_2019 || REVIT_2020
+            result.ShoulderUvMm = request.HasLeader ? TryPointToUv(frame, () => bendPt) : result.OriginUvMm;
+#else
             result.ShoulderUvMm = TryPointToUv(frame, () => spot.LeaderShoulderPosition);
+#endif
             result.EndUvMm = TryPointToUv(frame, () => spot.LeaderEndPosition);
             result.BboxUvMm = GetBboxUvMm(spot, view, frame);
         }
