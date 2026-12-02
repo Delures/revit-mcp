@@ -2,6 +2,11 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.2.2] - 2026-12-03
+
+- **Formatted release notes:** What's New cards in the Revit panel and updater now render headings, bullet points, bold highlights, and inline code cleanly.
+- **Quieter updates:** After clicking Update, the updater window closes right away, shows a short Windows notification, and handles downloading and installing silently in the background once Revit is closed.
+
 ## [1.2.1] - 2026-12-02
 
 - **Full RU / EN interface in Revit:** The entire Agent Activity pane — header, status bar, action cards, and selection buttons — now switches seamlessly between English and Russian with a single click in the pane header.
