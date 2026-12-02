@@ -77,10 +77,69 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Clickable Update Banner Style -->
+        <Style x:Key="UpdateBannerButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#1B3347"/>
+            <Setter Property="Foreground" Value="#75BEFF"/>
+            <Setter Property="BorderBrush" Value="#29557C"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#244E72"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#0E639C"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Subtle Status Bar Version Button Style -->
+        <Style x:Key="StatusVersionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#858585"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,1"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#333337"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -105,8 +164,27 @@
             </Grid>
         </Border>
 
+        <!-- Available Update Banner (clickable, launches Updater in install mode) -->
+        <Button Grid.Row="1" x:Name="UpdateBannerButton"
+                Style="{StaticResource UpdateBannerButtonStyle}"
+                Click="OnUpdateBannerClick"
+                Visibility="Collapsed"
+                ToolTip="Нажмите, чтобы просмотреть изменения и установить обновление">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="7" Height="7" Fill="#4EC9B0" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="UpdateBannerTextBlock" Text="Update available" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" x:Name="UpdateBannerActionText" Text="Update →" FontSize="11" FontWeight="SemiBold" Foreground="#9CDCFE" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </Grid>
+        </Button>
+
         <!-- Activity Feed List (Stretched full-width cards) -->
-        <ListBox Grid.Row="1" x:Name="ActivityListBox" 
+        <ListBox Grid.Row="2" x:Name="ActivityListBox" 
                  Background="#1E1E1E" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  MouseDoubleClick="OnItemDoubleClick"
@@ -189,8 +267,97 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
+        <!-- Updates & Changelog View (swapped in when clicking VersionButton) -->
+        <Grid Grid.Row="2" x:Name="UpdatesPanel" Background="#1E1E1E" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="#252526" BorderBrush="#333337" BorderThickness="0,0,0,1" Padding="10,7">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="UpdatesPanelHeaderText" Text="Updates &amp; What's New" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="LanguageToggleButton" Content="RU / EN" Style="{StaticResource FlatButtonStyle}"
+                                Click="OnLanguageToggleClick" Margin="0,0,6,0" ToolTip="Switch language (RU / EN)"/>
+                        <Button x:Name="BackFromUpdatesButton" Content="← Back" Style="{StaticResource FlatButtonStyle}" Click="OnBackFromUpdatesClick"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="10,10">
+                <StackPanel>
+                    <!-- Version & Actions Card -->
+                    <Border Background="#252526" BorderBrush="#333337" BorderThickness="1" CornerRadius="4" Padding="10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock x:Name="CurrentVersionLabel" Text="Установлено: v1.0.0" FontWeight="SemiBold" Foreground="#FFFFFF" FontSize="12"/>
+                            <TextBlock x:Name="LastCheckedLabel" Text="Последняя проверка: не выполнялась" Foreground="#858585" FontSize="11" Margin="0,3,0,8"/>
+
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <Button x:Name="CheckUpdatesButton" Content="Проверить обновления"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="OnCheckUpdatesClick" Margin="0,0,6,4"/>
+                                <Button x:Name="InstallUpdateButton" Content="Обновить"
+                                        Style="{StaticResource SelectElementsButtonStyle}"
+                                        Click="OnUpdateBannerClick" Visibility="Collapsed" Margin="0,0,0,4"/>
+                            </WrapPanel>
+
+                            <CheckBox x:Name="AutoCheckCheckBox"
+                                      Content="Проверять обновления при запуске Revit"
+                                      Foreground="#CCCCCC" FontSize="11"
+                                      Checked="OnAutoCheckChanged"
+                                      Unchecked="OnAutoCheckChanged"/>
+
+                            <TextBlock x:Name="UpdaterMissingNoteText"
+                                       Text="Автообновление доступно при установке через официальный инсталлятор."
+                                       Foreground="#858585" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Recent Update / Changelog Section -->
+                    <TextBlock x:Name="WhatsNewSubtitleText" Text="Что нового" FontWeight="SemiBold" Foreground="#9CDCFE" FontSize="11" Margin="2,0,0,6"/>
+
+                    <ItemsControl x:Name="WhatsNewItemsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#252526" BorderBrush="#333337" BorderThickness="1" CornerRadius="4" Padding="9,8" Margin="0,0,0,6">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <Border Background="#1B3347" BorderBrush="#29557C" BorderThickness="1" CornerRadius="3" Padding="5,1" Margin="0,0,6,0">
+                                                <TextBlock Text="{Binding Version, StringFormat=v{0}}" Foreground="#75BEFF" FontWeight="SemiBold" FontSize="10"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding Date}" Foreground="#858585" FontSize="10" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Notes}" TextWrapping="Wrap" Foreground="#CCCCCC" FontSize="11" LineHeight="16"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock x:Name="NoChangelogText"
+                               Text="Информация об изменениях появится после следующего обновления."
+                               Foreground="#858585" FontSize="11" TextWrapping="Wrap"
+                               Visibility="Collapsed" Margin="2,4,0,0"/>
+
+                    <Button x:Name="ShowAllHistoryButton"
+                            Content="Показать всю историю"
+                            Style="{StaticResource FlatButtonStyle}"
+                            Click="OnToggleFullHistoryClick"
+                            HorizontalAlignment="Left"
+                            Margin="0,4,0,4"
+                            Visibility="Collapsed"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
         <!-- Status Bar -->
-        <Border Grid.Row="2" Background="#252526" BorderBrush="#3F3F46" BorderThickness="0,1,0,0" Padding="10,6">
+        <Border Grid.Row="3" Background="#252526" BorderBrush="#3F3F46" BorderThickness="0,1,0,0" Padding="10,6">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -206,7 +373,14 @@
                            Foreground="#858585" FontSize="11" TextTrimming="CharacterEllipsis" Margin="10,0"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
 
-                <TextBlock Grid.Column="2" x:Name="PipeStatusTextBlock" Text="Connected" Foreground="#858585" FontSize="10"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="VersionButton" Content="v1.0.0"
+                            Style="{StaticResource StatusVersionButtonStyle}"
+                            Click="OnVersionButtonClick"
+                            ToolTip="Обновления и список изменений"
+                            Margin="0,0,8,0"/>
+                    <TextBlock x:Name="PipeStatusTextBlock" Text="Connected" Foreground="#858585" FontSize="10" VerticalAlignment="Center"/>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

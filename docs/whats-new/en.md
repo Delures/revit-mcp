@@ -1,0 +1,26 @@
+# What's New in Revit MCP
+
+Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
+
+## [1.2.0] - 2026-12-02
+
+- **Automatic updates inside Revit:** Revit MCP now quietly checks for new versions when Revit starts, without interrupting your work with pop-up windows.
+- **Update banner & history:** When a new version is ready, a subtle banner appears in the Agent Activity pane. Click the version number at the bottom of the pane anytime to see what changed across the latest releases and switch between English and Russian.
+- **Safe installation on exit:** After you click Update, the installer downloads and verifies itself, waits until you save your models and close Revit, installs silently, and shows a Windows notification when ready.
+
+## [1.1.0] - 2026-12-02
+
+- **Dimensions & spot elevations:** The AI assistant can now place linear and chain dimensions, dimension multiple elements in batches, and add spot elevations across Revit 2019–2027.
+- **Readable dimension text:** Automatic overlap detection and text staggering keep tightly spaced dimensions clean and legible without manual cleanup.
+
+## [1.0.1] - 2026-11-30
+
+- **Smarter assistant memory:** The assistant automatically recalls your project rules and previously solved Revit quirks before running actions.
+- **Cleaner knowledge base:** Duplicate or conflicting notes are detected and merged automatically so guidance stays accurate over time.
+
+## [1.0.0] - 2026-11-20
+
+- **First public release (Revit 2019–2027):** Connect AI assistants directly to running Revit sessions.
+- **Model inspection & editing:** Query elements, inspect geometry and parameters, batch-edit parameters, export schedules, and capture view images.
+- **Modeling & coordination:** Create walls, levels, grids, rooms, families, slabs with openings, beams, columns, area reinforcement, rebar, and check 3D clashes.
+- **Live activity pane:** Watch every assistant action in real time, inspect results, and select modified elements directly in Revit.

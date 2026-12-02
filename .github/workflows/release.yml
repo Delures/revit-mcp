@@ -67,6 +67,9 @@ jobs:
             }
           }
           Copy-Item "dist-installer/RevitMCP-Setup-$version.exe" release-assets/
+          if (Test-Path "dist-installer/update-manifest.json") {
+            Copy-Item "dist-installer/update-manifest.json" release-assets/
+          }
 
       - name: Publish release
         uses: softprops/action-gh-release@v3

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net48</TargetFramework>
+        <UseWPF>true</UseWPF>
+        <UseRevitApi>false</UseRevitApi>
+        <AssemblyName>RevitMCP.Updater</AssemblyName>
+        <RootNamespace>RevitMCP.Updater</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="PresentationCore" />
+        <Reference Include="PresentationFramework" />
+        <Reference Include="WindowsBase" />
+        <Reference Include="System.Xaml" />
+        <Reference Include="System.Net.Http" />
+        <Reference Include="System.Drawing" />
+        <Reference Include="System.Windows.Forms" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="..\RevitMCP.Shared\Updates\*.cs" Link="Updates\%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Resource Include="..\RevitMCP.Plugin\Resources\icon32.png" Link="Resources\icon32.png" />
+    </ItemGroup>
+</Project>

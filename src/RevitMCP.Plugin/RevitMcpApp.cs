@@ -17,6 +17,7 @@ using RevitMCP.Plugin.UI;
 using RevitMCP.Shared;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Session;
+using RevitMCP.Shared.Updates;
 
 namespace RevitMCP.Plugin
 {
@@ -160,6 +161,9 @@ namespace RevitMCP.Plugin
                 // 6. Write session file
                 UpdateSessionRegistry();
 
+                // 7. Trigger silent background update check (never opens a window)
+                LaunchUpdaterBackground();
+
                 return Result.Succeeded;
             }
             catch (Exception ex)
@@ -174,6 +178,7 @@ namespace RevitMCP.Plugin
             try
             {
                 _pipeServer?.Stop();
+                _dockablePane?.DisposeWatcher();
                 SessionRegistry.UnregisterSession(_revitVersion, _processId);
 
                 if (_uiApp != null)
@@ -189,6 +194,28 @@ namespace RevitMCP.Plugin
             catch
             {
                 return Result.Failed;
+            }
+        }
+
+        private static void LaunchUpdaterBackground()
+        {
+            try
+            {
+                string updaterExe = UpdateStateStore.GetUpdaterExePath(McpStorageContext.RootDirectory);
+                if (!File.Exists(updaterExe))
+                    return;
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = updaterExe,
+                    Arguments = "--background",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+            }
+            catch
+            {
+                // Update check must never interfere with Revit startup
             }
         }
 

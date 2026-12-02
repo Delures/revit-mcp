@@ -19,6 +19,12 @@ param (
     [string[]]$RevitYears = @("2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027"),
 
     [Parameter()]
+    [string]$UpdateManifestUrl = "https://github.com/Delures/revit-mcp/releases/latest/download/update-manifest.json",
+
+    [Parameter()]
+    [string]$RepoUrl = "https://github.com/Delures/revit-mcp",
+
+    [Parameter()]
     [switch]$SkipBuild
 )
 
@@ -62,7 +68,7 @@ if (-not $SkipBuild) {
     New-Item -ItemType Directory -Path (Join-Path $distDir "bin\cli") -Force | Out-Null
 
     # 3. Publish CLI
-    Write-Host "`n[1/3] Publishing .NET 8 CLI..." -ForegroundColor Yellow
+    Write-Host "`n[1/4] Publishing .NET 8 CLI..." -ForegroundColor Yellow
     $cliProj = Join-Path $scriptRoot "src\RevitMCP.Cli\RevitMCP.Cli.csproj"
     $cliOut = Join-Path $distDir "bin\cli"
     dotnet publish $cliProj -c Release -o $cliOut --nologo -v q -p:Version=$AppVersion
@@ -71,8 +77,20 @@ if (-not $SkipBuild) {
         exit 1
     }
 
-    # 4. Build Plugins for each Revit version
-    Write-Host "`n[2/3] Building Revit Plugins..." -ForegroundColor Yellow
+    # 4. Build Auto-Updater (net48 WPF thin client)
+    Write-Host "`n[2/4] Building Auto-Updater..." -ForegroundColor Yellow
+    $updaterProj = Join-Path $scriptRoot "src\RevitMCP.Updater\RevitMCP.Updater.csproj"
+    $updaterOut = Join-Path $distDir "bin\updater"
+    dotnet build $updaterProj -c Release --nologo -v q -p:Version=$AppVersion
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to build Auto-Updater"
+        exit 1
+    }
+    New-Item -ItemType Directory -Path $updaterOut -Force | Out-Null
+    Copy-Item -Path "$scriptRoot\src\RevitMCP.Updater\bin\Release\*" -Destination $updaterOut -Recurse -Force
+
+    # 5. Build Plugins for each Revit version
+    Write-Host "`n[3/4] Building Revit Plugins..." -ForegroundColor Yellow
     $pluginProj = Join-Path $scriptRoot "src\RevitMCP.Plugin\RevitMCP.Plugin.csproj"
 
     foreach ($year in $RevitYears) {
@@ -95,8 +113,25 @@ if (-not $SkipBuild) {
     }
 }
 
-# 5. Compile Inno Setup Script
-Write-Host "`n[3/3] Compiling Inno Setup package..." -ForegroundColor Yellow
+# Ensure update-config.json is present next to the updater binaries even when -SkipBuild is passed
+$manifestScript = Join-Path $scriptRoot "scripts\generate-update-manifest.ps1"
+$whatsNewDir = Join-Path $scriptRoot "docs\whats-new"
+$updaterOutDir = Join-Path $distDir "bin\updater"
+if ((Test-Path $manifestScript) -and (Test-Path $updaterOutDir)) {
+    $configOut = Join-Path $updaterOutDir "update-config.json"
+    & $manifestScript `
+        -AppVersion $AppVersion `
+        -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `
+        -WhatsNewDir $whatsNewDir `
+        -ConfigOutputPath $configOut `
+        -McpName $McpName `
+        -McpTitle $McpTitle `
+        -ManifestUrl $UpdateManifestUrl `
+        -RepoUrl $RepoUrl
+}
+
+# 6. Compile Inno Setup Script
+Write-Host "`n[4/4] Compiling Inno Setup package..." -ForegroundColor Yellow
 if (-not (Test-Path $outputDir)) {
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 }
@@ -122,6 +157,20 @@ if ($LASTEXITCODE -ne 0) {
 
 $outputExe = Join-Path $outputDir "$McpName-Setup-$AppVersion.exe"
 if (Test-Path $outputExe) {
+    if ((Test-Path $manifestScript) -and -not [string]::IsNullOrWhiteSpace($UpdateManifestUrl)) {
+        $manifestOut = Join-Path $outputDir "update-manifest.json"
+        & $manifestScript `
+            -AppVersion $AppVersion `
+            -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `
+            -WhatsNewDir $whatsNewDir `
+            -InstallerPath $outputExe `
+            -ManifestOutputPath $manifestOut `
+            -McpName $McpName `
+            -McpTitle $McpTitle `
+            -ManifestUrl $UpdateManifestUrl `
+            -RepoUrl $RepoUrl
+    }
+
     $sizeMb = [math]::Round(((Get-Item $outputExe).Length / 1MB), 2)
     Write-Host "`n==========================================" -ForegroundColor Green
     Write-Host " Installer Built Successfully!" -ForegroundColor Green

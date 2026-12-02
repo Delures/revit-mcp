@@ -3,7 +3,7 @@
 ## 1. Concept and architectural principle
 
 In accordance with the principle of separation of responsibilities:
-* **The Agent (Knowledge Base / Brain)** owns the design standards, calculations per SP 63.13330.2018 (anchorage, lap splicing, mesh layout, opening processing, 11.7 m cutting).
+* **The Agent (Knowledge Base / Brain)** owns design standards and engineering calculations (anchorage, lap splicing, mesh layout, opening reinforcement, bar cutting lengths).
 * **The RevitMCP Server (Actuator / Tools)** provides clean, reliable, fast, and typed modeling primitives in millimeters with no hardcoded business logic.
 
 The server is extended with 5 key structural design primitives:
