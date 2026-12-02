@@ -69,16 +69,8 @@
     <sys:String x:Key="Loc.Updater.Close">Закрыть</sys:String>
     <sys:String x:Key="Loc.Updater.Cancel">Отмена</sys:String>
     <sys:String x:Key="Loc.Updater.DownloadAndInstall">Скачать и установить</sys:String>
-    <sys:String x:Key="Loc.Updater.CancelInstall">Отменить установку</sys:String>
-    <sys:String x:Key="Loc.Updater.Minimize">Свернуть</sys:String>
     <sys:String x:Key="Loc.Updater.Retry">Повторить</sys:String>
-    <sys:String x:Key="Loc.Updater.Downloading">Загрузка установщика...</sys:String>
-    <sys:String x:Key="Loc.Updater.Connecting">Подключение...</sys:String>
-    <sys:String x:Key="Loc.Updater.VerifyingSha256">Проверка контрольной суммы SHA-256...</sys:String>
-    <sys:String x:Key="Loc.Updater.WaitingTitle">Обновление скачано и проверено (SHA-256)</sys:String>
-    <sys:String x:Key="Loc.Updater.WaitingBody">Сохраните проекты и закройте все окна Autodesk Revit. Установка запустится автоматически.</sys:String>
-    <sys:String x:Key="Loc.Updater.RevitOpenCountFormat">Открыто окон Revit: {0}</sys:String>
-    <sys:String x:Key="Loc.Updater.RevitAllClosed">Все окна Revit закрыты. Подготовка установки...</sys:String>
+    <sys:String x:Key="Loc.Updater.BackgroundStartedFormat">Обновление v{0} будет выполнено в фоне после закрытия всех Revit и ИИ-агентов.</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorTitle">Не удалось выполнить обновление</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorNoManifestUrl">Для этой сборки источник обновлений отключён (не задан manifestUrl).</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorCanceledOrTimeout">Проверка обновлений отменена или превышен таймаут ожидания.</sys:String>
