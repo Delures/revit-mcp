@@ -143,6 +143,31 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                         break;
                     }
 
+                    case "level":
+                    {
+                        var level = ResolveElement(hostDoc, spec.ElementId, spec.LinkInstanceId, out var targetDoc, out var linkInst, out var linkTf) as Level
+                            ?? throw new InvalidOperationException($"Level element {spec.ElementId} not found.");
+                        Reference rawRef = level.GetPlaneReference() ?? new Reference(level);
+                        Reference hostRef = linkInst != null
+                            ? NormalizeLinkReference(hostDoc, targetDoc, rawRef, linkInst)
+                            : rawRef;
+                        XYZ levelPt = linkTf != null
+                            ? linkTf.OfPoint(new XYZ(0, 0, level.Elevation))
+                            : new XYZ(origin.X, origin.Y, level.Elevation);
+                        double axisCoord = (levelPt - origin).DotProduct(measureDir);
+                        resolved.Add(new ResolvedWitness
+                        {
+                            Reference = hostRef,
+                            Label = spec.Label ?? level.Name,
+                            Source = "level",
+                            ElementId = spec.ElementId,
+                            LinkInstanceId = spec.LinkInstanceId,
+                            AxisCoordFeet = axisCoord,
+                            StableRepresentation = SafeStable(hostDoc, hostRef)
+                        });
+                        break;
+                    }
+
                     case "reference_plane":
                     {
                         var rp = hostDoc.GetElement(ElementIdExtensions.FromLongId(spec.ElementId)) as ReferencePlane
@@ -237,7 +262,7 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                     }
 
                     default:
-                        throw new InvalidOperationException($"Unsupported witness source '{spec.Source}'. Use 'grid', 'reference_plane', 'face', or 'family_ref'.");
+                        throw new InvalidOperationException($"Unsupported witness source '{spec.Source}'. Use 'grid', 'level', 'reference_plane', 'face', or 'family_ref'.");
                 }
             }
 

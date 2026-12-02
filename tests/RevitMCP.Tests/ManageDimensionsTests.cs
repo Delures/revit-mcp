@@ -519,5 +519,442 @@ namespace RevitMCP.Tests
                 }
             }
         }
+
+        [Fact]
+        public void Request_And_Result_Serialization_Roundtrip_Batch_And_Overlaps()
+        {
+            var batchReq = new ManageDimensionsRequest
+            {
+                Action = "create_linear_batch",
+                ViewId = 2826816,
+                DimensionTypeName = "00.Точн 3 знака (прозр)",
+                ContinueOnError = true,
+                DetectOverlaps = true,
+                MaxOverlaps = 25,
+                Items = new List<LinearDimensionBatchItemSpec>
+                {
+                    new LinearDimensionBatchItemSpec
+                    {
+                        Label = "Pylon-1 X",
+                        Direction = "horizontal",
+                        LineOffsetMm = 450,
+                        AutoStagger = true,
+                        Witnesses = new List<DimensionWitnessSpec>
+                        {
+                            new DimensionWitnessSpec { Source = "face", ElementId = 3170009, LinkInstanceId = 2844499, Side = "both" }
+                        }
+                    }
+                }
+            };
+
+            var dBatch = JsonSerializer.Deserialize<ManageDimensionsRequest>(
+                JsonSerializer.Serialize(batchReq, CamelOpts), CamelOpts);
+            Assert.NotNull(dBatch);
+            Assert.Equal("create_linear_batch", dBatch!.Action);
+            Assert.True(dBatch.ContinueOnError);
+            Assert.True(dBatch.DetectOverlaps);
+            Assert.Equal(25, dBatch.MaxOverlaps);
+            Assert.Single(dBatch.Items!);
+            Assert.Equal("Pylon-1 X", dBatch.Items![0].Label);
+            Assert.Equal(2844499, dBatch.Items[0].Witnesses![0].LinkInstanceId);
+
+            var adjBatchReq = new ManageDimensionsRequest
+            {
+                Action = "adjust_text_batch",
+                AutoStagger = true,
+                AdjustItems = new List<AdjustDimensionBatchItemSpec>
+                {
+                    new AdjustDimensionBatchItemSpec
+                    {
+                        Label = "Chain-1",
+                        DimensionId = 3548621,
+                        Adjustments = new List<DimensionTextAdjustmentSpec>
+                        {
+                            new DimensionTextAdjustmentSpec { SegmentIndex = 1, FromOrigin = true, OffsetUvMm = new UvOffsetMm(300, 0) }
+                        }
+                    }
+                }
+            };
+
+            var dAdjBatch = JsonSerializer.Deserialize<ManageDimensionsRequest>(
+                JsonSerializer.Serialize(adjBatchReq, CamelOpts), CamelOpts);
+            Assert.NotNull(dAdjBatch);
+            Assert.Equal("adjust_text_batch", dAdjBatch!.Action);
+            Assert.Single(dAdjBatch.AdjustItems!);
+            Assert.Equal(3548621, dAdjBatch.AdjustItems![0].DimensionId);
+
+            var batchRes = new ManageDimensionsResult
+            {
+                Success = true,
+                Action = "create_linear_batch",
+                TotalRequested = 2,
+                SucceededCount = 1,
+                FailedCount = 1,
+                TotalOverlapCount = 1,
+                BatchResults = new List<DimensionBatchItemResult>
+                {
+                    new DimensionBatchItemResult
+                    {
+                        Index = 0,
+                        Label = "OK",
+                        Success = true,
+                        DimensionId = 5001,
+                        NumberOfSegments = 2,
+                        SegmentValues = new List<string> { "1200", "100" },
+                        AutoStaggered = true
+                    },
+                    new DimensionBatchItemResult
+                    {
+                        Index = 1,
+                        Label = "Bad",
+                        Success = false,
+                        ErrorMessage = "No faces"
+                    }
+                },
+                TextOverlaps = new List<DimensionTextOverlapInfo>
+                {
+                    new DimensionTextOverlapInfo
+                    {
+                        DimensionIdA = 5001,
+                        SegmentIndexA = 1,
+                        ValueA = "100",
+                        DimensionIdB = 5002,
+                        SegmentIndexB = 0,
+                        ValueB = "200",
+                        IsSameDimension = false,
+                        OverlapDepthMm = 120.5,
+                        MidpointUvMm = new UvPointMm(1250, 6100)
+                    }
+                }
+            };
+
+            var dRes = JsonSerializer.Deserialize<ManageDimensionsResult>(
+                JsonSerializer.Serialize(batchRes, CamelOpts), CamelOpts);
+            Assert.NotNull(dRes);
+            Assert.Equal(2, dRes!.TotalRequested);
+            Assert.Equal(1, dRes.SucceededCount);
+            Assert.Equal(1, dRes.FailedCount);
+            Assert.Equal(1, dRes.TotalOverlapCount);
+            Assert.Equal(2, dRes.BatchResults![0].SegmentValues!.Count);
+            Assert.Equal(120.5, dRes.TextOverlaps![0].OverlapDepthMm);
+        }
+
+        [Fact]
+        public void HumanFriendlyNaming_Covers_Batch_Dimension_Actions()
+        {
+            Assert.Equal("MCP: Create Dimensions (Batch)", HumanFriendlyNaming.ResolveTransactionName(null, "create_linear_batch", "dimensions"));
+            Assert.Equal("MCP: Adjust Dimension Texts (Batch)", HumanFriendlyNaming.ResolveTransactionName(null, "adjust_text_batch", "dimensions"));
+            Assert.Equal("Creating dimensions (12 items)", HumanFriendlyNaming.ResolveActivitySummary(null, "create_linear_batch", "dimensions", 12));
+            Assert.Equal("Adjusting dimension texts (8 items)", HumanFriendlyNaming.ResolveActivitySummary(null, "adjust_text_batch", "dimensions", 8));
+        }
+
+        [Fact]
+        public void OverlapDetector_Detects_Horizontal_SameLine_And_CrossDim_Collision()
+        {
+            var labels = new List<DimensionLabelBoxInput>
+            {
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 1001,
+                    SegmentIndex = 0,
+                    ValueString = "100",
+                    TextPositionUvMm = new UvPointMm(1000, 500),
+                    EstimatedTextWidthMm = 438.75,
+                    TextHeightModelMm = 250,
+                    LineDirU = 1,
+                    LineDirV = 0
+                },
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 1002,
+                    SegmentIndex = 0,
+                    ValueString = "200",
+                    TextPositionUvMm = new UvPointMm(1150, 550),
+                    EstimatedTextWidthMm = 438.75,
+                    TextHeightModelMm = 250,
+                    LineDirU = 1,
+                    LineDirV = 0
+                }
+            };
+
+            var (overlaps, total) = DimensionTextOverlapDetector.DetectOverlaps(labels);
+            Assert.Equal(1, total);
+            var ov = Assert.Single(overlaps);
+            Assert.False(ov.IsSameDimension);
+            Assert.True(ov.OverlapDepthMm >= 199.0);
+        }
+
+        [Fact]
+        public void OverlapDetector_Respects_Vertical_Perp_Left_Side()
+        {
+            // Vertical dim at U=2000: text extends left along perp = (-1, 0), so U in [1750, 2000].
+            // A horizontal box just to the right (U in [2050, 2500]) must NOT collide; one to the left (U in [1600, 1950]) MUST collide.
+            var vert = new DimensionLabelBoxInput
+            {
+                DimensionId = 2001,
+                SegmentIndex = 0,
+                ValueString = "180",
+                TextPositionUvMm = new UvPointMm(2000, 3000),
+                EstimatedTextWidthMm = 440,
+                TextHeightModelMm = 250,
+                LineDirU = 0,
+                LineDirV = 1
+            };
+            var rightSafe = new DimensionLabelBoxInput
+            {
+                DimensionId = 2002,
+                SegmentIndex = 0,
+                ValueString = "100",
+                TextPositionUvMm = new UvPointMm(2300, 2900),
+                EstimatedTextWidthMm = 440,
+                TextHeightModelMm = 250,
+                LineDirU = 1,
+                LineDirV = 0
+            };
+            var leftClash = new DimensionLabelBoxInput
+            {
+                DimensionId = 2003,
+                SegmentIndex = 0,
+                ValueString = "100",
+                TextPositionUvMm = new UvPointMm(1700, 2900),
+                EstimatedTextWidthMm = 440,
+                TextHeightModelMm = 250,
+                LineDirU = 1,
+                LineDirV = 0
+            };
+
+            var (safeOverlaps, _) = DimensionTextOverlapDetector.DetectOverlaps(new[] { vert, rightSafe });
+            Assert.Empty(safeOverlaps);
+
+            var (clashOverlaps, total) = DimensionTextOverlapDetector.DetectOverlaps(new[] { vert, leftClash });
+            Assert.Equal(1, total);
+            Assert.Single(clashOverlaps);
+        }
+
+        [Fact]
+        public void OverlapDetector_Perpendicular_Crossing_WitnessLines_Without_Label_Overlap_Has_Zero_False_Positives()
+        {
+            // Perpendicular dim lines intersecting near (1000, 1000), but text labels sit far apart.
+            var labels = new List<DimensionLabelBoxInput>
+            {
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 3001,
+                    SegmentIndex = 0,
+                    ValueString = "1200",
+                    TextPositionUvMm = new UvPointMm(2500, 1000),
+                    EstimatedTextWidthMm = 585,
+                    TextHeightModelMm = 250,
+                    LineDirU = 1,
+                    LineDirV = 0
+                },
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 3002,
+                    SegmentIndex = 0,
+                    ValueString = "2400",
+                    TextPositionUvMm = new UvPointMm(1000, 3000),
+                    EstimatedTextWidthMm = 585,
+                    TextHeightModelMm = 250,
+                    LineDirU = 0,
+                    LineDirV = 1
+                }
+            };
+
+            var (overlaps, total) = DimensionTextOverlapDetector.DetectOverlaps(labels);
+            Assert.Equal(0, total);
+            Assert.Empty(overlaps);
+        }
+
+        [Fact]
+        public void OverlapDetector_Flags_SameDimension_Collisions_And_Ignores_Grazing()
+        {
+            var labels = new List<DimensionLabelBoxInput>
+            {
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 4001,
+                    SegmentIndex = 0,
+                    ValueString = "100",
+                    TextPositionUvMm = new UvPointMm(1000, 0),
+                    EstimatedTextWidthMm = 440,
+                    TextHeightModelMm = 250
+                },
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 4001,
+                    SegmentIndex = 1,
+                    ValueString = "120",
+                    TextPositionUvMm = new UvPointMm(1150, 0),
+                    EstimatedTextWidthMm = 440,
+                    TextHeightModelMm = 250
+                },
+                // Grazing segment: only 5 mm overlap (< 0.05 * 250 = 12.5 mm) -> ignored.
+                new DimensionLabelBoxInput
+                {
+                    DimensionId = 4002,
+                    SegmentIndex = 0,
+                    ValueString = "500",
+                    TextPositionUvMm = new UvPointMm(1585, 0),
+                    EstimatedTextWidthMm = 440,
+                    TextHeightModelMm = 250
+                }
+            };
+
+            var (overlaps, total) = DimensionTextOverlapDetector.DetectOverlaps(labels);
+            Assert.Equal(1, total);
+            var ov = Assert.Single(overlaps);
+            Assert.True(ov.IsSameDimension);
+            Assert.Equal(4001, ov.DimensionIdA);
+            Assert.Equal(4001, ov.DimensionIdB);
+        }
+
+        [Fact]
+        public void OverlapDetector_Respects_FocusFilter_SortOrder_MaxLimit_And_Scale()
+        {
+            // Scale 1:20 -> H = 50 mm, W = 120 mm. Pair (1,2) overlaps by 100 mm; pair (3,4) by 30 mm; pair (5,6) not in focus.
+            var labels = new List<DimensionLabelBoxInput>
+            {
+                new DimensionLabelBoxInput { DimensionId = 1, SegmentIndex = 0, ValueString = "100", TextPositionUvMm = new UvPointMm(500, 500), EstimatedTextWidthMm = 120, TextHeightModelMm = 50 },
+                new DimensionLabelBoxInput { DimensionId = 2, SegmentIndex = 0, ValueString = "100", TextPositionUvMm = new UvPointMm(520, 500), EstimatedTextWidthMm = 120, TextHeightModelMm = 50 },
+                new DimensionLabelBoxInput { DimensionId = 1, SegmentIndex = 1, ValueString = "200", TextPositionUvMm = new UvPointMm(2000, 500), EstimatedTextWidthMm = 120, TextHeightModelMm = 50 },
+                new DimensionLabelBoxInput { DimensionId = 3, SegmentIndex = 0, ValueString = "200", TextPositionUvMm = new UvPointMm(2090, 500), EstimatedTextWidthMm = 120, TextHeightModelMm = 50 },
+                new DimensionLabelBoxInput { DimensionId = 5, SegmentIndex = 0, ValueString = "300", TextPositionUvMm = new UvPointMm(5000, 500), EstimatedTextWidthMm = 120, TextHeightModelMm = 50 },
+                new DimensionLabelBoxInput { DimensionId = 6, SegmentIndex = 0, ValueString = "300", TextPositionUvMm = new UvPointMm(5010, 500), EstimatedTextWidthMm = 120, TextHeightModelMm = 50 }
+            };
+
+            var focus = new HashSet<long> { 1 };
+            var (overlaps, total) = DimensionTextOverlapDetector.DetectOverlaps(labels, focusDimensionIds: focus, maxOverlaps: 1);
+            Assert.Equal(2, total); // both (1,2) and (1,3), excluding (5,6)
+            var top = Assert.Single(overlaps);
+            Assert.Equal(2, top.DimensionIdB);
+            Assert.Equal(50.0, top.OverlapDepthMm); // limited by H = 50 mm on perp axis (sat min between 100 along and 50 perp)
+        }
+
+        [Fact]
+        public void Enriched_Inspect_And_Level_Witness_Roundtrip()
+        {
+            var req = new ManageDimensionsRequest
+            {
+                Action = "inspect",
+                ViewId = 2826816,
+                IncludeUnusedDimensionTypes = true,
+                IncludeDatums = false,
+                IncludeLinks = false
+            };
+
+            var dReq = JsonSerializer.Deserialize<ManageDimensionsRequest>(
+                JsonSerializer.Serialize(req, CamelOpts), CamelOpts);
+            Assert.NotNull(dReq);
+            Assert.True(dReq!.IncludeUnusedDimensionTypes);
+            Assert.False(dReq.IncludeDatums);
+            Assert.False(dReq.IncludeLinks);
+
+            var levelWitness = new DimensionWitnessSpec
+            {
+                Source = "level",
+                ElementId = 311,
+                LinkInstanceId = 2844499,
+                Label = "+4.120"
+            };
+            var dWit = JsonSerializer.Deserialize<DimensionWitnessSpec>(
+                JsonSerializer.Serialize(levelWitness, CamelOpts), CamelOpts);
+            Assert.NotNull(dWit);
+            Assert.Equal("level", dWit!.Source);
+            Assert.Equal(2844499, dWit.LinkInstanceId);
+
+            var res = new ManageDimensionsResult
+            {
+                Success = true,
+                Action = "inspect",
+                DimensionsCategoryHidden = false,
+                SpotElevationsCategoryHidden = true,
+                ViewTemplateName = "КЖ_Опалубка",
+                ViewRangeMm = new ViewRangeInfo
+                {
+                    TopMm = 2300,
+                    CutPlaneMm = 1200,
+                    BottomMm = 0,
+                    ViewDepthMm = -1000
+                },
+                DimensionTypes = new List<DimensionTypeInfo>
+                {
+                    new DimensionTypeInfo
+                    {
+                        Id = 115891,
+                        Name = "00.Точн 3 знака (прозр)",
+                        UsedInProjectCount = 148
+                    }
+                },
+                Grids = new List<ViewDatumInfo>
+                {
+                    new ViewDatumInfo { Id = 10, Name = "1/1", Orientation = "vertical", CoordAxis = "U", CoordUvMm = 0 }
+                },
+                Levels = new List<ViewDatumInfo>
+                {
+                    new ViewDatumInfo { Id = 20, Name = "Этаж 2", Orientation = "horizontal", CoordAxis = "V", CoordUvMm = 4120, ElevationMm = 4120 }
+                },
+                ReferencePlanes = new List<ViewDatumInfo>
+                {
+                    new ViewDatumInfo { Id = 30, Name = "Ось шва", Orientation = "angled" }
+                },
+                Links = new List<ViewLinkInfo>
+                {
+                    new ViewLinkInfo { LinkInstanceId = 2844499, Name = "1-КЖ1.1_Верт.rvt : 3", IsLoaded = true, VisibleInView = true, OriginMm = new TransformPoint3D(0, 0, -4200) }
+                }
+            };
+
+            var dRes = JsonSerializer.Deserialize<ManageDimensionsResult>(
+                JsonSerializer.Serialize(res, CamelOpts), CamelOpts);
+            Assert.NotNull(dRes);
+            Assert.False(dRes!.DimensionsCategoryHidden);
+            Assert.True(dRes.SpotElevationsCategoryHidden);
+            Assert.Equal("КЖ_Опалубка", dRes.ViewTemplateName);
+            Assert.Equal(1200, dRes.ViewRangeMm!.CutPlaneMm);
+            Assert.Equal(148, dRes.DimensionTypes![0].UsedInProjectCount);
+            Assert.Equal("U", dRes.Grids![0].CoordAxis);
+            Assert.Equal(4120, dRes.Levels![0].ElevationMm);
+            Assert.Equal("angled", dRes.ReferencePlanes![0].Orientation);
+            Assert.True(dRes.Links![0].VisibleInView);
+            Assert.Equal(-4200, dRes.Links[0].OriginMm!.Z);
+        }
+
+        [Fact]
+        public void ClassifyPlaneOrientation_Handles_Vertical_Horizontal_And_Angled()
+        {
+            Assert.Equal(("vertical", "U"), ViewCoordinateFrame.ClassifyPlaneOrientation(1.0, 0.0));
+            Assert.Equal(("vertical", "U"), ViewCoordinateFrame.ClassifyPlaneOrientation(-0.99, 0.01));
+            Assert.Equal(("horizontal", "V"), ViewCoordinateFrame.ClassifyPlaneOrientation(0.0, 1.0));
+            Assert.Equal(("horizontal", "V"), ViewCoordinateFrame.ClassifyPlaneOrientation(0.01, -0.99));
+            Assert.Equal(("angled", (string?)null), ViewCoordinateFrame.ClassifyPlaneOrientation(0.7071, 0.7071));
+        }
+
+        [Fact]
+        public void FilterDimensionTypesForInspect_Filters_Unused_With_PerGroup_Fallback()
+        {
+            var types = new List<DimensionTypeInfo>
+            {
+                new DimensionTypeInfo { Id = 1, Name = "Linear-Used", StyleType = "Linear", UsedInProjectCount = 12 },
+                new DimensionTypeInfo { Id = 2, Name = "Linear-Unused", StyleType = "Linear", UsedInProjectCount = 0 },
+                new DimensionTypeInfo { Id = 3, Name = "Spot-A", StyleType = "SpotElevation", UsedInProjectCount = 0 },
+                new DimensionTypeInfo { Id = 4, Name = "Spot-B", StyleType = "SpotElevation", UsedInProjectCount = 0 },
+                new DimensionTypeInfo { Id = 5, Name = "Spot-C", StyleType = "SpotElevation", UsedInProjectCount = 0 },
+                new DimensionTypeInfo { Id = 6, Name = "Spot-D", StyleType = "SpotElevation", UsedInProjectCount = 0 },
+                new DimensionTypeInfo { Id = 7, Name = "Spot-E", StyleType = "SpotElevation", UsedInProjectCount = 0 },
+                new DimensionTypeInfo { Id = 8, Name = "Spot-F", StyleType = "SpotElevation", UsedInProjectCount = 0 }
+            };
+
+            // includeUnused == false: Linear keeps only the used style; SpotElevation has 0 used so falls back to top 5.
+            var filtered = DimensionTextMetrics.FilterDimensionTypesForInspect(types, includeUnused: false);
+            Assert.Equal(6, filtered.Count);
+            Assert.Contains(filtered, t => t.Id == 1);
+            Assert.DoesNotContain(filtered, t => t.Id == 2);
+            Assert.Equal(5, filtered.FindAll(t => t.StyleType == "SpotElevation").Count);
+            Assert.DoesNotContain(filtered, t => t.Id == 8);
+
+            // includeUnused == true: returns all 8.
+            var all = DimensionTextMetrics.FilterDimensionTypesForInspect(types, includeUnused: true);
+            Assert.Equal(8, all.Count);
+        }
     }
 }

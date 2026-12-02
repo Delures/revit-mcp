@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using RevitMCP.Shared.Commands;
 
 namespace RevitMCP.Shared.Dimensions
@@ -103,6 +105,54 @@ namespace RevitMCP.Shared.Dimensions
                      b.MaxU + marginMm < a.MinU ||
                      a.MaxV + marginMm < b.MinV ||
                      b.MaxV + marginMm < a.MinV);
+        }
+
+        public static List<DimensionTypeInfo> FilterDimensionTypesForInspect(
+            IEnumerable<DimensionTypeInfo>? allTypes,
+            bool includeUnused,
+            int fallbackPerStyleGroup = 5)
+        {
+            if (allTypes == null)
+            {
+                return new List<DimensionTypeInfo>();
+            }
+
+            var ordered = allTypes
+                .Where(dt => dt != null)
+                .OrderBy(dt => dt.StyleType ?? string.Empty)
+                .ThenByDescending(dt => dt.UsedInProjectCount)
+                .ThenBy(dt => dt.Name ?? string.Empty)
+                .ToList();
+
+            if (includeUnused)
+            {
+                return ordered;
+            }
+
+            int fallback = fallbackPerStyleGroup > 0 ? fallbackPerStyleGroup : 5;
+            var filtered = new List<DimensionTypeInfo>();
+
+            foreach (var group in ordered.GroupBy(dt =>
+                string.Equals(dt.StyleType, "SpotElevation", StringComparison.OrdinalIgnoreCase)
+                    ? "SpotElevation"
+                    : "Linear"))
+            {
+                var used = group.Where(dt => dt.UsedInProjectCount > 0).ToList();
+                if (used.Count > 0)
+                {
+                    filtered.AddRange(used);
+                }
+                else
+                {
+                    filtered.AddRange(group.Take(fallback));
+                }
+            }
+
+            return filtered
+                .OrderBy(dt => dt.StyleType ?? string.Empty)
+                .ThenByDescending(dt => dt.UsedInProjectCount)
+                .ThenBy(dt => dt.Name ?? string.Empty)
+                .ToList();
         }
     }
 }

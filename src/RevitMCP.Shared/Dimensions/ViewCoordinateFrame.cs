@@ -149,6 +149,28 @@ namespace RevitMCP.Shared.Dimensions
             };
         }
 
+        /// <summary>
+        /// Classifies a datum plane's orientation on a view from its normalized normal components
+        /// along RightDirection (U) and UpDirection (V).
+        /// A vertical datum line on the view has its normal along RightDirection (constant U);
+        /// a horizontal datum line has its normal along UpDirection (constant V).
+        /// </summary>
+        public static (string Orientation, string? CoordAxis) ClassifyPlaneOrientation(
+            double normalDotRight,
+            double normalDotUp,
+            double tolerance = 0.02)
+        {
+            if (Math.Abs(normalDotRight) >= 1.0 - tolerance)
+            {
+                return ("vertical", "U");
+            }
+            if (Math.Abs(normalDotUp) >= 1.0 - tolerance)
+            {
+                return ("horizontal", "V");
+            }
+            return ("angled", null);
+        }
+
         public static double Dot(double ax, double ay, double az, double bx, double by, double bz)
             => ax * bx + ay * by + az * bz;
 

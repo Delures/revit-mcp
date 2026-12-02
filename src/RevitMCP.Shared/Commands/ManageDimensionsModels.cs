@@ -107,6 +107,62 @@ namespace RevitMCP.Shared.Commands
         public string? Below { get; set; }
     }
 
+    public class LinearDimensionBatchItemSpec
+    {
+        public string? Label { get; set; }
+        public string Direction { get; set; } = "horizontal";
+        public double? LineOffsetMm { get; set; }
+        public UvPointMm? LineStartUvMm { get; set; }
+        public UvPointMm? LineEndUvMm { get; set; }
+        public TransformPoint3D? LineStartMm { get; set; }
+        public TransformPoint3D? LineEndMm { get; set; }
+        public List<DimensionWitnessSpec>? Witnesses { get; set; }
+        public bool? SortWitnesses { get; set; }
+        public double? DeduplicateToleranceMm { get; set; }
+        public long? DimensionTypeId { get; set; }
+        public string? DimensionTypeName { get; set; }
+        public string? Prefix { get; set; }
+        public string? Suffix { get; set; }
+        public string? Above { get; set; }
+        public string? Below { get; set; }
+        public bool? AutoStagger { get; set; }
+        public List<DimensionTextAdjustmentSpec>? TextAdjustments { get; set; }
+    }
+
+    public class AdjustDimensionBatchItemSpec
+    {
+        public string? Label { get; set; }
+        public long DimensionId { get; set; }
+        public bool? AutoStagger { get; set; }
+        public List<DimensionTextAdjustmentSpec>? Adjustments { get; set; }
+    }
+
+    public class DimensionBatchItemResult
+    {
+        public int Index { get; set; }
+        public string? Label { get; set; }
+        public bool Success { get; set; }
+        public long? DimensionId { get; set; }
+        public int? NumberOfSegments { get; set; }
+        public string? ValueString { get; set; }
+        public List<string>? SegmentValues { get; set; }
+        public bool? AutoStaggered { get; set; }
+        public string? ErrorMessage { get; set; }
+    }
+
+    public class DimensionTextOverlapInfo
+    {
+        public long DimensionIdA { get; set; }
+        public int SegmentIndexA { get; set; }
+        public string ValueA { get; set; } = string.Empty;
+        public long DimensionIdB { get; set; }
+        public int SegmentIndexB { get; set; }
+        public string ValueB { get; set; } = string.Empty;
+        public bool IsSameDimension { get; set; }
+        public double OverlapDepthMm { get; set; }
+        public UvPointMm? MidpointUvMm { get; set; }
+    }
+
     public class ManageDimensionsRequest : IAgentTransactionAction
     {
         public string Action { get; set; } = "inspect";
@@ -119,7 +175,10 @@ namespace RevitMCP.Shared.Commands
         // Inspect options
         public bool IncludeExistingDimensions { get; set; } = true;
         public bool IncludeDimensionTypes { get; set; } = true;
+        public bool IncludeUnusedDimensionTypes { get; set; } = false;
         public int MaxExistingDimensions { get; set; } = 100;
+        public bool IncludeDatums { get; set; } = true;
+        public bool IncludeLinks { get; set; } = true;
 
         // Shared type selectors
         public long? DimensionTypeId { get; set; }
@@ -143,11 +202,18 @@ namespace RevitMCP.Shared.Commands
         /// <summary>
         /// Automatically separate tight/overlapping segment labels within a linear dimension
         /// (inline along the dimension line first, then diagonal-safe off-line leaders).
-        /// Default: true for create_linear, false for adjust_text.
+        /// Default: true for create_linear / create_linear_batch, false for adjust_text / adjust_text_batch.
         /// </summary>
         public bool? AutoStagger { get; set; }
 
         public List<DimensionTextAdjustmentSpec>? TextAdjustments { get; set; }
+
+        // Batch options (create_linear_batch / adjust_text_batch)
+        public List<LinearDimensionBatchItemSpec>? Items { get; set; }
+        public List<AdjustDimensionBatchItemSpec>? AdjustItems { get; set; }
+        public bool ContinueOnError { get; set; } = true;
+        public bool DetectOverlaps { get; set; } = true;
+        public int MaxOverlaps { get; set; } = 50;
 
         // create_spot_elevation options
         public long? ElementId { get; set; }
@@ -183,6 +249,34 @@ namespace RevitMCP.Shared.Commands
         public double TextHeightModelMm { get; set; }
         public double TextWidthScale { get; set; } = 1.0;
         public string? FontName { get; set; }
+        public int UsedInProjectCount { get; set; }
+    }
+
+    public class ViewRangeInfo
+    {
+        public double? TopMm { get; set; }
+        public double? CutPlaneMm { get; set; }
+        public double? BottomMm { get; set; }
+        public double? ViewDepthMm { get; set; }
+    }
+
+    public class ViewDatumInfo
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Orientation { get; set; } = string.Empty;
+        public string? CoordAxis { get; set; }
+        public double? CoordUvMm { get; set; }
+        public double? ElevationMm { get; set; }
+    }
+
+    public class ViewLinkInfo
+    {
+        public long LinkInstanceId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool IsLoaded { get; set; }
+        public bool VisibleInView { get; set; }
+        public TransformPoint3D? OriginMm { get; set; }
     }
 
     public class DimensionSegmentInfo
@@ -245,10 +339,27 @@ namespace RevitMCP.Shared.Commands
         public UvPointMm? EndUvMm { get; set; }
 
         public ViewFrameInfo? ViewFrame { get; set; }
+        public bool? DimensionsCategoryHidden { get; set; }
+        public bool? SpotElevationsCategoryHidden { get; set; }
+        public string? ViewTemplateName { get; set; }
+        public ViewRangeInfo? ViewRangeMm { get; set; }
         public List<DimensionTypeInfo>? DimensionTypes { get; set; }
         public List<ExistingDimensionInfo>? ExistingDimensions { get; set; }
+        public List<ViewDatumInfo>? Grids { get; set; }
+        public List<ViewDatumInfo>? Levels { get; set; }
+        public List<ViewDatumInfo>? ReferencePlanes { get; set; }
+        public List<ViewLinkInfo>? Links { get; set; }
         public List<ResolvedWitnessInfo>? ResolvedWitnesses { get; set; }
         public List<DimensionSegmentInfo>? Segments { get; set; }
+
+        // Batch & overlap telemetry
+        public int? TotalRequested { get; set; }
+        public int? SucceededCount { get; set; }
+        public int? FailedCount { get; set; }
+        public List<DimensionBatchItemResult>? BatchResults { get; set; }
+        public List<DimensionTextOverlapInfo>? TextOverlaps { get; set; }
+        public int? TotalOverlapCount { get; set; }
+
         public List<WarningRecord>? Warnings { get; set; }
         public string? ErrorMessage { get; set; }
     }

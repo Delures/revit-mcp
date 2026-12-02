@@ -198,8 +198,10 @@ namespace RevitMCP.Shared.Utils
             {
                 "inspect" => "Inspecting view dimensions",
                 "create_linear" => $"Creating linear dimension{countStr}",
+                "create_linear_batch" => $"Creating dimensions{countStr}",
                 "create_spot_elevation" => "Creating spot elevation",
                 "adjust_text" => $"Adjusting dimension text{countStr}",
+                "adjust_text_batch" => $"Adjusting dimension texts{countStr}",
                 _ => string.IsNullOrWhiteSpace(action) ? "Managing dimensions" : $"Dimensions ({action})"
             };
         }
@@ -209,8 +211,10 @@ namespace RevitMCP.Shared.Utils
             return action?.ToLowerInvariant() switch
             {
                 "create_linear" => "MCP: Create Dimension",
+                "create_linear_batch" => "MCP: Create Dimensions (Batch)",
                 "create_spot_elevation" => "MCP: Spot Elevation",
                 "adjust_text" => "MCP: Adjust Dimension Text",
+                "adjust_text_batch" => "MCP: Adjust Dimension Texts (Batch)",
                 _ => "MCP: Dimensions"
             };
         }

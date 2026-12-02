@@ -63,7 +63,7 @@ namespace RevitMCP.Shared.Dimensions
             }
         }
 
-        private static void CanonicalizeDirection(
+        internal static void CanonicalizeDirection(
             double lineDirU,
             double lineDirV,
             out double alongU,

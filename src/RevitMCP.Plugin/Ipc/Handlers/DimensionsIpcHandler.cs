@@ -29,7 +29,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 return errorResponse!;
             }
 
-            int itemCount = dimReq.Witnesses?.Count ?? dimReq.Adjustments?.Count ?? 0;
+            int itemCount = dimReq.Items?.Count ?? dimReq.AdjustItems?.Count ?? dimReq.Witnesses?.Count ?? dimReq.Adjustments?.Count ?? 0;
             string summary = HumanFriendlyNaming.ResolveActivitySummary(dimReq.ActionSummary, dimReq.Action, "dimensions", itemCount);
             string agent = HumanFriendlyNaming.ResolveAgentName(dimReq.AgentName);
 
@@ -45,9 +45,23 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 },
                 res =>
                 {
-                    List<long>? affected = res.DimensionId.HasValue
-                        ? new List<long> { res.DimensionId.Value }
-                        : null;
+                    List<long>? affected = null;
+                    if (res.DimensionId.HasValue)
+                    {
+                        affected = new List<long> { res.DimensionId.Value };
+                    }
+                    else if (res.BatchResults != null)
+                    {
+                        affected = new List<long>();
+                        foreach (var item in res.BatchResults)
+                        {
+                            if (item.Success && item.DimensionId.HasValue)
+                            {
+                                affected.Add(item.DimensionId.Value);
+                            }
+                        }
+                        if (affected.Count == 0) affected = null;
+                    }
                     return (res.Success, affected, res.ErrorMessage);
                 },
                 cancellationToken).ConfigureAwait(false);

@@ -79,22 +79,32 @@
 
 ## 3. Детальный контракт инструмента `manage_dimensions`
 
-Инструмент реализует `IAgentAction` / `IAgentTransactionAction` (`actionSummary`, `agentName`, `transactionName`) и поддерживает 4 действия (`action`):
+Инструмент реализует `IAgentAction` / `IAgentTransactionAction` (`actionSummary`, `agentName`, `transactionName`) и поддерживает 6 действий (`action`):
 
 ### 3.1. `action: "inspect"` *(read-only, без транзакции)*
-Назначение: получить локальную СК вида, список доступных типов размеров/отметок и уже существующие размеры с их сегментами и BBox для планирования раскладки без нахлёстов.
+Назначение: получить локальную СК вида, готовность видимости категорий, шаблон и диапазон вида (`ViewPlan`), список типов с частотой использования в проекте (`usedInProjectCount`), видимые базовые элементы (`grids`, `levels`, `referencePlanes`), связи (`links`), существующие размеры с их сегментами/BBox и 2D-наложения текстовых подписей (`textOverlaps`).
 
 **Входные параметры:**
 - `viewId` (`integer?`): ID целевого вида; если не указан, используется `doc.ActiveView`.
 - `includeExistingDimensions` (`boolean`, default `true`): включать ли список существующих размеров на виде.
-- `includeDimensionTypes` (`boolean`, default `true`): включать ли доступные стили `Linear` и `SpotElevation`.
+- `includeDimensionTypes` (`boolean`, default `true`): включать ли доступные стили `Linear` и `SpotElevation` (с `usedInProjectCount`).
+- `includeUnusedDimensionTypes` (`boolean`, default `false`): включать ли неиспользуемые в проекте стили (`usedInProjectCount == 0`); при `false` возвращаются все используемые стили (или до 5 fallback-стилей на группу в пустой модели).
 - `maxExistingDimensions` (`integer`, default `100`): лимит выгрузки существующих размеров.
+- `includeDatums` (`boolean`, default `true`): включать ли видимые оси (`grids`), уровни (`levels` на разрезах/фасадах) и опорные плоскости (`referencePlanes`) в UV-координатах.
+- `includeLinks` (`boolean`, default `true`): включать ли список связей `RevitLinkInstance` (статус загрузки, видимость на виде, смещение).
+- `detectOverlaps` (`boolean`, default `true`): сканировать все линейные размеры на виде на предмет пересечений 2D-боксов подписей (`textOverlaps`).
+- `maxOverlaps` (`integer`, default `50`): максимум возвращаемых пар в `textOverlaps` (полное число всегда в `totalOverlapCount`).
 
 **Выходные данные (`InspectResult`):**
 - `viewId`, `viewName`, `viewType`, `scale` (`integer`),
 - `viewFrame`: `{ originMm: {x,y,z}, rightDirection: {x,y,z}, upDirection: {x,y,z}, viewDirection: {x,y,z}, cropUvMm: { minU, minV, maxU, maxV } }` (если `CropBoxActive` или `CropBox` задан),
-- `dimensionTypes[]`: `{ id, name, styleType ("Linear" | "SpotElevation"), textSizePaperMm, textHeightModelMm, textWidthScale, fontName }`,
-- `existingDimensions[]`: `{ id, styleType, typeName, numberOfSegments, bboxUvMm: { minU, minV, maxU, maxV }, segments[] }`.
+- `dimensionsCategoryHidden` (`bool?`), `spotElevationsCategoryHidden` (`bool?`), `viewTemplateName` (`string?`), `viewRangeMm` (`{ topMm, cutPlaneMm, bottomMm, viewDepthMm }`, для `ViewPlan`),
+- `dimensionTypes[]`: `{ id, name, styleType ("Linear" | "SpotElevation"), textSizePaperMm, textHeightModelMm, textWidthScale, fontName, usedInProjectCount }`,
+- `grids[]` / `levels[]` / `referencePlanes[]`: `{ id, name, orientation, coordAxis, coordUvMm, elevationMm }` (возвращаются при наличии),
+- `links[]`: `{ linkInstanceId, name, isLoaded, visibleInView, originMm }` (при наличии связей в проекте),
+- `existingDimensions[]`: `{ id, styleType, typeName, numberOfSegments, bboxUvMm: { minU, minV, maxU, maxV }, segments[] }`,
+- `textOverlaps[]`: `{ dimensionIdA, segmentIndexA, valueA, dimensionIdB, segmentIndexB, valueB, isSameDimension, overlapDepthMm, midpointUvMm }`,
+- `totalOverlapCount` (`integer`).
 
 ---
 
@@ -109,8 +119,9 @@
   - `lineStartUvMm` + `lineEndUvMm` (`{ u, v }`): явные концы линии в локальных UV-координатах вида (мм).
   - `lineStartMm` + `lineEndMm` (`{ x, y, z }`): явные мировые точки (будут спроецированы на плоскость вида).
 - `witnesses` (`array`, обязательно, после раскрытия `side: "both"` должно быть ≥ 2 опор):
-  - `source` (`"grid" | "reference_plane" | "face" | "family_ref"`, обязательное):
+  - `source` (`"grid" | "level" | "reference_plane" | "face" | "family_ref"`, обязательное):
     - `"grid"`: `elementId` (ось `Grid`).
+    - `"level"`: `elementId` (+ опционально `linkInstanceId`, уровень `Level` через `level.GetPlaneReference()` — для разрезов и фасадов).
     - `"reference_plane"`: `elementId` (опорная плоскость `ReferencePlane`).
     - `"face"`: `elementId` (+ опционально `linkInstanceId`) + правило отбора грани с нормалью, параллельной оси измерения:
       - `faceIndex` (`integer?`): точный индекс грани (приоритет №1);
@@ -174,6 +185,21 @@
 
 **Выходные данные:**
 - `success`, `dimensionId`, `bboxUvMm`, `segments[]` (обновлённая телеметрия всех сегментов).
+
+---
+
+### 3.5. `action: "create_linear_batch"` и `action: "adjust_text_batch"` *(пакетные операции в одной транзакции)*
+Назначение: создавать десятки/сотни линейных размеров и цепочек (`create_linear_batch`) или массово править/разводить подписи существующих размеров (`adjust_text_batch`) за один MCP-вызов и одну транзакцию Revit Undo, с пакетным `doc.Regenerate()`, автоматическим `autoStagger` и сводкой межразмерных пересечений `textOverlaps`.
+
+**Входные параметры:**
+- Для `create_linear_batch`: `items[]` (объекты с полями `label`, `direction`, `lineOffsetMm` / `lineStart*`+`lineEnd*`, `witnesses`, `dimensionTypeId`/`dimensionTypeName`, `prefix`/`suffix`/`above`/`below`, `autoStagger`, `textAdjustments`), а также верхнеуровневые дефолты (`viewId`, `dimensionTypeId`/`dimensionTypeName`, `sortWitnesses`, `deduplicateToleranceMm`, `autoStagger`).
+- Для `adjust_text_batch`: `adjustItems[]` (`label`, `dimensionId`, `autoStagger`, `adjustments`), плюс верхнеуровневый дефолт `autoStagger` (default `false`).
+- Общие опции пакета: `continueOnError` (`boolean`, default `true`), `detectOverlaps` (`boolean`, default `true`), `maxOverlaps` (`integer`, default `50`).
+
+**Выходные данные:**
+- `totalRequested`, `succeededCount`, `failedCount`,
+- `batchResults[]`: `{ index, label, success, dimensionId, numberOfSegments, valueString, segmentValues[], autoStaggered, errorMessage }`,
+- `textOverlaps[]`, `totalOverlapCount`.
 
 ---
 

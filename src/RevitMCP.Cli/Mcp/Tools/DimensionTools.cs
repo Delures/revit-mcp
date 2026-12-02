@@ -12,11 +12,22 @@ namespace RevitMCP.Cli.Mcp.Tools
         public string Name => "manage_dimensions";
 
         public string Description =>
-            "Inspect, create, and adjust dimensions in a Revit view (plans, sections, elevations, drafting views). " +
-            "Actions: 'inspect' (read-only view UV coordinate frame, DimensionTypes with model text height, existing dimensions & UV bboxes), " +
-            "'create_linear' (single dimension or chain from grids, reference_planes, faces, or family_refs across host or linked models), " +
-            "'create_spot_elevation' (spot elevation snapped onto a planar face), and " +
-            "'adjust_text' (move/reset text position or set prefix/suffix/above/below on existing dimensions or chain segments). " +
+            "Inspect, create, batch-create, and adjust dimensions in a Revit view (plans, sections, elevations, drafting views). " +
+            "ALWAYS prefer this tool (especially 'create_linear_batch' and 'adjust_text_batch') over 'execute_csharp' for dimensioning — " +
+            "it automatically handles Revit 2023 linked-element references (:0:RVTLINK), DetailLevel.Fine face extraction, " +
+            "deterministic autoStagger of tight labels, inter-dimension text overlap detection, and single-transaction Undo. " +
+            "Actions: 'inspect' (view UV frame, category visibility, view template & plan view range, DimensionTypes with project usage counts, " +
+            "visible datums [grids/levels/reference planes], links, existing dimensions & text overlaps), " +
+            "'create_linear' (single dimension or chain from grids, levels, reference_planes, faces, or family_refs across host or linked models), " +
+            "'create_linear_batch' (create many linear dimensions/chains in ONE Undo transaction with autoStagger & overlap report), " +
+            "'create_spot_elevation' (spot elevation snapped onto a planar face), " +
+            "'adjust_text' (move/reset text position or set prefix/suffix/above/below on a single dimension), and " +
+            "'adjust_text_batch' (stagger or adjust many existing dimensions in ONE Undo transaction with overlap report). " +
+            "Recommended workflow: 1) call 'inspect' once for view frame, datums, and active styles; " +
+            "2) collect target element IDs/bboxes in one pass; " +
+            "3) keep plans rule-based (layout offsets & grouping rules rather than hand-listing coordinates for every element) " +
+            "and batch-create with 'create_linear_batch'; " +
+            "4) resolve any reported 'textOverlaps' in one 'adjust_text_batch' call and verify with 'export_view_image'. " +
             "All coordinates and offsets are in millimeters.";
 
         public object InputSchema => new
@@ -27,8 +38,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 action = new
                 {
                     type = "string",
-                    description = "Operation to perform: 'inspect', 'create_linear', 'create_spot_elevation', or 'adjust_text'.",
-                    @enum = new[] { "inspect", "create_linear", "create_spot_elevation", "adjust_text" }
+                    description = "Operation to perform: 'inspect', 'create_linear', 'create_linear_batch', 'create_spot_elevation', 'adjust_text', or 'adjust_text_batch'.",
+                    @enum = new[] { "inspect", "create_linear", "create_linear_batch", "create_spot_elevation", "adjust_text", "adjust_text_batch" }
                 },
                 actionSummary = new
                 {
@@ -43,7 +54,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 viewId = new
                 {
                     type = "integer",
-                    description = "Target view ID. Defaults to the active view (or dimension owner view for adjust_text)."
+                    description = "Target view ID. Defaults to the active view (or dimension owner view for adjust_text / adjust_text_batch)."
                 },
                 includeExistingDimensions = new
                 {
@@ -55,15 +66,30 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "boolean",
                     description = "For 'inspect': whether to include available Linear and SpotElevation types (default true)."
                 },
+                includeUnusedDimensionTypes = new
+                {
+                    type = "boolean",
+                    description = "For 'inspect': include unused DimensionTypes (usedInProjectCount == 0). Default false (returns all used styles, or up to 5 fallback styles per group if none are used yet)."
+                },
                 maxExistingDimensions = new
                 {
                     type = "integer",
                     description = "For 'inspect': max existing dimensions to return (default 100)."
                 },
+                includeDatums = new
+                {
+                    type = "boolean",
+                    description = "For 'inspect': whether to include visible grids, levels (sections/elevations), and reference planes with view UV coordinates (default true)."
+                },
+                includeLinks = new
+                {
+                    type = "boolean",
+                    description = "For 'inspect': whether to include RevitLinkInstance visibility and origins (default true)."
+                },
                 dimensionTypeId = new
                 {
                     type = "integer",
-                    description = "Optional DimensionType ID for 'create_linear' or 'create_spot_elevation'."
+                    description = "Optional DimensionType ID for 'create_linear', 'create_linear_batch', or 'create_spot_elevation'."
                 },
                 dimensionTypeName = new
                 {
@@ -113,87 +139,88 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "array",
                     description = "For 'create_linear': ordered witness references (at least 2 resolved planes required; face side:'both' expands into 2).",
-                    items = new
-                    {
-                        type = "object",
-                        properties = new
-                        {
-                            source = new
-                            {
-                                type = "string",
-                                description = "Witness reference source: 'grid', 'reference_plane', 'face', or 'family_ref'.",
-                                @enum = new[] { "grid", "reference_plane", "face", "family_ref" }
-                            },
-                            elementId = new { type = "integer", description = "Element ID in host document (or linked document when linkInstanceId is set)." },
-                            linkInstanceId = new { type = "integer", description = "Optional RevitLinkInstance ID when element lives in a linked model." },
-                            side = new
-                            {
-                                type = "string",
-                                description = "For source='face': 'min', 'max', or 'both' (picks extreme faces along measurement axis).",
-                                @enum = new[] { "min", "max", "both" }
-                            },
-                            nearUvMm = new { type = "number", description = "For source='face': axis position in view UV mm to pick the nearest face." },
-                            nearPointMm = new
-                            {
-                                type = "object",
-                                properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } },
-                                description = "For source='face': world point in mm to pick the nearest face."
-                            },
-                            faceIndex = new { type = "integer", description = "For source='face': exact face index." },
-                            familyRefType = new
-                            {
-                                type = "string",
-                                description = "For source='family_ref': Left, Right, Front, Back, CenterLeftRight, CenterFrontBack, Top, Bottom, CenterElevation."
-                            },
-                            toleranceMm = new { type = "number", description = "Matching tolerance in mm for nearUvMm/nearPointMm (default 60)." },
-                            label = new { type = "string", description = "Optional label echoed in resolvedWitnesses." }
-                        },
-                        required = new[] { "source", "elementId" }
-                    }
+                    items = BuildWitnessItemSchema()
                 },
-                sortWitnesses = new { type = "boolean", description = "For 'create_linear': sort witnesses along measurement axis (default true)." },
-                deduplicateToleranceMm = new { type = "number", description = "For 'create_linear': merge coincident planes within this tolerance in mm (default 0.5)." },
+                sortWitnesses = new { type = "boolean", description = "For 'create_linear' / 'create_linear_batch': sort witnesses along measurement axis (default true)." },
+                deduplicateToleranceMm = new { type = "number", description = "For 'create_linear' / 'create_linear_batch': merge coincident planes within this tolerance in mm (default 0.5)." },
                 prefix = new { type = "string", description = "Optional text prefix applied to all segments." },
                 suffix = new { type = "string", description = "Optional text suffix applied to all segments." },
                 above = new { type = "string", description = "Optional text above the dimension line." },
                 below = new { type = "string", description = "Optional text below the dimension line." },
-                autoStagger = new { type = "boolean", description = "Automatically separate tight/overlapping segment labels within a linear dimension (inline along the dimension line first, then diagonal-safe off-line leaders that never cross digits). Default: true for 'create_linear', false for 'adjust_text'." },
+                autoStagger = new { type = "boolean", description = "Automatically separate tight/overlapping segment labels within a linear dimension (inline along the dimension line first, then diagonal-safe off-line leaders that never cross digits). Default: true for 'create_linear' / 'create_linear_batch', false for 'adjust_text' / 'adjust_text_batch'." },
                 textAdjustments = new
                 {
                     type = "array",
                     description = "Optional per-segment text position/label adjustments applied right after creating a linear dimension.",
+                    items = BuildAdjustmentItemSchema()
+                },
+                items = new
+                {
+                    type = "array",
+                    description = "For 'create_linear_batch': list of linear dimensions/chains to create in ONE Undo transaction.",
                     items = new
                     {
                         type = "object",
                         properties = new
                         {
-                            segmentIndex = new { type = "integer", description = "Zero-based segment index (default 0)." },
-                            offsetUvMm = new
+                            label = new { type = "string", description = "Optional human-readable label echoed in batchResults." },
+                            direction = new
                             {
-                                type = "object",
-                                properties = new { du = new { type = "number" }, dv = new { type = "number" } },
-                                required = new[] { "du", "dv" },
-                                description = "Relative shift in view UV mm."
+                                type = "string",
+                                description = "'horizontal' (RightDirection) or 'vertical' (UpDirection). Default 'horizontal'.",
+                                @enum = new[] { "horizontal", "vertical" }
                             },
-                            fromOrigin = new { type = "boolean", description = "If true, resets text to its default resting position on the dimension line (preserving Revit's text-to-line offset) before applying offsetUvMm." },
-                            positionUvMm = new
-                            {
-                                type = "object",
-                                properties = new { u = new { type = "number" }, v = new { type = "number" } },
-                                required = new[] { "u", "v" }
-                            },
-                            positionMm = new
-                            {
-                                type = "object",
-                                properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } }
-                            },
-                            reset = new { type = "boolean" },
+                            lineOffsetMm = new { type = "number", description = "Coordinate of dimension line along perpendicular view axis in mm from view.Origin." },
+                            lineStartUvMm = new { type = "object", properties = new { u = new { type = "number" }, v = new { type = "number" } }, required = new[] { "u", "v" } },
+                            lineEndUvMm = new { type = "object", properties = new { u = new { type = "number" }, v = new { type = "number" } }, required = new[] { "u", "v" } },
+                            lineStartMm = new { type = "object", properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } }, required = new[] { "x", "y" } },
+                            lineEndMm = new { type = "object", properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } }, required = new[] { "x", "y" } },
+                            witnesses = new { type = "array", items = BuildWitnessItemSchema() },
+                            sortWitnesses = new { type = "boolean" },
+                            deduplicateToleranceMm = new { type = "number" },
+                            dimensionTypeId = new { type = "integer" },
+                            dimensionTypeName = new { type = "string" },
                             prefix = new { type = "string" },
                             suffix = new { type = "string" },
                             above = new { type = "string" },
-                            below = new { type = "string" }
-                        }
+                            below = new { type = "string" },
+                            autoStagger = new { type = "boolean", description = "Per-item autoStagger override (inherits top-level autoStagger, default true)." },
+                            textAdjustments = new { type = "array", items = BuildAdjustmentItemSchema() }
+                        },
+                        required = new[] { "witnesses" }
                     }
+                },
+                adjustItems = new
+                {
+                    type = "array",
+                    description = "For 'adjust_text_batch': list of existing dimensions to stagger/adjust in ONE Undo transaction.",
+                    items = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            label = new { type = "string", description = "Optional human-readable label echoed in batchResults." },
+                            dimensionId = new { type = "integer", description = "Existing Dimension element ID." },
+                            autoStagger = new { type = "boolean", description = "Per-item autoStagger override (inherits top-level autoStagger, default false)." },
+                            adjustments = new { type = "array", items = BuildAdjustmentItemSchema() }
+                        },
+                        required = new[] { "dimensionId" }
+                    }
+                },
+                continueOnError = new
+                {
+                    type = "boolean",
+                    description = "For batch actions: if true (default), record per-item error and continue remaining items; if false, roll back the entire transaction on first error."
+                },
+                detectOverlaps = new
+                {
+                    type = "boolean",
+                    description = "For 'inspect', 'create_linear_batch', and 'adjust_text_batch': scan view for overlapping 2D dimension text boxes and return textOverlaps (default true)."
+                },
+                maxOverlaps = new
+                {
+                    type = "integer",
+                    description = "Max overlapping text pairs to return in textOverlaps (default 50; totalOverlapCount still reports full count)."
                 },
                 elementId = new { type = "integer", description = "For 'create_spot_elevation': target element ID." },
                 linkInstanceId = new { type = "integer", description = "For 'create_spot_elevation': optional RevitLinkInstance ID." },
@@ -240,40 +267,81 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "array",
                     description = "For 'adjust_text': list of text adjustments by segmentIndex.",
-                    items = new
-                    {
-                        type = "object",
-                        properties = new
-                        {
-                            segmentIndex = new { type = "integer" },
-                            offsetUvMm = new
-                            {
-                                type = "object",
-                                properties = new { du = new { type = "number" }, dv = new { type = "number" } },
-                                required = new[] { "du", "dv" }
-                            },
-                            fromOrigin = new { type = "boolean", description = "If true, resets text to its default resting position on the dimension line (preserving Revit's text-to-line offset) before applying offsetUvMm." },
-                            positionUvMm = new
-                            {
-                                type = "object",
-                                properties = new { u = new { type = "number" }, v = new { type = "number" } },
-                                required = new[] { "u", "v" }
-                            },
-                            positionMm = new
-                            {
-                                type = "object",
-                                properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } }
-                            },
-                            reset = new { type = "boolean" },
-                            prefix = new { type = "string" },
-                            suffix = new { type = "string" },
-                            above = new { type = "string" },
-                            below = new { type = "string" }
-                        }
-                    }
+                    items = BuildAdjustmentItemSchema()
                 }
             },
             required = new[] { "action" }
+        };
+
+        private static object BuildWitnessItemSchema() => new
+        {
+            type = "object",
+            properties = new
+            {
+                source = new
+                {
+                    type = "string",
+                    description = "Witness reference source: 'grid', 'level', 'reference_plane', 'face', or 'family_ref'.",
+                    @enum = new[] { "grid", "level", "reference_plane", "face", "family_ref" }
+                },
+                elementId = new { type = "integer", description = "Element ID in host document (or linked document when linkInstanceId is set)." },
+                linkInstanceId = new { type = "integer", description = "Optional RevitLinkInstance ID when element lives in a linked model." },
+                side = new
+                {
+                    type = "string",
+                    description = "For source='face': 'min', 'max', or 'both' (picks extreme faces along measurement axis).",
+                    @enum = new[] { "min", "max", "both" }
+                },
+                nearUvMm = new { type = "number", description = "For source='face': axis position in view UV mm to pick the nearest face." },
+                nearPointMm = new
+                {
+                    type = "object",
+                    properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } },
+                    description = "For source='face': world point in mm to pick the nearest face."
+                },
+                faceIndex = new { type = "integer", description = "For source='face': exact face index." },
+                familyRefType = new
+                {
+                    type = "string",
+                    description = "For source='family_ref': Left, Right, Front, Back, CenterLeftRight, CenterFrontBack, Top, Bottom, CenterElevation."
+                },
+                toleranceMm = new { type = "number", description = "Matching tolerance in mm for nearUvMm/nearPointMm (default 60)." },
+                label = new { type = "string", description = "Optional label echoed in resolvedWitnesses." }
+            },
+            required = new[] { "source", "elementId" }
+        };
+
+        private static object BuildAdjustmentItemSchema() => new
+        {
+            type = "object",
+            properties = new
+            {
+                segmentIndex = new { type = "integer", description = "Zero-based segment index (default 0)." },
+                offsetUvMm = new
+                {
+                    type = "object",
+                    properties = new { du = new { type = "number" }, dv = new { type = "number" } },
+                    required = new[] { "du", "dv" },
+                    description = "Relative shift in view UV mm."
+                },
+                fromOrigin = new { type = "boolean", description = "If true, resets text to its default resting position on the dimension line (preserving Revit's text-to-line offset) before applying offsetUvMm." },
+                positionUvMm = new
+                {
+                    type = "object",
+                    properties = new { u = new { type = "number" }, v = new { type = "number" } },
+                    required = new[] { "u", "v" }
+                },
+                positionMm = new
+                {
+                    type = "object",
+                    properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } }
+                },
+                reset = new { type = "boolean" },
+                prefix = new { type = "string" },
+                suffix = new { type = "string" },
+                above = new { type = "string" },
+                below = new { type = "string" }
+            }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
