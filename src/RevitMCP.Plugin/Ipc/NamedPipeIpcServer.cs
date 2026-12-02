@@ -53,6 +53,7 @@ namespace RevitMCP.Plugin.Ipc
             dispatcher.Register(new TransformElementsIpcHandler(context));
             dispatcher.Register(new VisualOverrideIpcHandler(context));
             dispatcher.Register(new ManageParametersIpcHandler(context));
+            dispatcher.Register(new ManageDimensionsIpcHandler(context));
 
             // Analysis & Query
             dispatcher.Register(new InspectSchemaIpcHandler(context));
