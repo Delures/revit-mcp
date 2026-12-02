@@ -7,7 +7,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 ## [1.2.0] - 2026-12-02
 
 ### Added
-- Automatic update delivery (OTA) via standalone thin client `RevitMCP.Updater.exe` (`net48` WPF, no Start Menu shortcut or Revit ribbon clutter).
+- Automatic updates via standalone thin client `RevitMCP.Updater.exe` (`net48` WPF, no Start Menu shortcut or Revit ribbon clutter).
 - Silent background update check triggered on `RevitMcpApp.OnStartup` (throttled every 12 hours, direct `releases/latest/download/update-manifest.json` fetch without GitHub API rate limits, SHA-256 installer verification).
 - Non-intrusive update banner and update history panel inside `AgentActivityDockablePane` showing changes across single or multi-version jumps, manual update check, and auto-check toggle.
 - Silent Inno Setup upgrade after all `Revit.exe` instances close, followed by a native Windows post-install notification (`--post-install`) and automatic cleanup of cached installers.

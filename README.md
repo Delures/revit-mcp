@@ -158,7 +158,7 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
     ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine, SQLite
     ├── RevitMCP.Plugin/       # Revit add-in: pane, Named Pipe server, model operations
     ├── RevitMCP.Cli/          # MCP stdio server
-    └── RevitMCP.Updater/      # Standalone thin client for OTA updates (net48 WPF)
+    └── RevitMCP.Updater/      # Standalone thin client for auto-updates (net48 WPF)
 ```
 
 ## Storage layout
