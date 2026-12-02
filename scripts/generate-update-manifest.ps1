@@ -7,6 +7,9 @@ param (
     [string]$ChangelogPath = "CHANGELOG.md",
 
     [Parameter()]
+    [string]$WhatsNewDir = "docs/whats-new",
+
+    [Parameter()]
     [string]$InstallerPath = "",
 
     [Parameter()]
@@ -45,15 +48,16 @@ function Write-Utf8NoBom {
     [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
 }
 
-function Parse-Changelog {
+function Parse-ReleaseSections {
     param([string]$Path)
 
     $result = @{
         Unreleased = ""
         Releases = New-Object System.Collections.Generic.List[object]
+        ByVersion = @{}
     }
 
-    if (-not (Test-Path $Path)) {
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path $Path)) {
         return $result
     }
 
@@ -68,11 +72,15 @@ function Parse-Changelog {
             if ($currentKey -ieq "Unreleased") {
                 $result.Unreleased = $body
             } elseif ($currentKey -match '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
-                $result.Releases.Add([ordered]@{
+                $entry = [ordered]@{
                     version = $currentKey
                     date = $currentDate
                     notes = $body
-                })
+                }
+                $result.Releases.Add($entry)
+                if (-not $result.ByVersion.ContainsKey($currentKey)) {
+                    $result.ByVersion[$currentKey] = $entry
+                }
             }
         }
     }
@@ -99,9 +107,8 @@ function Get-GitFallbackNotes {
         if (-not $prevTag) {
             $prevTag = (& git describe --tags --abbrev=0 2>$null | Select-Object -First 1)
         }
-        $range = if ($prevTag) { "$prevTag..HEAD" } else { "-n 10" }
         $commits = if ($prevTag) {
-            & git log $range --no-merges --pretty=format:"- %s" 2>$null
+            & git log "$prevTag..HEAD" --no-merges --pretty=format:"- %s" 2>$null
         } else {
             & git log -n 10 --no-merges --pretty=format:"- %s" 2>$null
         }
@@ -114,34 +121,91 @@ function Get-GitFallbackNotes {
     return "- Release v$Version"
 }
 
-$parsed = Parse-Changelog -Path $ChangelogPath
-$releasesList = New-Object System.Collections.Generic.List[object]
+$enWhatsNewPath = if ($WhatsNewDir) { Join-Path $WhatsNewDir "en.md" } else { "" }
+$ruWhatsNewPath = if ($WhatsNewDir) { Join-Path $WhatsNewDir "ru.md" } else { "" }
 
-$hasTargetVersion = $false
-foreach ($r in $parsed.Releases) {
-    if ($r.version -eq $cleanVersion) {
-        $hasTargetVersion = $true
-        break
+$parsedEn = Parse-ReleaseSections -Path $enWhatsNewPath
+$parsedRu = Parse-ReleaseSections -Path $ruWhatsNewPath
+$parsedChangelog = Parse-ReleaseSections -Path $ChangelogPath
+
+# Determine ordered version list (preferring user-facing whats-new en/ru, then CHANGELOG)
+$orderedVersions = New-Object System.Collections.Generic.List[string]
+$seenVersions = New-Object 'System.Collections.Generic.HashSet[string]'
+
+foreach ($source in @($parsedEn.Releases, $parsedRu.Releases, $parsedChangelog.Releases)) {
+    foreach ($item in $source) {
+        if ($seenVersions.Add($item.version)) {
+            $orderedVersions.Add($item.version)
+        }
     }
 }
 
-if (-not $hasTargetVersion) {
-    $notes = if (-not [string]::IsNullOrWhiteSpace($parsed.Unreleased)) {
-        $parsed.Unreleased
+$releasesList = New-Object System.Collections.Generic.List[object]
+
+if (-not $seenVersions.Contains($cleanVersion)) {
+    $fallbackNotes = if (-not [string]::IsNullOrWhiteSpace($parsedChangelog.Unreleased)) {
+        $parsedChangelog.Unreleased
     } else {
         Get-GitFallbackNotes -Version $cleanVersion
+    }
+
+    $notesByLang = [ordered]@{
+        en = $fallbackNotes
     }
 
     $releasesList.Add([ordered]@{
         version = $cleanVersion
         date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
-        notes = $notes
+        notes = $fallbackNotes
+        notesByLang = $notesByLang
     })
 }
 
-foreach ($r in $parsed.Releases) {
+foreach ($ver in $orderedVersions) {
     if ($releasesList.Count -ge $MaxReleases) { break }
-    $releasesList.Add($r)
+
+    $enEntry = $parsedEn.ByVersion[$ver]
+    $ruEntry = $parsedRu.ByVersion[$ver]
+    $clEntry = $parsedChangelog.ByVersion[$ver]
+
+    $date = ""
+    foreach ($candidate in @($enEntry, $ruEntry, $clEntry)) {
+        if ($candidate -and -not [string]::IsNullOrWhiteSpace($candidate.date)) {
+            $date = $candidate.date
+            break
+        }
+    }
+
+    $enNotes = if ($enEntry -and -not [string]::IsNullOrWhiteSpace($enEntry.notes)) {
+        $enEntry.notes
+    } elseif ($clEntry -and -not [string]::IsNullOrWhiteSpace($clEntry.notes)) {
+        $clEntry.notes
+    } else {
+        ""
+    }
+
+    $ruNotes = if ($ruEntry -and -not [string]::IsNullOrWhiteSpace($ruEntry.notes)) {
+        $ruEntry.notes
+    } else {
+        ""
+    }
+
+    $defaultNotes = if (-not [string]::IsNullOrWhiteSpace($enNotes)) { $enNotes } else { $ruNotes }
+
+    $notesByLang = [ordered]@{}
+    if (-not [string]::IsNullOrWhiteSpace($enNotes)) {
+        $notesByLang["en"] = $enNotes
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ruNotes)) {
+        $notesByLang["ru"] = $ruNotes
+    }
+
+    $releasesList.Add([ordered]@{
+        version = $ver
+        date = $date
+        notes = $defaultNotes
+        notesByLang = $notesByLang
+    })
 }
 
 $releasesArray = @($releasesList.ToArray())

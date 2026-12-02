@@ -308,11 +308,19 @@ namespace RevitMCP.Plugin.UI
                 UpdateConfig? config = UpdateStateStore.LoadConfig(UpdateStateStore.GetUpdaterConfigPath(rootDir));
                 UpdateState state = UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(rootDir));
                 string currentVersion = ResolveCurrentVersion(config);
+                string lang = UpdateLanguage.ResolveLanguage(state.PreferredLanguage);
+                bool ru = lang == UpdateLanguage.Russian;
 
                 AvailableUpdateInfo? available = GetValidAvailableUpdate(state, currentVersion);
                 if (available != null)
                 {
-                    UpdateBannerTextBlock.Text = $"Доступно обновление v{available.Version}";
+                    UpdateBannerTextBlock.Text = ru
+                        ? $"Доступно обновление v{available.Version}"
+                        : $"Update available: v{available.Version}";
+                    UpdateBannerActionText.Text = ru ? "Обновить →" : "Update →";
+                    UpdateBannerButton.ToolTip = ru
+                        ? "Нажмите, чтобы просмотреть изменения и установить обновление"
+                        : "Click to view release notes and install the update";
                     UpdateBannerButton.Visibility = System.Windows.Visibility.Visible;
                 }
                 else
@@ -325,13 +333,14 @@ namespace RevitMCP.Plugin.UI
                                         string.Equals(state.LastAppliedUpdate.ToVersion, currentVersion, StringComparison.OrdinalIgnoreCase);
 
                 VersionButton.Content = hasUnreadApplied ? $"v{currentVersion} ★" : $"v{currentVersion}";
+                VersionButton.ToolTip = ru ? "Обновления и список изменений" : "Updates and release notes";
                 VersionButton.Foreground = hasUnreadApplied
                     ? new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4EC9B0"))
                     : new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#858585"));
 
                 if (UpdatesPanel.Visibility == System.Windows.Visibility.Visible)
                 {
-                    PopulateUpdatesPanel(rootDir, config, state, currentVersion, available);
+                    PopulateUpdatesPanel(rootDir, config, state, currentVersion, available, lang);
                 }
             }
             catch
@@ -345,34 +354,57 @@ namespace RevitMCP.Plugin.UI
             UpdateConfig? config,
             UpdateState state,
             string currentVersion,
-            AvailableUpdateInfo? available)
+            AvailableUpdateInfo? available,
+            string lang)
         {
             _isPopulatingUpdatesPanel = true;
             try
             {
-                CurrentVersionLabel.Text = $"Установлено: v{currentVersion}";
+                bool ru = lang == UpdateLanguage.Russian;
+
+                UpdatesPanelHeaderText.Text = ru ? "Обновления и история" : "Updates & What's New";
+                BackFromUpdatesButton.Content = ru ? "← Назад" : "← Back";
+                LanguageToggleButton.Content = ru ? "RU → EN" : "EN → RU";
+                LanguageToggleButton.ToolTip = ru ? "Switch to English" : "Переключить на русский";
+
+                CurrentVersionLabel.Text = ru
+                    ? $"Установлено: v{currentVersion}"
+                    : $"Installed: v{currentVersion}";
 
                 if (state.LastCheckedUtc.HasValue)
                 {
                     DateTime local = state.LastCheckedUtc.Value.ToLocalTime();
-                    LastCheckedLabel.Text = $"Последняя проверка: {local.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}";
+                    LastCheckedLabel.Text = ru
+                        ? $"Последняя проверка: {local.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}"
+                        : $"Last checked: {local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}";
                 }
                 else
                 {
-                    LastCheckedLabel.Text = "Последняя проверка: не выполнялась";
+                    LastCheckedLabel.Text = ru
+                        ? "Последняя проверка: не выполнялась"
+                        : "Last checked: never";
                 }
 
+                CheckUpdatesButton.Content = ru ? "Проверить обновления" : "Check for updates";
+                AutoCheckCheckBox.Content = ru
+                    ? "Проверять обновления при запуске Revit"
+                    : "Check for updates when Revit starts";
                 AutoCheckCheckBox.IsChecked = state.AutoCheckEnabled;
 
                 bool updaterExists = File.Exists(UpdateStateStore.GetUpdaterExePath(rootDir));
                 CheckUpdatesButton.IsEnabled = updaterExists;
+                UpdaterMissingNoteText.Text = ru
+                    ? "Автообновление доступно при установке через официальный инсталлятор."
+                    : "Automatic updates are available when installed via the official setup package.";
                 UpdaterMissingNoteText.Visibility = updaterExists
                     ? System.Windows.Visibility.Collapsed
                     : System.Windows.Visibility.Visible;
 
                 if (available != null && updaterExists)
                 {
-                    InstallUpdateButton.Content = $"Обновить до v{available.Version}";
+                    InstallUpdateButton.Content = ru
+                        ? $"Обновить до v{available.Version}"
+                        : $"Update to v{available.Version}";
                     InstallUpdateButton.Visibility = System.Windows.Visibility.Visible;
                 }
                 else
@@ -381,7 +413,9 @@ namespace RevitMCP.Plugin.UI
                 }
 
                 List<ReleaseEntry> appliedReleases = new List<ReleaseEntry>();
-                string subtitle = $"Установленная версия v{currentVersion}";
+                string subtitle = ru
+                    ? $"Установленная версия v{currentVersion}"
+                    : $"Installed version v{currentVersion}";
 
                 if (state.LastAppliedUpdate != null && state.LastAppliedUpdate.Releases != null && state.LastAppliedUpdate.Releases.Count > 0)
                 {
@@ -389,9 +423,18 @@ namespace RevitMCP.Plugin.UI
                     if (!string.IsNullOrWhiteSpace(state.LastAppliedUpdate.FromVersion) &&
                         !string.IsNullOrWhiteSpace(state.LastAppliedUpdate.ToVersion))
                     {
-                        subtitle = appliedReleases.Count > 1
-                            ? $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion} ({appliedReleases.Count} верс.)"
-                            : $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion}";
+                        if (ru)
+                        {
+                            subtitle = appliedReleases.Count > 1
+                                ? $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion} ({appliedReleases.Count} верс.)"
+                                : $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion}";
+                        }
+                        else
+                        {
+                            subtitle = appliedReleases.Count > 1
+                                ? $"Last update: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion} ({appliedReleases.Count} releases)"
+                                : $"Last update: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion}";
+                        }
                     }
                 }
                 else if (config?.RecentReleases != null && config.RecentReleases.Count > 0)
@@ -405,15 +448,27 @@ namespace RevitMCP.Plugin.UI
                 ShowAllHistoryButton.Visibility = hasMoreHistory
                     ? System.Windows.Visibility.Visible
                     : System.Windows.Visibility.Collapsed;
-                ShowAllHistoryButton.Content = _showFullHistory ? "Скрыть старые версии" : "Показать всю историю";
+                if (ru)
+                {
+                    ShowAllHistoryButton.Content = _showFullHistory ? "Скрыть старые версии" : "Показать всю историю";
+                }
+                else
+                {
+                    ShowAllHistoryButton.Content = _showFullHistory ? "Hide older versions" : "Show full history";
+                }
 
-                List<ReleaseEntry> displayed = (_showFullHistory && fullHistory.Count > 0) ? fullHistory : appliedReleases;
+                List<ReleaseEntry> displayedRaw = (_showFullHistory && fullHistory.Count > 0) ? fullHistory : appliedReleases;
                 WhatsNewSubtitleText.Text = (_showFullHistory && fullHistory.Count > 0)
-                    ? $"История версий ({fullHistory.Count})"
+                    ? (ru ? $"История версий ({fullHistory.Count})" : $"Release history ({fullHistory.Count})")
                     : subtitle;
 
-                WhatsNewItemsControl.ItemsSource = displayed;
-                NoChangelogText.Visibility = displayed.Count == 0
+                NoChangelogText.Text = ru
+                    ? "Информация об изменениях появится после следующего обновления."
+                    : "Release notes will appear here after the next update.";
+
+                var localizedItems = UpdateLanguage.ToLocalizedItems(displayedRaw, lang);
+                WhatsNewItemsControl.ItemsSource = localizedItems;
+                NoChangelogText.Visibility = localizedItems.Count == 0
                     ? System.Windows.Visibility.Visible
                     : System.Windows.Visibility.Collapsed;
             }
@@ -556,6 +611,24 @@ namespace RevitMCP.Plugin.UI
         private void OnToggleFullHistoryClick(object sender, RoutedEventArgs e)
         {
             _showFullHistory = !_showFullHistory;
+            RefreshUpdateUi();
+        }
+
+        private void OnLanguageToggleClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string statePath = UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory);
+                UpdateState state = UpdateStateStore.LoadState(statePath);
+                string current = UpdateLanguage.ResolveLanguage(state.PreferredLanguage);
+                state.PreferredLanguage = UpdateLanguage.Toggle(current);
+                UpdateStateStore.SaveState(statePath, state);
+            }
+            catch
+            {
+                // Ignore save errors
+            }
+
             RefreshUpdateUi();
         }
     }

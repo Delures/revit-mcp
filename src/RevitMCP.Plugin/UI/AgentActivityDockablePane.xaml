@@ -177,9 +177,9 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse Width="7" Height="7" Fill="#4EC9B0" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="UpdateBannerTextBlock" Text="Доступно обновление" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="UpdateBannerTextBlock" Text="Update available" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Grid.Column="1" Text="Обновить →" FontSize="11" FontWeight="SemiBold" Foreground="#9CDCFE" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                <TextBlock Grid.Column="1" x:Name="UpdateBannerActionText" Text="Update →" FontSize="11" FontWeight="SemiBold" Foreground="#9CDCFE" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </Grid>
         </Button>
 
@@ -280,8 +280,12 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Обновления и история" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF" VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" Content="← Назад" Style="{StaticResource FlatButtonStyle}" Click="OnBackFromUpdatesClick"/>
+                    <TextBlock x:Name="UpdatesPanelHeaderText" Text="Updates &amp; What's New" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="LanguageToggleButton" Content="RU / EN" Style="{StaticResource FlatButtonStyle}"
+                                Click="OnLanguageToggleClick" Margin="0,0,6,0" ToolTip="Switch language (RU / EN)"/>
+                        <Button x:Name="BackFromUpdatesButton" Content="← Back" Style="{StaticResource FlatButtonStyle}" Click="OnBackFromUpdatesClick"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 

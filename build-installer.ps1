@@ -115,12 +115,14 @@ if (-not $SkipBuild) {
 
 # Ensure update-config.json is present next to the updater binaries even when -SkipBuild is passed
 $manifestScript = Join-Path $scriptRoot "scripts\generate-update-manifest.ps1"
+$whatsNewDir = Join-Path $scriptRoot "docs\whats-new"
 $updaterOutDir = Join-Path $distDir "bin\updater"
 if ((Test-Path $manifestScript) -and (Test-Path $updaterOutDir)) {
     $configOut = Join-Path $updaterOutDir "update-config.json"
     & $manifestScript `
         -AppVersion $AppVersion `
         -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `
+        -WhatsNewDir $whatsNewDir `
         -ConfigOutputPath $configOut `
         -McpName $McpName `
         -McpTitle $McpTitle `
@@ -160,6 +162,7 @@ if (Test-Path $outputExe) {
         & $manifestScript `
             -AppVersion $AppVersion `
             -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `
+            -WhatsNewDir $whatsNewDir `
             -InstallerPath $outputExe `
             -ManifestOutputPath $manifestOut `
             -McpName $McpName `

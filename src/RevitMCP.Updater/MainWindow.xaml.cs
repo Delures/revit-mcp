@@ -24,12 +24,16 @@ namespace RevitMCP.Updater
         private readonly UpdaterRuntimeContext _ctx;
         private readonly UpdaterMode _mode;
         private UpdateState _state;
+        private string _language;
         private AvailableUpdateInfo? _availableUpdate;
         private string? _downloadedInstallerPath;
         private CancellationTokenSource? _cts;
         private DispatcherTimer? _revitWaitTimer;
         private bool _launchingInstaller;
+        private int _lastRevitCount;
         private UiState _uiState;
+
+        private bool IsRu => _language == UpdateLanguage.Russian;
 
         public MainWindow(UpdaterRuntimeContext ctx, UpdaterMode mode)
         {
@@ -37,10 +41,79 @@ namespace RevitMCP.Updater
             _ctx = ctx;
             _mode = mode;
             _state = UpdateStateStore.LoadState(_ctx.StateFilePath);
-            HeaderTitleText.Text = $"Обновление {_ctx.Config.McpTitle}";
+            _language = UpdateLanguage.ResolveLanguage(_state.PreferredLanguage);
+
+            ApplyStaticLanguageStrings();
 
             Loaded += OnLoaded;
             Closing += OnWindowClosing;
+        }
+
+        private void ApplyStaticLanguageStrings()
+        {
+            Title = IsRu ? $"Обновление {_ctx.Config.McpTitle}" : $"{_ctx.Config.McpTitle} Update";
+            HeaderTitleText.Text = IsRu ? $"Обновление {_ctx.Config.McpTitle}" : $"{_ctx.Config.McpTitle} Update";
+            LanguageToggleButton.Content = IsRu ? "RU → EN" : "EN → RU";
+            LanguageToggleButton.ToolTip = IsRu ? "Switch to English" : "Переключить на русский";
+
+            CheckingStatusText.Text = IsRu ? "Проверка обновлений..." : "Checking for updates...";
+            ReleaseHyperlinkRun.Text = IsRu ? "Открыть релиз на GitHub" : "Open release on GitHub";
+            LeftSecondaryButton.Content = IsRu ? "Пропустить версию" : "Skip version";
+            WaitingTitleText.Text = IsRu
+                ? "Обновление скачано и проверено (SHA-256)"
+                : "Update downloaded and verified (SHA-256)";
+            WaitingBodyText.Text = IsRu
+                ? "Сохраните проекты и закройте все окна Autodesk Revit. Установка запустится автоматически."
+                : "Please save your projects and close all Autodesk Revit windows. Installation will start automatically.";
+            ErrorTitleText.Text = IsRu ? "Не удалось выполнить обновление" : "Could not complete update";
+        }
+
+        private void OnLanguageToggleClick(object sender, RoutedEventArgs e)
+        {
+            _language = UpdateLanguage.Toggle(_language);
+            _state.PreferredLanguage = _language;
+            try
+            {
+                UpdateStateStore.SaveState(_ctx.StateFilePath, _state);
+            }
+            catch
+            {
+                // Ignore save failure
+            }
+
+            ApplyStaticLanguageStrings();
+            RefreshCurrentViewLanguage();
+        }
+
+        private void RefreshCurrentViewLanguage()
+        {
+            switch (_uiState)
+            {
+                case UiState.Checking:
+                    HeaderSubtitleText.Text = IsRu
+                        ? $"Текущая версия: v{_ctx.Config.Version}"
+                        : $"Current version: v{_ctx.Config.Version}";
+                    SetUiState(UiState.Checking);
+                    break;
+                case UiState.UpToDate:
+                    ShowUpToDateState();
+                    break;
+                case UiState.Available:
+                    ShowAvailableState();
+                    break;
+                case UiState.Downloading:
+                    SetUiState(UiState.Downloading);
+                    break;
+                case UiState.WaitingForRevit:
+                    SetUiState(UiState.WaitingForRevit);
+                    RevitCountText.Text = IsRu
+                        ? $"Открыто окон Revit: {_lastRevitCount}"
+                        : $"Open Revit windows: {_lastRevitCount}";
+                    break;
+                case UiState.Error:
+                    SetUiState(UiState.Error);
+                    break;
+            }
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -63,12 +136,16 @@ namespace RevitMCP.Updater
         {
             if (string.IsNullOrWhiteSpace(_ctx.Config.ManifestUrl))
             {
-                ShowErrorState("Для этой сборки источник обновлений отключён (не задан manifestUrl).");
+                ShowErrorState(IsRu
+                    ? "Для этой сборки источник обновлений отключён (не задан manifestUrl)."
+                    : "Update source is disabled for this build (manifestUrl is not configured).");
                 return;
             }
 
             SetUiState(UiState.Checking);
-            HeaderSubtitleText.Text = $"Текущая версия: v{_ctx.Config.Version}";
+            HeaderSubtitleText.Text = IsRu
+                ? $"Текущая версия: v{_ctx.Config.Version}"
+                : $"Current version: v{_ctx.Config.Version}";
             SizeBadgeText.Text = string.Empty;
 
             _cts?.Dispose();
@@ -110,20 +187,28 @@ namespace RevitMCP.Updater
             }
             catch (OperationCanceledException)
             {
-                ShowErrorState("Проверка обновлений отменена или превышен таймаут ожидания.");
+                ShowErrorState(IsRu
+                    ? "Проверка обновлений отменена или превышен таймаут ожидания."
+                    : "Update check was canceled or timed out.");
             }
             catch (Exception ex)
             {
-                ShowErrorState($"Не удалось получить информацию об обновлениях:\n{ex.Message}");
+                ShowErrorState(IsRu
+                    ? $"Не удалось получить информацию об обновлениях:\n{ex.Message}"
+                    : $"Failed to retrieve update information:\n{ex.Message}");
             }
         }
 
         private void ShowUpToDateState()
         {
             SetUiState(UiState.UpToDate);
-            HeaderSubtitleText.Text = $"Установлена версия v{_ctx.Config.Version}";
+            HeaderSubtitleText.Text = IsRu
+                ? $"Установлена версия v{_ctx.Config.Version}"
+                : $"Installed version v{_ctx.Config.Version}";
             SizeBadgeText.Text = string.Empty;
-            UpToDateTitleText.Text = "Установлена последняя версия";
+            UpToDateTitleText.Text = IsRu
+                ? "Установлена последняя версия"
+                : "You are up to date";
             UpToDateDetailText.Text = $"{_ctx.Config.McpTitle} v{_ctx.Config.Version}";
         }
 
@@ -137,25 +222,35 @@ namespace RevitMCP.Updater
 
             SetUiState(UiState.Available);
             HeaderSubtitleText.Text = $"v{_ctx.Config.Version} → v{_availableUpdate.Version}";
-            SizeBadgeText.Text = _availableUpdate.SizeBytes > 0
-                ? $"{(_availableUpdate.SizeBytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)} МБ"
-                : string.Empty;
-
-            int count = _availableUpdate.Releases?.Count ?? 0;
-            ReleasesHeaderText.Text = count > 1
-                ? $"Что нового (обновление через {count} верс.):"
-                : "Что нового:";
-
-            ReleasesItemsControl.ItemsSource = _availableUpdate.Releases;
-
-            if (!string.IsNullOrWhiteSpace(_availableUpdate.ReleaseUrl))
+            if (_availableUpdate.SizeBytes > 0)
             {
-                ReleaseLinkBlock.Visibility = Visibility.Visible;
+                string unit = IsRu ? "МБ" : "MB";
+                SizeBadgeText.Text = $"{(_availableUpdate.SizeBytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)} {unit}";
             }
             else
             {
-                ReleaseLinkBlock.Visibility = Visibility.Collapsed;
+                SizeBadgeText.Text = string.Empty;
             }
+
+            int count = _availableUpdate.Releases?.Count ?? 0;
+            if (IsRu)
+            {
+                ReleasesHeaderText.Text = count > 1
+                    ? $"Что нового (обновление через {count} верс.):"
+                    : "Что нового:";
+            }
+            else
+            {
+                ReleasesHeaderText.Text = count > 1
+                    ? $"What's new ({count} releases):"
+                    : "What's new:";
+            }
+
+            ReleasesItemsControl.ItemsSource = UpdateLanguage.ToLocalizedItems(_availableUpdate.Releases, _language);
+
+            ReleaseLinkBlock.Visibility = !string.IsNullOrWhiteSpace(_availableUpdate.ReleaseUrl)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private void ShowErrorState(string message)
@@ -180,30 +275,30 @@ namespace RevitMCP.Updater
             switch (uiState)
             {
                 case UiState.Checking:
-                    CancelOrLaterButton.Content = "Отмена";
+                    CancelOrLaterButton.Content = IsRu ? "Отмена" : "Cancel";
                     PrimaryActionButton.Visibility = Visibility.Collapsed;
                     break;
                 case UiState.UpToDate:
-                    CancelOrLaterButton.Content = "Закрыть";
+                    CancelOrLaterButton.Content = IsRu ? "Закрыть" : "Close";
                     PrimaryActionButton.Visibility = Visibility.Collapsed;
                     break;
                 case UiState.Available:
-                    CancelOrLaterButton.Content = "Позже";
-                    PrimaryActionButton.Content = "Скачать и установить";
+                    CancelOrLaterButton.Content = IsRu ? "Позже" : "Later";
+                    PrimaryActionButton.Content = IsRu ? "Скачать и установить" : "Download & Install";
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
                 case UiState.Downloading:
-                    CancelOrLaterButton.Content = "Отмена";
+                    CancelOrLaterButton.Content = IsRu ? "Отмена" : "Cancel";
                     PrimaryActionButton.Visibility = Visibility.Collapsed;
                     break;
                 case UiState.WaitingForRevit:
-                    CancelOrLaterButton.Content = "Отменить установку";
-                    PrimaryActionButton.Content = "Свернуть";
+                    CancelOrLaterButton.Content = IsRu ? "Отменить установку" : "Cancel installation";
+                    PrimaryActionButton.Content = IsRu ? "Свернуть" : "Minimize";
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
                 case UiState.Error:
-                    CancelOrLaterButton.Content = "Закрыть";
-                    PrimaryActionButton.Content = "Повторить";
+                    CancelOrLaterButton.Content = IsRu ? "Закрыть" : "Close";
+                    PrimaryActionButton.Content = IsRu ? "Повторить" : "Retry";
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
             }
@@ -284,15 +379,19 @@ namespace RevitMCP.Updater
             SetUiState(UiState.Downloading);
             DownloadProgressBar.IsIndeterminate = false;
             DownloadProgressBar.Value = 0;
-            DownloadStatusText.Text = "Загрузка установщика...";
-            DownloadBytesText.Text = "Подключение...";
+            DownloadStatusText.Text = IsRu ? "Загрузка установщика..." : "Downloading installer...";
+            DownloadBytesText.Text = IsRu ? "Подключение..." : "Connecting...";
 
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
 
             var progress = new Progress<DownloadProgress>(p =>
             {
-                DownloadStatusText.Text = p.StatusText;
+                string unit = IsRu ? "МБ" : "MB";
+                DownloadStatusText.Text = p.StatusText.Contains("SHA-256")
+                    ? (IsRu ? "Проверка контрольной суммы SHA-256..." : "Verifying SHA-256 checksum...")
+                    : (IsRu ? "Загрузка установщика..." : "Downloading installer...");
+
                 if (p.TotalBytes > 0)
                 {
                     double pct = Math.Min(100.0, (p.BytesReceived * 100.0) / p.TotalBytes);
@@ -302,8 +401,8 @@ namespace RevitMCP.Updater
                     double totMb = p.TotalBytes / (1024.0 * 1024.0);
                     DownloadBytesText.Text = string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0:0.0} / {1:0.0} МБ ({2:0}%)",
-                        recMb, totMb, pct);
+                        "{0:0.0} / {1:0.0} {2} ({3:0}%)",
+                        recMb, totMb, unit, pct);
                 }
                 else
                 {
@@ -311,8 +410,8 @@ namespace RevitMCP.Updater
                     double recMb = p.BytesReceived / (1024.0 * 1024.0);
                     DownloadBytesText.Text = string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0:0.0} МБ",
-                        recMb);
+                        "{0:0.0} {1}",
+                        recMb, unit);
                 }
             });
 
@@ -356,8 +455,11 @@ namespace RevitMCP.Updater
 
         private void StartWaitingForRevit(int initialCount)
         {
+            _lastRevitCount = initialCount;
             SetUiState(UiState.WaitingForRevit);
-            RevitCountText.Text = $"Открыто окон Revit: {initialCount}";
+            RevitCountText.Text = IsRu
+                ? $"Открыто окон Revit: {initialCount}"
+                : $"Open Revit windows: {initialCount}";
 
             StopRevitWaitTimer();
             _revitWaitTimer = new DispatcherTimer
@@ -371,15 +473,19 @@ namespace RevitMCP.Updater
                 int count = UpdateService.CountRunningRevitProcesses();
                 if (count > 0)
                 {
-                    RevitCountText.Text = $"Открыто окон Revit: {count}";
+                    _lastRevitCount = count;
+                    RevitCountText.Text = IsRu
+                        ? $"Открыто окон Revit: {count}"
+                        : $"Open Revit windows: {count}";
                     return;
                 }
 
                 StopRevitWaitTimer();
-                RevitCountText.Text = "Все окна Revit закрыты. Подготовка установки...";
+                RevitCountText.Text = IsRu
+                    ? "Все окна Revit закрыты. Подготовка установки..."
+                    : "All Revit windows closed. Starting installation...";
                 await Task.Delay(1500);
 
-                // Re-check in case user opened a new Revit window during the grace period
                 int recheck = UpdateService.CountRunningRevitProcesses();
                 if (recheck > 0)
                 {
@@ -407,7 +513,9 @@ namespace RevitMCP.Updater
             catch (Exception ex)
             {
                 _launchingInstaller = false;
-                ShowErrorState($"Не удалось запустить установщик:\n{ex.Message}");
+                ShowErrorState(IsRu
+                    ? $"Не удалось запустить установщик:\n{ex.Message}"
+                    : $"Failed to launch installer:\n{ex.Message}");
             }
         }
 

@@ -14,6 +14,9 @@ namespace RevitMCP.Shared.Updates
 
         [JsonPropertyName("notes")]
         public string Notes { get; set; } = string.Empty;
+
+        [JsonPropertyName("notesByLang")]
+        public Dictionary<string, string>? NotesByLang { get; set; }
     }
 
     public sealed class UpdateConfig
@@ -140,5 +143,8 @@ namespace RevitMCP.Shared.Updates
 
         [JsonPropertyName("lastAppliedUpdate")]
         public AppliedUpdateRecord? LastAppliedUpdate { get; set; }
+
+        [JsonPropertyName("preferredLanguage")]
+        public string? PreferredLanguage { get; set; }
     }
 }
