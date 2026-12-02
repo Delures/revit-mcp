@@ -141,7 +141,7 @@ COMPLEXITY    │  • Curtain walls,   │  • MEP routing      │
 2. **Is the operation called at scale (hundreds of times per project)?**
    - *Yes (tag elements, read parameters, place beams or walls)* → **MCP** (saves tokens and time).
    - *No (one spiral staircase per project)* → **C# code**.
-3. **Does the operation require algorithmic calculations against standards (SP 63, SP 60)?**
+3. **Does the operation require algorithmic calculations against design standards and building codes?**
    - *Yes (rebar lap length, duct diameter)* → **the agent's brain computes it and calls a primitive**.
    - *No (just create an object at known coordinates)* → **MCP primitive**.
 

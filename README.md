@@ -12,7 +12,7 @@ Supported Revit versions: **2019–2027**.
 
 ## Installation
 
-1. Download `RevitMCP-Setup-<version>.exe` from [Releases](/releases/latest).
+1. Download `RevitMCP-Setup-<version>.exe` from [Releases](https://github.com/Delures/revit-mcp/releases/latest).
 2. Run the installer. It deploys the binaries to `%LocalAppData%\RevitMCP\` and creates a `RevitMCP.addin` manifest for every supported Revit version (2019–2027).
 3. Start Revit — a **Revit MCP** tab with the agent pane button appears on the ribbon.
 4. Point your MCP client at `%LocalAppData%\RevitMCP\bin\cli\RevitMCP.Cli.exe` (see below).
@@ -57,14 +57,17 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 | Aspect | Revit MCP (C#) |
 | :--- | :--- |
-| **Stack** | **100% C#**: .NET 8 CLI + multi-target plugin (net48 / net8.0-windows / net10.0-windows) |
+| **Stack** | **100% C#**: .NET 8 CLI + multi-target plugin (net48 / net8.0-windows / net10.0-windows) + net48 WPF updater |
 | **IPC transport** | **Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON, no size limit |
 | **Several Revit instances** | **Yes**, routed by PID |
 | **Free-form code** | **Full `IRevitScriptContext`**: `Doc`, `App`, `UIDoc`, opening/closing documents, `WithTransaction`, `WithTransactionGroup` |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
-| **UI** | **WPF DockablePane** with a live action log, safe element selection and readiness status |
+| **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
 | **BIM-Map** | **SQLite WAL + FTS5** with LRU auto-cleanup |
-| **Structural design** | **SP 63 primitives**: slabs with openings, beams, columns, rebar meshes and bars in millimetres |
+| **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
+| **Dimensioning** | **`manage_dimensions`**: linear and chain dimensions, batch dimensioning, spot elevations, 2D overlap detection and `autoStagger` |
+| **Agent memory** | Self-improving Markdown knowledge base with automatic recall in `execute_csharp`, duplicate/conflict gates, outcome feedback and consolidation |
+| **Auto-updates** | Silent background check on Revit startup, SHA-256 verification, in-pane update banner, multi-version changelog history and silent install on Revit exit |
 | **Clashes** | **`check_intersections`**: 3D solid intersections, volume in m³, extents |
 
 ---
@@ -120,7 +123,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 1.0.0
+.\build-installer.ps1 -AppVersion 1.2.0
 ```
 
 ### Supported Revit versions
@@ -137,7 +140,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 | 2026 | net8.0-windows | `R2026` | 2026.0.0 |
 | 2027 | net10.0-windows | `R2027` | 2027.0.0 |
 
-The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`): a floating `2026.*` range pulls 2026.5.0, whose assemblies reference `System.Runtime 10.0.0.0` and break the .NET 8 build. Version-specific API differences live behind `#if REVIT_2019` (schema inspection, pane helpers) and `#if REVIT_2026 || REVIT_2027` (rebar terminations) sections.
+The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`): a floating `2026.*` range pulls 2026.5.0, whose assemblies reference `System.Runtime 10.0.0.0` and break the .NET 8 build. Version-specific API differences live behind `#if REVIT_2019` (schema inspection, pane helpers), `#if REVIT_2019 || REVIT_2020` (spot dimensions), and `#if REVIT_2026 || REVIT_2027` (rebar terminations) sections.
 
 ---
 
@@ -149,6 +152,7 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 ├── deploy-addin.ps1           # build + deploy the add-in
 ├── build-installer.ps1        # distribution + Inno Setup installer
 ├── installer/RevitMCP.iss
+├── scripts/                   # Release manifest generator
 ├── docs/
 └── src/
     ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine, SQLite
@@ -168,6 +172,7 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%LocalAppData%\RevitMCP\models\` | SQLite BIM-Map (WAL) |
 | `%LocalAppData%\RevitMCP\knowledge\` | agent knowledge base (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | files of active Revit sessions |
+| `%LocalAppData%\RevitMCP\update-state.json` | update check cache and applied release history |
 
 ---
 
@@ -176,6 +181,8 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 - [Living specification](docs/specs/LIVING_SPECIFICATION.md)
 - [Testing protocol](docs/specs/TESTING_PROTOCOL.md)
 - [Tool audit and roster](docs/specs/TOOLS_AUDIT_AND_ROSTER.md)
+- [Agent memory specification](docs/specs/AGENT_MEMORY_SPEC.md)
+- [Manage dimensions specification](docs/specs/MANAGE_DIMENSIONS_SPEC.md)
 - [Structural primitives](docs/specs/STRUCTURAL_PRIMITIVES.md)
 - [MCP vs generative C#](docs/architecture/MCP_VS_CSHARP_ENGINE.md)
 - [Custom install directory and storage](docs/specs/SPEC_CUSTOM_INSTALL_DIR_STORAGE.md)

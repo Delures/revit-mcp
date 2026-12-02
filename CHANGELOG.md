@@ -9,7 +9,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 ### Added
 - Automatic update delivery (OTA) via standalone thin client `RevitMCP.Updater.exe` (`net48` WPF, no Start Menu shortcut or Revit ribbon clutter).
 - Silent background update check triggered on `RevitMcpApp.OnStartup` (throttled every 12 hours, direct `releases/latest/download/update-manifest.json` fetch without GitHub API rate limits, SHA-256 installer verification).
-- Non-intrusive **"Доступно обновление"** banner and **"Обновления и история"** panel inside `AgentActivityDockablePane` showing changes across single or multi-version jumps, manual update check, and auto-check toggle.
+- Non-intrusive update banner and update history panel inside `AgentActivityDockablePane` showing changes across single or multi-version jumps, manual update check, and auto-check toggle.
 - Silent Inno Setup upgrade after all `Revit.exe` instances close, followed by a native Windows post-install notification (`--post-install`) and automatic cleanup of cached installers.
 - `scripts/generate-update-manifest.ps1` and `update-manifest.json` asset publishing in `.github/workflows/release.yml`, with configurable `-UpdateManifestUrl` for forks.
 
@@ -56,7 +56,7 @@ First public release: a server written entirely in C#.
 - Windows Named Pipe IPC with NDJSON: several Revit instances at once, routed by PID.
 - Roslyn `execute_csharp` engine with direct access to `Doc`, `App`, `UIDoc`, `WithTransaction`, `WithTransactionGroup`; isolated `AssemblyLoadContext` (.NET 8) and a SHA-256 delegate cache (net48).
 - BIM-Map on SQLite WAL + FTS5 with LRU auto-cleanup.
-- SP 63 structural primitives: slabs with openings, beams, columns, `area_reinforcement`, `rebar`.
+- Structural modeling primitives: slabs with openings, beams, columns, `area_reinforcement`, `rebar`.
 - `check_intersections` — 3D solid clashes with intersection volume in m³.
 - `inspect_element_geometry`, `visual_override`, `export_view_image`, `manage_selection`.
 - Inno Setup installer: deploys binaries to `%LocalAppData%\RevitMCP\` and writes only an `.addin` manifest into the Revit folder.

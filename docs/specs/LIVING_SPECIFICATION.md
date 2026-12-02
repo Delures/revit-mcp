@@ -577,7 +577,7 @@ flowchart LR
 - [x] Unit test suite `Stage5Tests.cs` (33/33 tests passing across the whole solution).
 
 ### Stage 6: Structural (RC) primitive library and multiversion support (Completed [x])
-- [x] Separation of concerns: the MCP server provides fast, reliable executive primitives in millimeters (Actuator), while the Agent holds SP 63 code norms, lap/anchorage calculations, and mesh layouts (Brain).
+- [x] Separation of concerns: the MCP server provides fast, reliable executive primitives in millimeters (Actuator), while the Agent holds design standards and building code rules, lap/anchorage calculations, and mesh layouts (Brain).
 - [x] Multiversion guarantee for Revit 2019–2027:
   - Polymorphic `FloorCreator` (seamless transition between `doc.Create.NewFloor` for Revit 2019–2021 and `Floor.Create` for Revit 2022–2027, with support for complex outlines and openings).
   - Support for 32-bit and 64-bit `ElementId` via preprocessor macros (`REVIT_2019..REVIT_2023` vs `REVIT_2024..REVIT_2027`).
