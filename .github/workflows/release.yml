@@ -55,17 +55,11 @@ jobs:
         run: |
           ./build-installer.ps1 -AppVersion "${{ steps.version.outputs.value }}"
 
-      - name: Collect per-version archives
+      - name: Collect release assets
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.value }}"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          foreach ($year in 2019..2027) {
-            $dir = "dist/bin/$year"
-            if (Test-Path $dir) {
-              Compress-Archive -Path "$dir/*" -DestinationPath "release-assets/RevitMCP-$version-Revit$year.zip" -Force
-            }
-          }
           Copy-Item "dist-installer/RevitMCP-Setup-$version.exe" release-assets/
           if (Test-Path "dist-installer/update-manifest.json") {
             Copy-Item "dist-installer/update-manifest.json" release-assets/
