@@ -75,7 +75,32 @@ namespace RevitMCP.Updater
 
             UpdateService.CleanupUpdatesDirectory(ctx.UpdatesDirectory);
 
-            ShowBalloonNotification(title, message);
+            ShowToastBlocking(title, message);
+        }
+
+        public static void ShowToastAsync(string title, string message, bool isError = false)
+        {
+            try
+            {
+                var thread = new Thread(() => ShowToastBlocking(title, message, isError))
+                {
+                    IsBackground = true
+                };
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+            }
+            catch
+            {
+                // Ignore toast failures
+            }
+        }
+
+        public static void ShowToastBlocking(string title, string message, bool isError = false)
+        {
+            ShowBalloonNotification(
+                title,
+                message,
+                isError ? WinForms.ToolTipIcon.Error : WinForms.ToolTipIcon.Info);
         }
 
         private static UpdateState LoadStateWithRetry(string stateFilePath)
@@ -94,7 +119,7 @@ namespace RevitMCP.Updater
             return new UpdateState();
         }
 
-        private static void ShowBalloonNotification(string title, string message)
+        private static void ShowBalloonNotification(string title, string message, WinForms.ToolTipIcon tipIcon)
         {
             IntPtr hIcon = IntPtr.Zero;
             Icon? customIcon = null;
@@ -108,7 +133,7 @@ namespace RevitMCP.Updater
                     notifyIcon.Visible = true;
                     notifyIcon.BalloonTipTitle = title;
                     notifyIcon.BalloonTipText = message;
-                    notifyIcon.BalloonTipIcon = WinForms.ToolTipIcon.Info;
+                    notifyIcon.BalloonTipIcon = tipIcon;
 
                     using (var timer = new WinForms.Timer { Interval = 7000 })
                     {

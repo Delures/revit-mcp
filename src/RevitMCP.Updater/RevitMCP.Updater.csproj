@@ -25,6 +25,7 @@
     <ItemGroup>
         <Compile Include="..\RevitMCP.Shared\Updates\*.cs" Link="Updates\%(Filename)%(Extension)" />
         <Compile Include="..\Localization\UiLocalization.cs" Link="Localization\UiLocalization.cs" />
+        <Compile Include="..\Localization\MarkdownText.cs" Link="Localization\MarkdownText.cs" />
         <Page Include="..\Localization\Strings.*.xaml" Link="Localization\%(Filename)%(Extension)" />
     </ItemGroup>
 

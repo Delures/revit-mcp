@@ -56,7 +56,6 @@ namespace RevitMCP.Updater
                 return;
             }
 
-            ShutdownMode = ShutdownMode.OnMainWindowClose;
             var window = new MainWindow(ctx, mode);
             MainWindow = window;
             window.Show();

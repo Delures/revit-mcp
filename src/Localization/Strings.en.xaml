@@ -69,16 +69,8 @@
     <sys:String x:Key="Loc.Updater.Close">Close</sys:String>
     <sys:String x:Key="Loc.Updater.Cancel">Cancel</sys:String>
     <sys:String x:Key="Loc.Updater.DownloadAndInstall">Download &amp; Install</sys:String>
-    <sys:String x:Key="Loc.Updater.CancelInstall">Cancel installation</sys:String>
-    <sys:String x:Key="Loc.Updater.Minimize">Minimize</sys:String>
     <sys:String x:Key="Loc.Updater.Retry">Retry</sys:String>
-    <sys:String x:Key="Loc.Updater.Downloading">Downloading installer...</sys:String>
-    <sys:String x:Key="Loc.Updater.Connecting">Connecting...</sys:String>
-    <sys:String x:Key="Loc.Updater.VerifyingSha256">Verifying SHA-256 checksum...</sys:String>
-    <sys:String x:Key="Loc.Updater.WaitingTitle">Update downloaded and verified (SHA-256)</sys:String>
-    <sys:String x:Key="Loc.Updater.WaitingBody">Please save your projects and close all Autodesk Revit windows. Installation will start automatically.</sys:String>
-    <sys:String x:Key="Loc.Updater.RevitOpenCountFormat">Open Revit windows: {0}</sys:String>
-    <sys:String x:Key="Loc.Updater.RevitAllClosed">All Revit windows closed. Starting installation...</sys:String>
+    <sys:String x:Key="Loc.Updater.BackgroundStartedFormat">Update v{0} will be installed in the background after all Revit windows and AI agents are closed.</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorTitle">Could not complete update</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorNoManifestUrl">Update source is disabled for this build (manifestUrl is not configured).</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorCanceledOrTimeout">Update check was canceled or timed out.</sys:String>
