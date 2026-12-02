@@ -32,6 +32,10 @@ namespace RevitMCP.Plugin.UI
         private DispatcherTimer? _updateDebounceTimer;
         private bool _isPopulatingUpdatesPanel;
         private bool _showFullHistory;
+        private string _currentLanguage = UpdateLanguage.English;
+        private string _lastUiState = "Ready";
+        private string? _lastDocTitle;
+        private string _lastPipeStatus = "Waiting for client";
 
         public AgentActivityDockablePane()
         {
@@ -64,7 +68,7 @@ namespace RevitMCP.Plugin.UI
             string id = Guid.NewGuid().ToString("N");
             Dispatcher.Invoke(() =>
             {
-                var item = new ActivityItemViewModel
+                var item = new ActivityItemViewModel(_currentLanguage)
                 {
                     Id = id,
                     AgentName = string.IsNullOrWhiteSpace(agentName) ? "Agent" : agentName,
@@ -119,7 +123,7 @@ namespace RevitMCP.Plugin.UI
         {
             Dispatcher.Invoke(() =>
             {
-                var item = new ActivityItemViewModel
+                var item = new ActivityItemViewModel(_currentLanguage)
                 {
                     Id = Guid.NewGuid().ToString("N"),
                     AgentName = string.IsNullOrWhiteSpace(agentName) ? "Agent" : agentName,
@@ -143,7 +147,14 @@ namespace RevitMCP.Plugin.UI
         {
             Dispatcher.Invoke(() =>
             {
-                UiStateTextBlock.Text = state == "Ready" ? "Ready" : state;
+                _lastUiState = state;
+                if (docTitle != null)
+                {
+                    _lastDocTitle = docTitle;
+                }
+
+                ApplyStatusBarLocalization();
+
                 if (state == "Ready")
                 {
                     StatusDot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4EC9B0"));
@@ -156,11 +167,6 @@ namespace RevitMCP.Plugin.UI
                 {
                     StatusDot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F44747"));
                 }
-
-                if (docTitle != null)
-                {
-                    DocNameTextBlock.Text = docTitle;
-                }
             });
         }
 
@@ -168,8 +174,59 @@ namespace RevitMCP.Plugin.UI
         {
             Dispatcher.Invoke(() =>
             {
-                PipeStatusTextBlock.Text = status;
+                _lastPipeStatus = status;
+                ApplyStatusBarLocalization();
             });
+        }
+
+        private void ApplyActivityPaneLocalization(string lang)
+        {
+            _currentLanguage = lang;
+            bool ru = lang == UpdateLanguage.Russian;
+
+            HeaderTitleTextBlock.Text = ru ? "Активность агента Revit MCP" : "Revit MCP Agent Activity";
+            ClearButton.Content = ru ? "Очистить" : "Clear";
+            LanguageToggleButton.Content = ru ? "RU → EN" : "EN → RU";
+            LanguageToggleButton.ToolTip = ru ? "Switch to English" : "Переключить на русский";
+
+            ApplyStatusBarLocalization();
+
+            foreach (var item in _items)
+            {
+                item.SetLanguage(lang);
+            }
+        }
+
+        private void ApplyStatusBarLocalization()
+        {
+            bool ru = _currentLanguage == UpdateLanguage.Russian;
+
+            UiStateTextBlock.Text = _lastUiState switch
+            {
+                "Ready" => ru ? "Готов" : "Ready",
+                "InSketchMode" => ru ? "Режим эскиза" : "In Sketch Mode",
+                "Busy" => ru ? "Занят" : "Busy",
+                _ => _lastUiState
+            };
+
+            if (string.IsNullOrWhiteSpace(_lastDocTitle) ||
+                string.Equals(_lastDocTitle, "No document open", StringComparison.OrdinalIgnoreCase))
+            {
+                DocNameTextBlock.Text = ru ? "Документ не открыт" : "No document open";
+            }
+            else
+            {
+                DocNameTextBlock.Text = _lastDocTitle;
+            }
+
+            PipeStatusTextBlock.Text = _lastPipeStatus switch
+            {
+                "Waiting for client" => ru ? "Ожидание клиента" : "Waiting for client",
+                "Client connected" => ru ? "Клиент подключён" : "Client connected",
+                "Connected" => ru ? "Подключено" : "Connected",
+                "Disconnected" => ru ? "Отключено" : "Disconnected",
+                _ => _lastPipeStatus
+            };
         }
 
         private void OnClearClick(object sender, RoutedEventArgs e)
@@ -310,6 +367,8 @@ namespace RevitMCP.Plugin.UI
                 string currentVersion = ResolveCurrentVersion(config);
                 string lang = UpdateLanguage.ResolveLanguage(state.PreferredLanguage);
                 bool ru = lang == UpdateLanguage.Russian;
+
+                ApplyActivityPaneLocalization(lang);
 
                 AvailableUpdateInfo? available = GetValidAvailableUpdate(state, currentVersion);
                 if (available != null)
@@ -643,6 +702,24 @@ namespace RevitMCP.Plugin.UI
         private string? _errorMessage;
         private string _summary = string.Empty;
         private string _agentName = "Agent";
+        private bool _isRussian;
+
+        public ActivityItemViewModel(string language = UpdateLanguage.English)
+        {
+            _isRussian = UpdateLanguage.Normalize(language) == UpdateLanguage.Russian;
+        }
+
+        public void SetLanguage(string language)
+        {
+            bool next = UpdateLanguage.Normalize(language) == UpdateLanguage.Russian;
+            if (_isRussian == next) return;
+            _isRussian = next;
+            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(DurationText));
+            OnPropertyChanged(nameof(ElementCountText));
+            OnPropertyChanged(nameof(ButtonSelectText));
+            OnPropertyChanged(nameof(ButtonSelectToolTip));
+        }
 
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
@@ -714,16 +791,18 @@ namespace RevitMCP.Plugin.UI
 
         public string TimestampText => Timestamp.ToString("HH:mm:ss");
 
-        public string DurationText => DurationMs > 0 ? $"⚡ {DurationMs:N0} ms" : string.Empty;
+        public string DurationText => DurationMs > 0
+            ? (_isRussian ? $"⚡ {DurationMs:N0} мс" : $"⚡ {DurationMs:N0} ms")
+            : string.Empty;
         public System.Windows.Visibility HasDurationVisibility => DurationMs > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
         public bool IsRunning => Status == "Running";
 
         public string StatusText => Status switch
         {
-            "Success" => "✅ Done",
-            "Error" => "❌ Error",
-            "Running" => "⏳ Running...",
+            "Success" => _isRussian ? "✅ Готово" : "✅ Done",
+            "Error" => _isRussian ? "❌ Ошибка" : "❌ Error",
+            "Running" => _isRussian ? "⏳ Выполняется..." : "⏳ Running...",
             _ => Status
         };
 
@@ -736,8 +815,15 @@ namespace RevitMCP.Plugin.UI
         };
 
         public System.Windows.Visibility HasElementsVisibility => AffectedElementIds.Count > 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        public string ElementCountText => $"{AffectedElementIds.Count} items";
-        public string ButtonSelectText => $"🎯 Select ({AffectedElementIds.Count})";
+        public string ElementCountText => _isRussian
+            ? $"{AffectedElementIds.Count} элем."
+            : $"{AffectedElementIds.Count} items";
+        public string ButtonSelectText => _isRussian
+            ? $"🎯 Выбрать ({AffectedElementIds.Count})"
+            : $"🎯 Select ({AffectedElementIds.Count})";
+        public string ButtonSelectToolTip => _isRussian
+            ? "Нажмите, чтобы выделить элементы в Revit"
+            : "Click to select these elements";
 
         public System.Windows.Visibility HasErrorVisibility => !string.IsNullOrEmpty(ErrorMessage) ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 

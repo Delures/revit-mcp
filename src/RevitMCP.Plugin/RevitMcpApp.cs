@@ -134,15 +134,19 @@ namespace RevitMCP.Plugin
                 // 1. Initialize Task Dispatcher
                 _taskDispatcher = new RevitTaskDispatcher();
 
+                string uiLanguage = UpdateLanguage.ResolveLanguage(
+                    UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory)).PreferredLanguage);
+                bool ru = uiLanguage == UpdateLanguage.Russian;
+
                 // 2. Register Dockable Pane
                 _dockablePane = new AgentActivityDockablePane();
                 application.RegisterDockablePane(
                     AgentActivityDockablePane.DockablePaneId,
-                    "Revit MCP Agent Activity",
+                    ru ? "Активность агента Revit MCP" : "Revit MCP Agent Activity",
                     _dockablePane);
 
                 // 3. Register Ribbon Panel & Button to show Dockable Pane
-                CreateRibbon(application);
+                CreateRibbon(application, ru);
 
                 // 4. Start Named Pipe IPC Server
                 _pipeServer = new NamedPipeIpcServer(
@@ -219,7 +223,7 @@ namespace RevitMCP.Plugin
             }
         }
 
-        private void CreateRibbon(UIControlledApplication application)
+        private void CreateRibbon(UIControlledApplication application, bool isRussian)
         {
             string tabName = "Revit MCP";
             try
@@ -240,7 +244,9 @@ namespace RevitMCP.Plugin
                 assemblyPath,
                 typeof(ShowAgentPaneCommand).FullName)
             {
-                ToolTip = "Open the Revit MCP agent activity pane",
+                ToolTip = isRussian
+                    ? "Открыть панель активности агента Revit MCP"
+                    : "Open the Revit MCP agent activity pane",
                 LargeImage = LoadRibbonImage("icon32.png"),
                 Image = LoadRibbonImage("icon16.png")
             };

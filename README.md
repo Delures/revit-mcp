@@ -1,5 +1,7 @@
 # Revit MCP
 
+English | [Русский](README.ru.md)
+
 An MCP server for Autodesk Revit, written entirely in C#. It lets an AI agent (Claude Desktop, Claude Code, Cursor, Antigravity, VS Code and other MCP clients) read the model, create elements, check clashes and run arbitrary C# code inside a running Revit session.
 
 Supported Revit versions: **2019–2027**.

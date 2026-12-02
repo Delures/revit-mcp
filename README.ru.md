@@ -1,0 +1,199 @@
+# Revit MCP
+
+[English](README.md) | Русский
+
+MCP-сервер для Autodesk Revit, написанный полностью на C#. Позволяет ИИ-агенту (Claude Desktop, Claude Code, Cursor, Antigravity, VS Code и другим MCP-клиентам) читать модель, создавать элементы, проверять коллизии и выполнять произвольный C#-код внутри запущенной сессии Revit.
+
+Поддерживаемые версии Revit: **2019–2027**.
+
+[![CI](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+---
+
+## Установка
+
+1. Скачайте `RevitMCP-Setup-<version>.exe` со страницы [Releases](https://github.com/Delures/revit-mcp/releases/latest).
+2. Запустите установщик. Он развернёт бинарные файлы в `%LocalAppData%\RevitMCP\` и создаст манифест `RevitMCP.addin` для всех поддерживаемых версий Revit (2019–2027).
+3. Откройте Revit — на ленте появится вкладка **Revit MCP** с кнопкой панели активности агента.
+4. Укажите в конфигурации вашего MCP-клиента путь к `%LocalAppData%\RevitMCP\bin\cli\RevitMCP.Cli.exe` (см. ниже).
+
+В папку установки самого Revit ничего не записывается — туда попадает только манифест (`.addin`, меньше 1 КБ). Все бинарные файлы и данные остаются изолированными в `%LocalAppData%\RevitMCP\`.
+
+Последующие обновления тихо проверяются при запуске Revit и предлагаются через аккуратную плашку и раздел истории версий внутри панели **Активность агента**.
+
+---
+
+## Подключение ИИ-клиента
+
+Сервер общается по протоколу MCP через stdio, поэтому в конфигурации клиента нужно указать путь к `RevitMCP.Cli.exe`:
+
+```json
+{
+  "mcpServers": {
+    "revit": {
+      "command": "%LOCALAPPDATA%\\RevitMCP\\bin\\cli\\RevitMCP.Cli.exe",
+      "args": []
+    }
+  }
+}
+```
+
+Большинство клиентов автоматически раскрывают `%LOCALAPPDATA%` в поле `command`. Если ваш клиент этого не делает, подставьте полный путь, например `C:\Users\<имя>\AppData\Local\RevitMCP\bin\cli\RevitMCP.Cli.exe`.
+
+| Клиент | Файл конфигурации |
+| :--- | :--- |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Code | `%USERPROFILE%\.claude.json` или `claude mcp add revit -- <путь к exe>` |
+| Cursor | `%USERPROFILE%\.cursor\mcp.json` |
+| Antigravity | `%USERPROFILE%\.gemini\config\mcp_config.json` |
+| VS Code | `%APPDATA%\Code\User\mcp.json` (ключ `servers`) |
+| Cline / Roo Code | `%APPDATA%\Code\User\globalStorage\<extension>\settings\cline_mcp_settings.json` |
+
+Перезапустите клиент после редактирования конфигурации: список инструментов кэшируется при запуске. Revit должен быть запущен — без него сервер отвечает, но инструменты модели сообщают об отсутствии активной сессии.
+
+---
+
+## Возможности
+
+| Аспект | Revit MCP (C#) |
+| :--- | :--- |
+| **Стек** | **100% C#**: .NET 8 CLI + мультитаргет-плагин (net48 / net8.0-windows / net10.0-windows) + net48 WPF-апдейтер |
+| **IPC-транспорт** | **Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON без ограничения размера |
+| **Несколько окон Revit** | **Да**, маршрутизация по PID |
+| **Произвольный код** | **Полный `IRevitScriptContext`**: `Doc`, `App`, `UIDoc`, открытие/закрытие документов, `WithTransaction`, `WithTransactionGroup` |
+| **Roslyn** | **Изолированный `AssemblyLoadContext`** (.NET 8), SHA-256 кэш делегатов (net48), без утечек памяти между вызовами |
+| **Интерфейс** | **WPF DockablePane** с лентой действий агента, безопасным выделением элементов, статусом готовности и историей обновлений (RU / EN) |
+| **BIM-Map** | **SQLite WAL + FTS5** с автоочисткой LRU |
+| **Моделирование и конструкции** | Стены, плиты с проёмами, балки, колонны, фоновое и стержневое армирование в миллиметрах |
+| **Образмеривание** | **`manage_dimensions`**: линейные размеры и цепочки, пакетное образмеривание, высотные отметки, детекция наложений 2D и `autoStagger` |
+| **Память агента** | Самообучаемая база знаний в Markdown с автоподсказкой в `execute_csharp`, проверкой дублей/конфликтов, обратной связью и консолидацией |
+| **Автообновление** | Тихая фоновая проверка при старте Revit, проверка SHA-256, плашка обновления, многоверсионная история изменений и тихая установка после закрытия Revit |
+| **Коллизии** | **`check_intersections`**: 3D-пересечения солидов, объём в м³, границы пересечения |
+
+---
+
+## Инструменты MCP (26)
+
+| Инструмент | Назначение |
+| :--- | :--- |
+| `ping` | Проверка связи и задержки Named Pipe |
+| `list_revit_instances` | Поиск запущенных процессов Revit |
+| `select_revit_instance` | Переключение активного окна Revit |
+| `execute_csharp` | Компиляция и выполнение C#-кода через Roslyn с доступом к Revit API |
+| `inspect_schema` | Категории, семейства, типоразмеры, параметры документа |
+| `query_elements` | Выборка элементов по категории и AABB (в мм) |
+| `record_lesson` | Сохранение правила или урока в базу знаний |
+| `query_knowledge` | Поиск по базе знаний |
+| `recall_knowledge` | Подбор правил, применимых к задаче или ошибке |
+| `knowledge_health` | Диагностика дублей, конфликтов, устаревших записей и непокрытых ошибок |
+| `consolidate_knowledge` | Объединение дублей, подтверждение рабочих правил, архивация неиспользуемых черновиков |
+| `manage_parameters` | Пакетное чтение и запись параметров с конвертацией единиц |
+| `export_schedule` | Выгрузка спецификаций, ведомостей арматуры и экспликаций помещений в JSON |
+| `manage_documents` | list / open / save / save_as / close / sync_with_central |
+| `get_bim_map` | Топологический снимок модели из кэша SQLite |
+| `search_bim_map` | Полнотекстовый поиск FTS5 по элементам и параметрам |
+| `rebuild_bim_map` | Фоновая переиндексация модели |
+| `manage_cache` | Контроль дискового бюджета SQLite: статус и очистка |
+| `export_view_image` | Экспорт вида в Base64 PNG/JPEG для моделей с поддержкой зрения |
+| `transform_elements` | move / rotate / copy / delete со смещениями в мм и градусах |
+| `create_elements` | Стены, уровни, оси, семейства, помещения, линии; плиты с проёмами, балки, колонны, `area_reinforcement`, `rebar` |
+| `manage_dimensions` | Линейные размеры, размерные цепочки, пакетное образмеривание, высотные отметки, детекция наложений и авто-разведение текста |
+| `check_intersections` | Поиск 3D-коллизий через `ElementIntersectsElementFilter` с fallback на AABB и вычислением объёма |
+| `manage_selection` | Чтение и установка выделения элементов в Revit UI |
+| `inspect_element_geometry` | Аналитическая геометрия в мм: контуры, проёмы, толщины, центр тяжести |
+| `visual_override` | Прозрачность, цвета, изоляция/скрытие, режим 3D Solid для арматуры |
+
+Ресурсы: `revit://sessions`, `revit://knowledge/rules`, `revit://model/bim_map`.
+
+---
+
+## Сборка из исходников
+
+Требования:
+
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) — обязательно
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — только для конфигурации `R2027`
+- Inno Setup 6 — только для сборки установщика
+
+```powershell
+# тесты
+dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
+
+# сборка и развёртывание плагина для нужной версии Revit
+.\deploy-addin.ps1 -RevitYear 2025
+
+# полная сборка дистрибутива (все версии + установщик)
+.\build-installer.ps1 -AppVersion 1.2.0
+```
+
+### Поддерживаемые версии Revit
+
+| Revit | Target framework | Конфигурация | Пакет Revit API |
+| :--- | :--- | :--- | :--- |
+| 2019 | net48 | `R2019` | 2019.0.1 |
+| 2020 | net48 | `R2020` | 2020.0.1 |
+| 2021 | net48 | `R2021` | 2021.1.9 |
+| 2022 | net48 | `R2022` | 2022.1.0 |
+| 2023 | net48 | `R2023` | 2023.0.0 |
+| 2024 | net48 | `R2024` | 2024.2.0 |
+| 2025 | net8.0-windows | `R2025` | 2025.0.0 |
+| 2026 | net8.0-windows | `R2026` | 2026.0.0 |
+| 2027 | net10.0-windows | `R2027` | 2027.0.0 |
+
+Версии пакетов API зафиксированы в `Directory.Build.props` (`RevitApiVersion`). Различия Revit API между версиями изолированы за директивами `#if REVIT_2019`, `#if REVIT_2019 || REVIT_2020` и `#if REVIT_2026 || REVIT_2027`.
+
+---
+
+## Структура проекта
+
+```
+├── Directory.Build.props      # Конфигурации R2019..R2027, TFM и версии API-пакетов
+├── RevitMCP.sln
+├── deploy-addin.ps1           # Сборка и деплой плагина
+├── build-installer.ps1        # Дистрибутив и установщик Inno Setup
+├── installer/RevitMCP.iss
+├── scripts/                   # Генератор манифеста релизов
+├── docs/
+└── src/
+    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTO, движок Roslyn, SQLite
+    ├── RevitMCP.Plugin/       # Плагин Revit: панель активности, Named Pipe сервер, операции в модели
+    ├── RevitMCP.Cli/          # MCP stdio-сервер
+    └── RevitMCP.Updater/      # Отдельный тонкий клиент автообновлений (net48 WPF)
+```
+
+## Структура хранения данных
+
+| Путь | Содержимое |
+| :--- | :--- |
+| `%APPDATA%\Autodesk\Revit\Addins\<year>\RevitMCP.addin` | Единственный файл в папке Revit |
+| `%LocalAppData%\RevitMCP\bin\<year>\` | Сборки плагина |
+| `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
+| `%LocalAppData%\RevitMCP\bin\updater\` | `RevitMCP.Updater.exe` и `update-config.json` |
+| `%LocalAppData%\RevitMCP\models\` | SQLite BIM-Map (WAL) |
+| `%LocalAppData%\RevitMCP\knowledge\` | База знаний агента (Markdown) |
+| `%LocalAppData%\RevitMCP\sessions\` | Файлы активных сессий Revit |
+| `%LocalAppData%\RevitMCP\update-state.json` | Кэш проверки обновлений, язык и история установленных версий |
+
+---
+
+## Документация
+
+- [Living specification](docs/specs/LIVING_SPECIFICATION.md)
+- [Testing protocol](docs/specs/TESTING_PROTOCOL.md)
+- [Tool audit and roster](docs/specs/TOOLS_AUDIT_AND_ROSTER.md)
+- [Agent memory specification](docs/specs/AGENT_MEMORY_SPEC.md)
+- [Manage dimensions specification](docs/specs/MANAGE_DIMENSIONS_SPEC.md)
+- [Structural primitives](docs/specs/STRUCTURAL_PRIMITIVES.md)
+- [MCP vs generative C#](docs/architecture/MCP_VS_CSHARP_ENGINE.md)
+- [Custom install directory and storage](docs/specs/SPEC_CUSTOM_INSTALL_DIR_STORAGE.md)
+- [Deployment and cleanup](docs/guides/DEPLOYMENT_AND_CLEANUP.md)
+- [Что нового (Русский)](docs/whats-new/ru.md) | [What's new (English)](docs/whats-new/en.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE).
