@@ -19,6 +19,8 @@ Supported Revit versions: **2019–2027**.
 
 Nothing is written into the Revit installation folder: only a manifest file (`.addin`, under 1 KB) lands there. All binaries and data stay isolated in `%LocalAppData%\RevitMCP\`.
 
+Future updates are checked silently on Revit startup and offered via a non-intrusive banner and version history panel inside the **Agent Activity** pane.
+
 ---
 
 ## Connecting an AI client
@@ -67,7 +69,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 ---
 
-## MCP tools (25)
+## MCP tools (26)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -92,6 +94,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `export_view_image` | Export a view to Base64 PNG/JPEG for vision models |
 | `transform_elements` | move / rotate / copy / delete with offsets in mm and degrees |
 | `create_elements` | Walls, levels, grids, families, rooms, lines; slabs with openings, beams, columns, `area_reinforcement`, `rebar` |
+| `manage_dimensions` | Linear/chain dimensions, batch dimensioning, spot elevations, overlap detection and auto-stagger |
 | `check_intersections` | 3D solid clashes via `ElementIntersectsElementFilter` with AABB fallback, intersection volume |
 | `manage_selection` | Read and set the Revit UI selection |
 | `inspect_element_geometry` | Analytical geometry in mm: contours, openings, thicknesses, centroid |
@@ -150,7 +153,8 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 └── src/
     ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine, SQLite
     ├── RevitMCP.Plugin/       # Revit add-in: pane, Named Pipe server, model operations
-    └── RevitMCP.Cli/          # MCP stdio server
+    ├── RevitMCP.Cli/          # MCP stdio server
+    └── RevitMCP.Updater/      # Standalone thin client for OTA updates (net48 WPF)
 ```
 
 ## Storage layout
@@ -160,6 +164,7 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%APPDATA%\Autodesk\Revit\Addins\<year>\RevitMCP.addin` | the only file inside the Revit folder |
 | `%LocalAppData%\RevitMCP\bin\<year>\` | plugin assemblies |
 | `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
+| `%LocalAppData%\RevitMCP\bin\updater\` | `RevitMCP.Updater.exe` and `update-config.json` |
 | `%LocalAppData%\RevitMCP\models\` | SQLite BIM-Map (WAL) |
 | `%LocalAppData%\RevitMCP\knowledge\` | agent knowledge base (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | files of active Revit sessions |

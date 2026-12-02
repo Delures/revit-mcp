@@ -2,15 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using RevitMCP.Shared;
+using RevitMCP.Shared.Updates;
 
 namespace RevitMCP.Plugin.UI
 {
@@ -21,6 +28,10 @@ namespace RevitMCP.Plugin.UI
 
         private readonly ObservableCollection<ActivityItemViewModel> _items = new ObservableCollection<ActivityItemViewModel>();
         private UIApplication? _uiApp;
+        private FileSystemWatcher? _updateStateWatcher;
+        private DispatcherTimer? _updateDebounceTimer;
+        private bool _isPopulatingUpdatesPanel;
+        private bool _showFullHistory;
 
         public AgentActivityDockablePane()
         {
@@ -30,6 +41,8 @@ namespace RevitMCP.Plugin.UI
             {
                 ItemCountTextBlock.Text = _items.Count.ToString();
             };
+
+            InitializeUpdateWatching();
         }
 
         public void Initialize(UIApplication uiApp)
@@ -206,6 +219,344 @@ namespace RevitMCP.Plugin.UI
             {
                 // Ignore selection error if elements were deleted
             }
+        }
+
+        public void DisposeWatcher()
+        {
+            try
+            {
+                if (_updateDebounceTimer != null)
+                {
+                    _updateDebounceTimer.Stop();
+                    _updateDebounceTimer = null;
+                }
+
+                if (_updateStateWatcher != null)
+                {
+                    _updateStateWatcher.EnableRaisingEvents = false;
+                    _updateStateWatcher.Dispose();
+                    _updateStateWatcher = null;
+                }
+            }
+            catch
+            {
+                // Ignore disposal errors
+            }
+        }
+
+        private void InitializeUpdateWatching()
+        {
+            try
+            {
+                _updateDebounceTimer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(300)
+                };
+                _updateDebounceTimer.Tick += (s, e) =>
+                {
+                    _updateDebounceTimer?.Stop();
+                    RefreshUpdateUi();
+                };
+
+                string rootDir = McpStorageContext.RootDirectory;
+                _updateStateWatcher = new FileSystemWatcher(rootDir, "update-state.json")
+                {
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.CreationTime,
+                    IncludeSubdirectories = false
+                };
+
+                FileSystemEventHandler onFsEvent = (s, e) => ScheduleUpdateUiRefresh();
+                RenamedEventHandler onRenamed = (s, e) => ScheduleUpdateUiRefresh();
+                _updateStateWatcher.Changed += onFsEvent;
+                _updateStateWatcher.Created += onFsEvent;
+                _updateStateWatcher.Deleted += onFsEvent;
+                _updateStateWatcher.Renamed += onRenamed;
+                _updateStateWatcher.EnableRaisingEvents = true;
+            }
+            catch
+            {
+                // Safe no-op in design mode or restricted environments
+            }
+
+            RefreshUpdateUi();
+        }
+
+        private void ScheduleUpdateUiRefresh()
+        {
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_updateDebounceTimer != null)
+                    {
+                        _updateDebounceTimer.Stop();
+                        _updateDebounceTimer.Start();
+                    }
+                }));
+            }
+            catch
+            {
+                // Ignore if dispatcher is shutting down
+            }
+        }
+
+        private void RefreshUpdateUi()
+        {
+            try
+            {
+                string rootDir = McpStorageContext.RootDirectory;
+                UpdateConfig? config = UpdateStateStore.LoadConfig(UpdateStateStore.GetUpdaterConfigPath(rootDir));
+                UpdateState state = UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(rootDir));
+                string currentVersion = ResolveCurrentVersion(config);
+
+                AvailableUpdateInfo? available = GetValidAvailableUpdate(state, currentVersion);
+                if (available != null)
+                {
+                    UpdateBannerTextBlock.Text = $"Доступно обновление v{available.Version}";
+                    UpdateBannerButton.Visibility = System.Windows.Visibility.Visible;
+                }
+                else
+                {
+                    UpdateBannerButton.Visibility = System.Windows.Visibility.Collapsed;
+                }
+
+                bool hasUnreadApplied = state.LastAppliedUpdate != null &&
+                                        !state.LastAppliedUpdate.SeenInPane &&
+                                        string.Equals(state.LastAppliedUpdate.ToVersion, currentVersion, StringComparison.OrdinalIgnoreCase);
+
+                VersionButton.Content = hasUnreadApplied ? $"v{currentVersion} ★" : $"v{currentVersion}";
+                VersionButton.Foreground = hasUnreadApplied
+                    ? new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4EC9B0"))
+                    : new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#858585"));
+
+                if (UpdatesPanel.Visibility == System.Windows.Visibility.Visible)
+                {
+                    PopulateUpdatesPanel(rootDir, config, state, currentVersion, available);
+                }
+            }
+            catch
+            {
+                // Never break pane rendering on state read errors
+            }
+        }
+
+        private void PopulateUpdatesPanel(
+            string rootDir,
+            UpdateConfig? config,
+            UpdateState state,
+            string currentVersion,
+            AvailableUpdateInfo? available)
+        {
+            _isPopulatingUpdatesPanel = true;
+            try
+            {
+                CurrentVersionLabel.Text = $"Установлено: v{currentVersion}";
+
+                if (state.LastCheckedUtc.HasValue)
+                {
+                    DateTime local = state.LastCheckedUtc.Value.ToLocalTime();
+                    LastCheckedLabel.Text = $"Последняя проверка: {local.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)}";
+                }
+                else
+                {
+                    LastCheckedLabel.Text = "Последняя проверка: не выполнялась";
+                }
+
+                AutoCheckCheckBox.IsChecked = state.AutoCheckEnabled;
+
+                bool updaterExists = File.Exists(UpdateStateStore.GetUpdaterExePath(rootDir));
+                CheckUpdatesButton.IsEnabled = updaterExists;
+                UpdaterMissingNoteText.Visibility = updaterExists
+                    ? System.Windows.Visibility.Collapsed
+                    : System.Windows.Visibility.Visible;
+
+                if (available != null && updaterExists)
+                {
+                    InstallUpdateButton.Content = $"Обновить до v{available.Version}";
+                    InstallUpdateButton.Visibility = System.Windows.Visibility.Visible;
+                }
+                else
+                {
+                    InstallUpdateButton.Visibility = System.Windows.Visibility.Collapsed;
+                }
+
+                List<ReleaseEntry> appliedReleases = new List<ReleaseEntry>();
+                string subtitle = $"Установленная версия v{currentVersion}";
+
+                if (state.LastAppliedUpdate != null && state.LastAppliedUpdate.Releases != null && state.LastAppliedUpdate.Releases.Count > 0)
+                {
+                    appliedReleases = state.LastAppliedUpdate.Releases;
+                    if (!string.IsNullOrWhiteSpace(state.LastAppliedUpdate.FromVersion) &&
+                        !string.IsNullOrWhiteSpace(state.LastAppliedUpdate.ToVersion))
+                    {
+                        subtitle = appliedReleases.Count > 1
+                            ? $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion} ({appliedReleases.Count} верс.)"
+                            : $"Последнее обновление: v{state.LastAppliedUpdate.FromVersion} → v{state.LastAppliedUpdate.ToVersion}";
+                    }
+                }
+                else if (config?.RecentReleases != null && config.RecentReleases.Count > 0)
+                {
+                    appliedReleases = ReleaseNotesSelector.SelectRange(config.RecentReleases, null, currentVersion);
+                }
+
+                List<ReleaseEntry> fullHistory = config?.RecentReleases ?? new List<ReleaseEntry>();
+                bool hasMoreHistory = fullHistory.Count > appliedReleases.Count;
+
+                ShowAllHistoryButton.Visibility = hasMoreHistory
+                    ? System.Windows.Visibility.Visible
+                    : System.Windows.Visibility.Collapsed;
+                ShowAllHistoryButton.Content = _showFullHistory ? "Скрыть старые версии" : "Показать всю историю";
+
+                List<ReleaseEntry> displayed = (_showFullHistory && fullHistory.Count > 0) ? fullHistory : appliedReleases;
+                WhatsNewSubtitleText.Text = (_showFullHistory && fullHistory.Count > 0)
+                    ? $"История версий ({fullHistory.Count})"
+                    : subtitle;
+
+                WhatsNewItemsControl.ItemsSource = displayed;
+                NoChangelogText.Visibility = displayed.Count == 0
+                    ? System.Windows.Visibility.Visible
+                    : System.Windows.Visibility.Collapsed;
+            }
+            finally
+            {
+                _isPopulatingUpdatesPanel = false;
+            }
+        }
+
+        private static AvailableUpdateInfo? GetValidAvailableUpdate(UpdateState state, string currentVersion)
+        {
+            var avail = state.AvailableUpdate;
+            if (avail == null) return null;
+
+            if (!SemVersion.TryParse(avail.Version, out var availVer) || availVer == null)
+                return null;
+
+            if (!SemVersion.TryParse(currentVersion, out var curVer) || curVer == null)
+                return null;
+
+            if (availVer <= curVer)
+                return null;
+
+            if (!string.IsNullOrWhiteSpace(state.SkippedVersion) &&
+                SemVersion.TryParse(state.SkippedVersion, out var skipVer) &&
+                skipVer != null &&
+                availVer == skipVer)
+            {
+                return null;
+            }
+
+            return avail;
+        }
+
+        private static string ResolveCurrentVersion(UpdateConfig? config)
+        {
+            if (config != null && !string.IsNullOrWhiteSpace(config.Version))
+                return config.Version.Trim();
+
+            var asm = typeof(AgentActivityDockablePane).Assembly;
+            var infoAttr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            if (infoAttr != null && !string.IsNullOrWhiteSpace(infoAttr.InformationalVersion))
+            {
+                string v = infoAttr.InformationalVersion;
+                int plus = v.IndexOf('+');
+                return plus > 0 ? v.Substring(0, plus) : v;
+            }
+
+            return asm.GetName().Version?.ToString(3) ?? "1.0.0";
+        }
+
+        private void OnUpdateBannerClick(object sender, RoutedEventArgs e)
+        {
+            LaunchUpdater("--install");
+        }
+
+        private void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+        {
+            LaunchUpdater("--manual");
+        }
+
+        private static void LaunchUpdater(string arguments)
+        {
+            try
+            {
+                string updaterExe = UpdateStateStore.GetUpdaterExePath(McpStorageContext.RootDirectory);
+                if (!File.Exists(updaterExe))
+                    return;
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = updaterExe,
+                    Arguments = arguments,
+                    UseShellExecute = false
+                });
+            }
+            catch
+            {
+                // Ignore updater launch failures
+            }
+        }
+
+        private void OnVersionButtonClick(object sender, RoutedEventArgs e)
+        {
+            bool opening = UpdatesPanel.Visibility != System.Windows.Visibility.Visible;
+            if (opening)
+            {
+                _showFullHistory = false;
+                ActivityListBox.Visibility = System.Windows.Visibility.Collapsed;
+                UpdatesPanel.Visibility = System.Windows.Visibility.Visible;
+
+                try
+                {
+                    string rootDir = McpStorageContext.RootDirectory;
+                    string statePath = UpdateStateStore.GetStateFilePath(rootDir);
+                    UpdateState state = UpdateStateStore.LoadState(statePath);
+                    if (state.LastAppliedUpdate != null && !state.LastAppliedUpdate.SeenInPane)
+                    {
+                        state.LastAppliedUpdate.SeenInPane = true;
+                        UpdateStateStore.SaveState(statePath, state);
+                    }
+                }
+                catch
+                {
+                    // Ignore state save failure
+                }
+
+                RefreshUpdateUi();
+            }
+            else
+            {
+                UpdatesPanel.Visibility = System.Windows.Visibility.Collapsed;
+                ActivityListBox.Visibility = System.Windows.Visibility.Visible;
+            }
+        }
+
+        private void OnBackFromUpdatesClick(object sender, RoutedEventArgs e)
+        {
+            UpdatesPanel.Visibility = System.Windows.Visibility.Collapsed;
+            ActivityListBox.Visibility = System.Windows.Visibility.Visible;
+        }
+
+        private void OnAutoCheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (_isPopulatingUpdatesPanel) return;
+
+            try
+            {
+                string statePath = UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory);
+                UpdateState state = UpdateStateStore.LoadState(statePath);
+                state.AutoCheckEnabled = AutoCheckCheckBox.IsChecked == true;
+                UpdateStateStore.SaveState(statePath, state);
+            }
+            catch
+            {
+                // Ignore save errors
+            }
+        }
+
+        private void OnToggleFullHistoryClick(object sender, RoutedEventArgs e)
+        {
+            _showFullHistory = !_showFullHistory;
+            RefreshUpdateUi();
         }
     }
 

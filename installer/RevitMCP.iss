@@ -53,6 +53,9 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 ; CLI application binaries
 Source: "{#DistDir}\bin\cli\*"; DestDir: "{app}\bin\cli"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; Standalone auto-updater client
+Source: "{#DistDir}\bin\updater\*"; DestDir: "{app}\bin\updater"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+
 ; Revit Plugins for all built versions
 Source: "{#DistDir}\bin\2019\*"; DestDir: "{app}\bin\2019"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#DistDir}\bin\2020\*"; DestDir: "{app}\bin\2020"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
@@ -63,6 +66,9 @@ Source: "{#DistDir}\bin\2024\*"; DestDir: "{app}\bin\2024"; Flags: ignoreversion
 Source: "{#DistDir}\bin\2025\*"; DestDir: "{app}\bin\2025"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#DistDir}\bin\2026\*"; DestDir: "{app}\bin\2026"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#DistDir}\bin\2027\*"; DestDir: "{app}\bin\2027"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+
+[Run]
+Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--post-install"; Flags: nowait runhidden skipifdoesntexist; Check: WizardSilent
 
 [Code]
 
@@ -96,19 +102,30 @@ function InitializeSetup(): Boolean;
 begin
   Result := True;
 
-  // Kill background server CLI processes so they do not lock the files
+  // Kill background server CLI and updater processes so they do not lock the files
   KillProcess('{#McpName}.Cli.exe');
   KillProcess('RevitMCP.Cli.exe');
+  KillProcess('RevitMCP.Updater.exe');
 
-  // If Revit is running, ask the user to save the project and close it
-  while IsProcessRunning('Revit.exe') do
+  // If Revit is running: abort immediately in silent mode to avoid an infinite prompt loop,
+  // otherwise ask the user to save the project and close it.
+  if IsProcessRunning('Revit.exe') then
   begin
-    if MsgBox('Autodesk Revit is running.' + #13#10#13#10 +
-              'Please save your work and close Revit before continuing the installation.',
-              mbConfirmation, MB_OKCANCEL) = IDCANCEL then
+    if WizardSilent() then
     begin
       Result := False;
       Exit;
+    end;
+
+    while IsProcessRunning('Revit.exe') do
+    begin
+      if MsgBox('Autodesk Revit is running.' + #13#10#13#10 +
+                'Please save your work and close Revit before continuing the installation.',
+                mbConfirmation, MB_OKCANCEL) = IDCANCEL then
+      begin
+        Result := False;
+        Exit;
+      end;
     end;
   end;
 end;
@@ -118,9 +135,10 @@ function InitializeUninstall(): Boolean;
 begin
   Result := True;
 
-  // Kill background CLI processes
+  // Kill background CLI and updater processes
   KillProcess('{#McpName}.Cli.exe');
   KillProcess('RevitMCP.Cli.exe');
+  KillProcess('RevitMCP.Updater.exe');
 
   // If Revit is running, ask the user to close it
   while IsProcessRunning('Revit.exe') do
@@ -232,6 +250,9 @@ begin
 
     KeepUserData := (Answer = IDYES);
 
+    // Always remove temporary downloaded installer cache
+    DelTree(ExpandConstant('{app}\updates'), True, True, True);
+
     if not KeepUserData then
     begin
       // Remove the working data directories
@@ -240,6 +261,7 @@ begin
       DelTree(ExpandConstant('{app}\tools'), True, True, True);
       DelTree(ExpandConstant('{app}\logs'), True, True, True);
       DelTree(ExpandConstant('{app}\sessions'), True, True, True);
+      DeleteFile(ExpandConstant('{app}\update-state.json'));
       RemoveDir(ExpandConstant('{app}'));
     end;
   end;
