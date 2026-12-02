@@ -2,6 +2,11 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.2.1] - 2026-12-02
+
+- **Full RU / EN interface in Revit:** The entire Agent Activity pane — header, status bar, action cards, and selection buttons — now switches seamlessly between English and Russian with a single click in the pane header.
+- **Russian documentation:** Added a complete Russian guide (`README.ru.md`) with setup instructions for all supported AI clients.
+
 ## [1.2.0] - 2026-12-02
 
 - **Automatic updates inside Revit:** Revit MCP now quietly checks for new versions when Revit starts, without interrupting your work with pop-up windows.

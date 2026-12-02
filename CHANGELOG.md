@@ -4,6 +4,17 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-02
+
+### Added
+- `README.ru.md` with complete Russian setup, client configuration, and tools documentation, cross-linked from `README.md`.
+- Full RU/EN localization of `AgentActivityDockablePane` (header, status bar, activity feed cards, and live `RU / EN` switcher in the pane header) and Revit ribbon/pane registration.
+
+### Changed
+- Refactored WPF UI localization in `RevitMCP.Plugin` and `RevitMCP.Updater` to shared `ResourceDictionary` files (`Strings.en.xaml`, `Strings.ru.xaml`) with `{DynamicResource Loc.*}` bindings and automated key/placeholder parity tests.
+- Dynamic multi-language discovery in `scripts/generate-update-manifest.ps1` (`docs/whats-new/*.md`).
+- Simplified GitHub Releases to publish only `RevitMCP-Setup-<version>.exe` and `update-manifest.json` (removed redundant per-version zip archives).
+
 ## [1.2.0] - 2026-12-02
 
 ### Added
