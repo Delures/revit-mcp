@@ -2,7 +2,7 @@
 
 > **Version:** 1.3.0
 > **Status:** Active; describes shipped behavior
-> **Stack:** C# 12, .NET 8 (Revit 2025–2026), .NET Framework 4.8 (Revit 2020–2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
+> **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
 ---
 
@@ -74,15 +74,15 @@ Overall component interaction diagram:
 | Project | Target platform | Description |
 | :--- | :--- | :--- |
 | **`RevitMCP.Cli`** | .NET 8 (AOT / Single File) | Standalone MCP server for connecting to AI clients over `stdio`. Translates tool calls into the Revit plugin's Named Pipe. |
-| **`RevitMCP.Plugin`** | .NET 8 (Revit 2025–2026) / .NET Framework 4.8 (Revit 2020–2024) | Revit add-in that listens on a Named Pipe, dispatches tasks to the Revit API thread, and implements the model services. |
+| **`RevitMCP.Plugin`** | .NET 8 (Revit 2025-2026) / .NET 10 (Revit 2027) / .NET Framework 4.8 (Revit 2019-2024) | Revit add-in that listens on a Named Pipe, dispatches tasks to the Revit API thread, and implements the model services. |
 | **`RevitMCP.Shared`** | .NET Standard 2.0 / .NET 8 | Shared DTOs, JSON-RPC serialization protocols, request/response contracts, error codes. |
 
 ### 2.2. Build configuration and multi-targeting (`Directory.Build.props`)
 Following the architecture of the reference `Reinforcement` project:
-- Project configurations: `R2020` .. `R2026`.
+- Project configurations: `R2019` .. `R2027`.
 - `TargetFramework`:
   - `net48` for Revit 2020–2024.
-  - `net8.0-windows` for Revit 2025–2026.
+  - `net8.0-windows` for Revit 2025-2026 and `net10.0-windows` for Revit 2027.
 - Referencing the official Revit API assemblies via the `Revit_All_Main_Versions_API_x64` NuGet package (versioning `$(RevitVersion).*`), removing the build process's dependency on locally installed Revit instances.
 
 ---
@@ -151,7 +151,7 @@ namespace RevitMCP.DynamicExecution
 ```
 
 ### 3.3. Isolation and memory-leak prevention
-- **Revit 2025–2026 (.NET 8):** uses `AssemblyLoadContext(name, isCollectible: true)`. After each execution the dynamic assembly is immediately unloaded from memory (`WeakReference` + `Unload()`).
+- **Revit 2025-2026 (.NET 8) and 2027 (.NET 10):** uses `AssemblyLoadContext(name, isCollectible: true)`. After each execution the dynamic assembly is immediately unloaded from memory (`WeakReference` + `Unload()`).
 - **Revit 2020–2024 (.NET Framework 4.8):** source-code hashing (SHA-256) and caching of compiled delegates in a `ConcurrentDictionary<string, Func<...>>`. Re-running a script does not create new assemblies in the AppDomain.
 - **Error diagnostics:** on compilation or runtime errors, the call stack is mapped to the original user-code lines, allowing the LLM to fix the error instantly on the next call.
 
@@ -160,7 +160,7 @@ namespace RevitMCP.DynamicExecution
 - In all `RevitMCP.Shared` DTOs and interfaces, element IDs are strictly typed as `long`.
 - Plugin adapter:
   - Revit 2020–2023: `(long)element.Id.IntegerValue`
-  - Revit 2024–2026: `element.Id.Value`
+  - Revit 2024-2027: `element.Id.Value`
 - This eliminates bit-width overflow and failures on very large BIM models.
 
 ### 3.5. Transaction grouping and single undo (Undo / `Ctrl+Z`)
@@ -221,7 +221,7 @@ Management of projects and files.
 
 ### 4.5. `manage_instances` — Routing between multiple Revit windows
 Ensures correct behavior when the user has several Revit instances running in parallel (different versions or different projects).
-- **`list_revit_instances`**: returns a list of all running sessions (PID, Revit version 2020-2026, window title, active file path, readiness status `Ready` / `InSketchMode` / `ModalActive`).
+- **`list_revit_instances`**: returns a list of all running sessions (PID, Revit version 2019-2027, window title, active file path, readiness status `Ready` / `InSketchMode` / `ModalActive`).
 - **`select_revit_instance`**: switches the MCP server's focus to a specific Revit process (by PID or file name).
 - **Per-call `processId`**: any Revit-backed tool accepts an optional `processId`; it overrides the sticky selection for that one call and leaves the selected instance unchanged. `select_revit_instance` remains the fallback when several instances are running.
 - **`describe_tool`**: returns the description and full input schema of one or more tools (`name` or `names`), in the same shape as `tools/list`, including the optional `processId`.
@@ -370,7 +370,7 @@ So that this knowledge is **not lost between sessions**, the architecture includ
 ### 6.1. Knowledge isolation principles
 - **What is recorded in the knowledge base:**
   - Revit API technical rules (e.g. *"In Revit 2024, floors are created via Floor.Create with CurveLoop; the NewFloor method is obsolete"*).
-  - Version specifics (Revit 2020 vs 2026: `DisplayUnitType` vs `ForgeTypeId`, `IntegerValue` vs `Value` in `ElementId`).
+  - Version specifics (Revit 2020 vs 2027: `DisplayUnitType` vs `ForgeTypeId`, `IntegerValue` vs `Value` in `ElementId`).
   - Parameter and transaction quirks (e.g. *"Parameters of elements in a group cannot be edited outside group mode"*).
   - Recipes for stable C# code and common pitfalls.
 - **What is categorically NOT recorded:**
@@ -426,7 +426,7 @@ All public `RevitMCP` interfaces work **exclusively in the International System 
 
 The bidirectional `RevitUnitConverter` gateway:
 - For Revit 2020: uses `DisplayUnitType` and `UnitUtils.Convert()`.
-- For Revit 2021–2026: uses `UnitTypeId`, `ForgeTypeId`, and the modern `UnitUtils`.
+- For Revit 2021-2027: uses `UnitTypeId`, `ForgeTypeId`, and the modern `UnitUtils`.
 
 ---
 

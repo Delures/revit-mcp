@@ -7,7 +7,7 @@ param (
     [string]$McpTitle = "Revit MCP",
 
     [Parameter()]
-    [string]$AppVersion = "1.0.0",
+    [string]$AppVersion = "",
 
     [Parameter()]
     [string]$AppPublisher = "Delures",
@@ -34,6 +34,21 @@ $scriptRoot = $PSScriptRoot
 $distDir = Join-Path $scriptRoot "dist"
 $outputDir = Join-Path $scriptRoot "dist-installer"
 $issPath = Join-Path $scriptRoot "installer\RevitMCP.iss"
+
+# Keep the installer version in sync with Directory.Build.props unless overridden.
+if ([string]::IsNullOrWhiteSpace($AppVersion)) {
+    $propsPath = Join-Path $scriptRoot "Directory.Build.props"
+    if (Test-Path $propsPath) {
+        [xml]$buildProps = Get-Content $propsPath -Encoding UTF8
+        $AppVersion = @($buildProps.Project.PropertyGroup.Version) |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -First 1
+    }
+    if ([string]::IsNullOrWhiteSpace($AppVersion)) {
+        Write-Error "AppVersion was not supplied and <Version> is missing from Directory.Build.props."
+        exit 1
+    }
+}
 
 # Sanitize array parameters if passed as comma-separated strings from CLI
 $RevitYears = @($RevitYears) | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim('"', "'", " ") } | Where-Object { $_ }

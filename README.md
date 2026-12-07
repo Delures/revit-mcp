@@ -2,7 +2,7 @@
 
 English | [Русский](README.ru.md)
 
-An MCP server for Autodesk Revit, written entirely in C#. It lets an AI agent (Claude Desktop, Claude Code, Cursor, Antigravity, VS Code and other MCP clients) read the model, create elements, check clashes and run arbitrary C# code inside a running Revit session.
+An MCP server for Autodesk Revit, written entirely in C#. It lets an AI agent (Claude Desktop, Claude Code, Cursor, Antigravity, VS Code, OpenCode and other MCP clients) read the model, create elements, check clashes and run arbitrary C# code inside a running Revit session.
 
 Supported Revit versions: **2019–2027**.
 
@@ -49,6 +49,7 @@ Most clients expand `%LOCALAPPDATA%` in the `command` field. If yours does not, 
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
 | Antigravity | `%USERPROFILE%\.gemini\config\mcp_config.json` |
 | VS Code | `%APPDATA%\Code\User\mcp.json` (key `servers`) |
+| OpenCode | `%USERPROFILE%\.config\opencode\opencode.json` (key `mcp`, `type: local`) |
 | Cline / Roo Code | `%APPDATA%\Code\User\globalStorage\<extension>\settings\cline_mcp_settings.json` |
 
 Restart the client after editing the configuration: the tool list is cached at startup. Revit must be running — without it the server still answers, but model tools report "no active session".

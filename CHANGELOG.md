@@ -10,6 +10,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 ### Changed
 - The living specification now describes shipped behavior: current version, actual knowledge-base storage and lifecycle (`recall_knowledge`, `knowledge_health`, `consolidate_knowledge`), 30 tools and 268 tests; the never-implemented dynamic-tool stage was dropped.
 - `CONTRIBUTING.md` no longer quotes the 101-test snapshot; the installer example uses 1.3.0.
+- Release metadata is current: `build-installer.ps1` reads the default version from `Directory.Build.props`, the installer and issue-template examples show 1.3.0, the README lists OpenCode and the full Revit 2019-2027 range, and the GitHub description/release notes were refreshed.
 
 ## [1.3.0] - 2026-12-07
 
