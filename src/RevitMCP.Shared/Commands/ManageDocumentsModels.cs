@@ -5,11 +5,28 @@ namespace RevitMCP.Shared.Commands
 {
     public class ManageDocumentsRequest : IAgentAction
     {
-        public string Action { get; set; } = "list"; // "list", "open", "save", "save_as", "close", "sync_with_central"
+        // "list", "open", "activate", "new_project", "new_family", "save", "save_as", "close", "sync_with_central"
+        public string Action { get; set; } = "list";
         public string? FilePath { get; set; }
+
+        /// <summary>Target open document by title for activate/save/save_as/close/sync_with_central. Default: active document.</summary>
+        public string? DocumentTitle { get; set; }
+
+        /// <summary>Template file for new_project (.rte) or new_family (.rft). Optional.</summary>
+        public string? TemplatePath { get; set; }
+
+        /// <summary>Destination path for a document created by new_project/new_family. Optional; defaults to a scratch file.</summary>
+        public string? SavePath { get; set; }
+
+        /// <summary>Unit system for new_project without a template: "metric" (default) or "imperial".</summary>
+        public string? Units { get; set; }
+
         public bool? Save { get; set; }
         public string? Comment { get; set; }
         public bool ShowUi { get; set; } = true;
+
+        /// <summary>For 'open' and new_project/new_family: activate the document in the Revit UI. Null follows ShowUi for open and is true for new documents.</summary>
+        public bool? Activate { get; set; }
 
         // "open" options (backward compatible — all optional)
         public string? DetachMode { get; set; }          // "none" (default) | "preserve_worksets" | "discard_worksets"
@@ -37,6 +54,10 @@ namespace RevitMCP.Shared.Commands
         public bool Success { get; set; } = true;
         public string Action { get; set; } = string.Empty;
         public DocumentInfo? ActiveDocument { get; set; }
+
+        /// <summary>Document produced by new_project/new_family, whether or not it is active.</summary>
+        public DocumentInfo? CreatedDocument { get; set; }
+
         public List<DocumentInfo> Documents { get; set; } = new List<DocumentInfo>();
         public string? Message { get; set; }
         public string? ErrorCode { get; set; }

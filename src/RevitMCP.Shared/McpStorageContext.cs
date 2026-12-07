@@ -135,6 +135,11 @@ namespace RevitMCP.Shared
         /// </summary>
         public static string ToolsDirectory => EnsureDir(Path.Combine(RootDirectory, "tools"));
 
+        /// <summary>
+        /// Directory for temporary documents created when Revit has no open document.
+        /// </summary>
+        public static string ScratchDirectory => EnsureDir(Path.Combine(RootDirectory, "scratch"));
+
         private static string EnsureDir(string path)
         {
             if (!Directory.Exists(path))

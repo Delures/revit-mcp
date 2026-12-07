@@ -150,6 +150,9 @@ namespace RevitMCP.Shared.Scripting
                 sb.AppendLine("        public UIDocument? UIDocument => Context.UIDoc;");
                 sb.AppendLine("        public Document? Doc => Context.Doc;");
                 sb.AppendLine("        public Document? Document => Context.Doc;");
+                sb.AppendLine("        public void UseDocument(Document? doc) => Context.UseDocument(doc);");
+                sb.AppendLine("        public void AddAffectedElements(IEnumerable<long> elementIds) => Context.AddAffectedElements(elementIds);");
+                sb.AppendLine("        public void AddAffectedElements(IEnumerable<ElementId> elementIds) => Context.AddAffectedElements(elementIds);");
                 sb.AppendLine("        public T WithTransaction<T>(string name, Func<T> action) => Context.WithTransaction(name, action);");
                 sb.AppendLine("        public void WithTransaction(string name, Action action) => Context.WithTransaction(name, action);");
             }

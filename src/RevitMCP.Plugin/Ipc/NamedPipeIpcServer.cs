@@ -48,6 +48,9 @@ namespace RevitMCP.Plugin.Ipc
             // Scripting
             dispatcher.Register(new ScriptingIpcHandler(context));
 
+            // API introspection
+            dispatcher.Register(new RevitApiLookupIpcHandler(context));
+
             // Modeling
             dispatcher.Register(new CreateElementsIpcHandler(context));
             dispatcher.Register(new TransformElementsIpcHandler(context));
@@ -57,6 +60,8 @@ namespace RevitMCP.Plugin.Ipc
 
             // Analysis & Query
             dispatcher.Register(new InspectSchemaIpcHandler(context));
+            dispatcher.Register(new InspectFamilyIpcHandler(context));
+            dispatcher.Register(new FamilyParametersIpcHandler(context));
             dispatcher.Register(new QueryElementsIpcHandler(context));
             dispatcher.Register(new InspectElementGeometryIpcHandler(context));
             dispatcher.Register(new CheckIntersectionsIpcHandler(context));

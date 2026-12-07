@@ -2,6 +2,14 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.3.0] - 2026-12-07
+
+- **Family tooling for the AI:** the new `inspect_family` and `family_parameters` tools inspect an `.rfa` in one call and batch add, update, rename and remove parameters and formulas, or copy definitions from another family.
+- **Risk-free trial runs:** `execute_csharp` with `dryRun` reports the changes and before/after measurements, then rolls everything back so the model stays untouched.
+- **Start without an open document:** create a project or family straight from chat; `manage_documents` opens, activates, saves and closes documents.
+- **Real API answers and actionable errors:** `revit_api_lookup` returns signatures from the running Revit, `describe_tool` returns exact tool schemas, and failed scripts come with a diagnosis and hints.
+- **Targeted calls and formula checks:** `processId` routes a call to a specific Revit instance; formulas are validated against types and units, including Revit 2022+.
+
 ## [1.2.2] - 2026-12-03
 
 - **Formatted release notes:** What's New cards in the Revit panel and updater now render headings, bullet points, bold highlights, and inline code cleanly.

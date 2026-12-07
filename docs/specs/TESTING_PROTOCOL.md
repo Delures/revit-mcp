@@ -129,12 +129,16 @@ flowchart TD
 * **Evaluation question:** How much more convenient is this tool than `execute_csharp` for mass parameterization?
 
 #### 10. `manage_documents`
-* **Purpose:** Document lifecycle management (`list`, `open`, `save`, `save_as`, `close`, `sync_with_central`).
+* **Purpose:** Document lifecycle management (`list`, `open`, `new_project`, `new_family`, `activate`, `save`, `save_as`, `close`, `sync_with_central`).
 * **Test cases:**
-  1. `list`: checking the list of documents, paths, `isModified`, `isWorkshared` flags.
-  2. `save`: saving the active document.
-  3. Checking `sync_with_central` parameters (passing the sync comment and releasing borrowed element locks).
-* **Evaluation question:** Is the functionality sufficient for automatic nightly workflows (Sync & Close)?
+  1. `list`: checking the list of documents, paths, `isModified`, `isWorkshared` flags. With Revit running and no documents, it returns an empty list plus the recovery hint instead of an error.
+  2. Zero-document start: `new_project` with no template creates and saves a blank metric project to `%LocalAppData%\RevitMCP\scratch` and activates it; `new_family` does the same for a generic `.rft`. Repeat with explicit `templatePath` and `savePath`, and with `activate: false`.
+  3. `save`: saving the active document; `documentTitle` saving a background document.
+  4. `activate`: switching to an already-open background document; `open` on the same path activates it instead of reopening; `open{activate:false}` leaves it in the background and reports `isActive: false`.
+  5. `close` with `documentTitle`: closing a non-active document; closing the active one activates another first.
+  6. Checking `sync_with_central` parameters (passing the sync comment and releasing borrowed element locks).
+  7. No-document `execute_csharp`: with zero documents, `App.Application.NewProjectDocument(UnitSystem.Metric)` + `context.UseDocument(doc)` + `context.WithTransaction(...)` succeeds; the response's `Doc` is non-null afterwards.
+* **Evaluation question:** Is the functionality sufficient for automatic nightly workflows (Sync & Close) and for cold-start work on a fresh Revit instance?
 
 ---
 

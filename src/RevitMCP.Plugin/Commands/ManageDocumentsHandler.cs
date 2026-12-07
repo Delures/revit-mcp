@@ -7,6 +7,7 @@ using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
 using RevitMCP.Plugin.Failures;
 using RevitMCP.Plugin.Utils;
+using RevitMCP.Shared;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Scripting;
 
@@ -33,8 +34,20 @@ namespace RevitMCP.Plugin.Commands
                         ExecuteOpen(app, request, result);
                         break;
 
+                    case "new_project":
+                        ExecuteNewProject(app, request, result);
+                        break;
+
+                    case "new_family":
+                        ExecuteNewFamily(app, request, result);
+                        break;
+
+                    case "activate":
+                        ExecuteActivate(app, request, result);
+                        break;
+
                     case "save":
-                        ExecuteSave(app, result);
+                        ExecuteSave(app, request, result);
                         break;
 
                     case "save_as":
@@ -52,7 +65,7 @@ namespace RevitMCP.Plugin.Commands
                     default:
                         result.Success = false;
                         result.ErrorCode = "INVALID_ACTION";
-                        result.Message = $"Unknown action '{request.Action}'. Supported actions: list, open, save, save_as, close, sync_with_central.";
+                        result.Message = $"Unknown action '{request.Action}'. Supported actions: list, open, new_project, new_family, activate, save, save_as, close, sync_with_central.";
                         break;
                 }
             }
@@ -73,18 +86,8 @@ namespace RevitMCP.Plugin.Commands
 
             foreach (Document doc in app.Application.Documents)
             {
-                bool isActive = activeDoc != null && (doc.Equals(activeDoc) || doc.Title == activeDoc.Title);
-                var info = new DocumentInfo
-                {
-                    Title = doc.Title,
-                    PathName = doc.PathName ?? string.Empty,
-                    IsActive = isActive,
-                    IsWorkshared = doc.IsWorkshared,
-                    IsModified = doc.IsModified,
-                    IsReadOnly = doc.IsReadOnly,
-                    IsFamilyDocument = doc.IsFamilyDocument
-                };
-
+                bool isActive = SameDocument(doc, activeDoc);
+                var info = ToDocumentInfo(doc, isActive);
                 docList.Add(info);
                 if (isActive)
                 {
@@ -94,7 +97,9 @@ namespace RevitMCP.Plugin.Commands
 
             result.Documents = docList;
             result.Success = true;
-            result.Message = $"Found {docList.Count} open document(s).";
+            result.Message = docList.Count == 0
+                ? "No documents are open. Use action 'new_project', 'new_family' or 'open' to create or open one."
+                : $"Found {docList.Count} open document(s).";
         }
 
         private static void ExecuteOpen(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
@@ -113,6 +118,34 @@ namespace RevitMCP.Plugin.Commands
                 result.Success = false;
                 result.ErrorCode = "FILE_NOT_FOUND";
                 result.Message = $"File not found at path: {fullPath}";
+                return;
+            }
+
+            bool activate = request.Activate ?? request.ShowUi;
+
+            // Opening a file that is already open would fail or reload it. Treat the call as
+            // activation instead, so switching back to a background document is a single step.
+            Document? alreadyOpen = app.Application.Documents
+                .Cast<Document>()
+                .FirstOrDefault(d => !d.IsLinked && PathMatches(d, fullPath));
+
+            if (alreadyOpen != null)
+            {
+                if (activate && !TryActivateDocument(app, alreadyOpen, out string? activationError))
+                {
+                    result.Success = false;
+                    result.ErrorCode = "ACTIVATION_FAILED";
+                    result.Message = $"Document '{alreadyOpen.Title}' is already open but could not be activated: {activationError}";
+                    return;
+                }
+
+                var currentActive = app.ActiveUIDocument?.Document;
+                bool isActive = SameDocument(alreadyOpen, currentActive);
+                result.ActiveDocument = ToDocumentInfo(alreadyOpen, isActive);
+                result.Success = true;
+                result.Message = isActive
+                    ? $"Document '{alreadyOpen.Title}' is already open and active."
+                    : $"Document '{alreadyOpen.Title}' is already open.";
                 return;
             }
 
@@ -190,7 +223,7 @@ namespace RevitMCP.Plugin.Commands
                 try
                 {
                     Document openedDoc;
-                    if (request.ShowUi)
+                    if (activate)
                     {
                         var uiDoc = app.OpenAndActivateDocument(modelPath, openOptions, false);
                         openedDoc = uiDoc.Document;
@@ -200,19 +233,14 @@ namespace RevitMCP.Plugin.Commands
                         openedDoc = app.Application.OpenDocumentFile(modelPath, openOptions);
                     }
 
-                    result.ActiveDocument = new DocumentInfo
-                    {
-                        Title = openedDoc.Title,
-                        PathName = openedDoc.PathName ?? fullPath,
-                        IsActive = true,
-                        IsWorkshared = openedDoc.IsWorkshared,
-                        IsModified = openedDoc.IsModified,
-                        IsReadOnly = openedDoc.IsReadOnly,
-                        IsFamilyDocument = openedDoc.IsFamilyDocument
-                    };
+                    var currentActive = app.ActiveUIDocument?.Document;
+                    bool isActive = SameDocument(openedDoc, currentActive);
+                    result.ActiveDocument = ToDocumentInfo(openedDoc, isActive, fullPath);
 
                     result.Success = true;
-                    result.Message = $"Successfully opened document '{openedDoc.Title}'.";
+                    result.Message = isActive
+                        ? $"Successfully opened and activated document '{openedDoc.Title}'."
+                        : $"Successfully opened document '{openedDoc.Title}' in the background.";
                 }
                 finally
                 {
@@ -230,6 +258,270 @@ namespace RevitMCP.Plugin.Commands
             }
 
             result.SuppressedWarnings = suppressedWarnings;
+        }
+
+        private static void ExecuteNewProject(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
+        {
+            string? template = null;
+
+            if (!string.IsNullOrWhiteSpace(request.TemplatePath))
+            {
+                template = Path.GetFullPath(request.TemplatePath!);
+                if (!File.Exists(template))
+                {
+                    result.Success = false;
+                    result.ErrorCode = "TEMPLATE_NOT_FOUND";
+                    result.Message = $"Project template not found: {template}";
+                    return;
+                }
+            }
+            else
+            {
+                string? defaultTemplate = null;
+                try { defaultTemplate = app.Application.DefaultProjectTemplate; } catch { }
+                if (!string.IsNullOrWhiteSpace(defaultTemplate) && File.Exists(defaultTemplate))
+                {
+                    template = defaultTemplate;
+                }
+            }
+
+            Document doc;
+            try
+            {
+                doc = template != null
+                    ? app.Application.NewProjectDocument(template)
+                    : app.Application.NewProjectDocument(ResolveUnitSystem(request.Units));
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.ErrorCode = "CREATE_FAILED";
+                result.Message = $"Failed to create a new project: {ex.GetType().Name}: {ex.Message}";
+                return;
+            }
+
+            CompleteNewDocument(app, request, doc, template, "project", result);
+        }
+
+        private static void ExecuteNewFamily(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
+        {
+            string? template;
+
+            if (!string.IsNullOrWhiteSpace(request.TemplatePath))
+            {
+                template = Path.GetFullPath(request.TemplatePath!);
+                if (!File.Exists(template))
+                {
+                    result.Success = false;
+                    result.ErrorCode = "TEMPLATE_NOT_FOUND";
+                    result.Message = $"Family template not found: {template}";
+                    return;
+                }
+            }
+            else
+            {
+                template = FindDefaultFamilyTemplate(app);
+                if (template == null)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "TEMPLATE_NOT_FOUND";
+                    result.Message = "No family template (.rft) was found. Pass templatePath explicitly or install the Revit family templates.";
+                    return;
+                }
+            }
+
+            Document doc;
+            try
+            {
+                doc = app.Application.NewFamilyDocument(template);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.ErrorCode = "CREATE_FAILED";
+                result.Message = $"Failed to create a new family: {ex.GetType().Name}: {ex.Message}";
+                return;
+            }
+
+            CompleteNewDocument(app, request, doc, template, "family", result);
+        }
+
+        private static void CompleteNewDocument(
+            UIApplication app,
+            ManageDocumentsRequest request,
+            Document doc,
+            string? template,
+            string kind,
+            ManageDocumentsResult result)
+        {
+            string title = doc.Title;
+            bool activate = request.Activate ?? true;
+            string templateName = string.IsNullOrWhiteSpace(template) ? "Revit default" : Path.GetFileName(template!);
+
+            string path;
+            try
+            {
+                path = SaveNewDocument(doc, request.SavePath, kind);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.ErrorCode = "SAVE_FAILED";
+                result.Message = $"New {kind} '{title}' was created but could not be saved: {ex.GetType().Name}: {ex.Message}";
+                return;
+            }
+
+            if (!activate)
+            {
+                result.CreatedDocument = ToDocumentInfo(doc, false, path);
+                Document? currentActive = app.ActiveUIDocument?.Document;
+                result.ActiveDocument = currentActive != null ? ToDocumentInfo(currentActive, true) : null;
+                result.Success = true;
+                result.Message = $"Created new {kind} '{title}' from '{templateName}' and saved to '{path}' (left in the background).";
+                return;
+            }
+
+            // A document created in memory has no path and cannot be activated directly. Saving it
+            // and reopening through OpenAndActivateDocument is the reliable way to bring it to the UI.
+            try
+            {
+                doc.Close(false);
+                UIDocument uiDoc = app.OpenAndActivateDocument(
+                    ModelPathUtils.ConvertUserVisiblePathToModelPath(path),
+                    new OpenOptions(),
+                    false);
+
+                Document activeDoc = uiDoc.Document;
+                result.CreatedDocument = ToDocumentInfo(activeDoc, true, path);
+                result.ActiveDocument = ToDocumentInfo(activeDoc, true);
+                result.Success = true;
+                result.Message = $"Created new {kind} '{activeDoc.Title}' from '{templateName}', saved to '{path}' and activated.";
+            }
+            catch (Exception ex)
+            {
+                Document? reopened = null;
+                try
+                {
+                    reopened = app.Application.OpenDocumentFile(
+                        ModelPathUtils.ConvertUserVisiblePathToModelPath(path),
+                        new OpenOptions());
+                }
+                catch
+                {
+                    // The file exists on disk; the caller can still open it by path.
+                }
+
+                result.CreatedDocument = reopened != null
+                    ? ToDocumentInfo(reopened, false, path)
+                    : new DocumentInfo
+                    {
+                        Title = title,
+                        PathName = path,
+                        IsActive = false,
+                        IsFamilyDocument = kind == "family"
+                    };
+
+                Document? currentActive = app.ActiveUIDocument?.Document;
+                result.ActiveDocument = currentActive != null ? ToDocumentInfo(currentActive, true) : null;
+                result.Success = true;
+                result.Message = $"Created new {kind} '{title}' and saved to '{path}', but activation failed: {ex.Message}. Call action 'activate' with documentTitle '{title}'.";
+            }
+        }
+
+        private static string SaveNewDocument(Document doc, string? requestedPath, string kind)
+        {
+            string extension = kind == "family" ? ".rfa" : ".rvt";
+            string path;
+
+            if (!string.IsNullOrWhiteSpace(requestedPath))
+            {
+                path = Path.GetFullPath(requestedPath!);
+                if (!string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
+                {
+                    path = Path.ChangeExtension(path, extension);
+                }
+
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+            }
+            else
+            {
+                PruneScratchDocuments();
+                path = Path.Combine(
+                    McpStorageContext.ScratchDirectory,
+                    $"{kind}_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}{extension}");
+            }
+
+            doc.SaveAs(path, new SaveAsOptions { OverwriteExistingFile = true });
+            return path;
+        }
+
+        private static void PruneScratchDocuments()
+        {
+            try
+            {
+                DateTime cutoff = DateTime.UtcNow.AddDays(-7);
+                foreach (string file in Directory.GetFiles(McpStorageContext.ScratchDirectory, "*.*"))
+                {
+                    bool isDocument = file.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase) ||
+                                      file.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase);
+                    if (isDocument && File.GetLastWriteTimeUtc(file) < cutoff)
+                    {
+                        try { File.Delete(file); } catch { }
+                    }
+                }
+            }
+            catch
+            {
+                // Scratch cleanup is best-effort.
+            }
+        }
+
+        private static UnitSystem ResolveUnitSystem(string? units)
+        {
+            return string.Equals(units?.Trim(), "imperial", StringComparison.OrdinalIgnoreCase)
+                ? UnitSystem.Imperial
+                : UnitSystem.Metric;
+        }
+
+        private static string? FindDefaultFamilyTemplate(UIApplication app)
+        {
+            string? root = null;
+            try { root = app.Application.FamilyTemplatePath; } catch { }
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            {
+                return null;
+            }
+
+            string[] files = Directory.GetFiles(root, "*.rft", SearchOption.AllDirectories);
+            if (files.Length == 0)
+            {
+                return null;
+            }
+
+            string[] preferred =
+            {
+                "универсальная модель",
+                "типовая модель.rft",
+                "generic model.rft",
+                "metric generic model.rft",
+                "generic model"
+            };
+
+            foreach (string pattern in preferred)
+            {
+                string? match = files.FirstOrDefault(f =>
+                    Path.GetFileNameWithoutExtension(f).IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (match != null)
+                {
+                    return match;
+                }
+            }
+
+            return files.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).First();
         }
 
         private static WorksetConfiguration? BuildWorksetConfiguration(object? worksets, ModelPath modelPath)
@@ -328,18 +620,47 @@ namespace RevitMCP.Plugin.Commands
             }
         }
 
-        private static void ExecuteSave(UIApplication app, ManageDocumentsResult result)
+        private static void ExecuteActivate(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
         {
-            var doc = app.ActiveUIDocument?.Document;
-            if (doc == null)
+            if (string.IsNullOrWhiteSpace(request.DocumentTitle) && string.IsNullOrWhiteSpace(request.FilePath))
             {
                 result.Success = false;
-                result.ErrorCode = "NO_ACTIVE_DOCUMENT";
-                result.Message = "No active document open to save.";
+                result.ErrorCode = "MISSING_TARGET";
+                result.Message = "activate requires 'documentTitle' or 'filePath' to identify the open document. Call action 'list' to see open documents.";
                 return;
             }
 
-            if (doc.IsReadOnly)
+            Document? target = FindTargetDocument(app, request, allowFilePath: true);
+            if (target == null)
+            {
+                result.Success = false;
+                result.ErrorCode = "DOCUMENT_NOT_FOUND";
+                result.Message = $"Open document '{DescribeTarget(request)}' was not found. Call action 'list' to see open documents.";
+                return;
+            }
+
+            if (!TryActivateDocument(app, target, out string? activationError))
+            {
+                result.Success = false;
+                result.ErrorCode = "ACTIVATION_FAILED";
+                result.Message = $"Could not activate document '{target.Title}': {activationError}";
+                return;
+            }
+
+            Document? activeDoc = app.ActiveUIDocument?.Document;
+            result.ActiveDocument = activeDoc != null ? ToDocumentInfo(activeDoc, true) : null;
+            result.Success = true;
+            result.Message = $"Document '{target.Title}' is active.";
+        }
+
+        private static void ExecuteSave(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
+        {
+            if (!TryResolveTarget(app, request, allowFilePath: false, "save", result, out Document? doc))
+            {
+                return;
+            }
+
+            if (doc!.IsReadOnly)
             {
                 result.Success = false;
                 result.ErrorCode = "READ_ONLY";
@@ -354,12 +675,8 @@ namespace RevitMCP.Plugin.Commands
 
         private static void ExecuteSaveAs(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
         {
-            var doc = app.ActiveUIDocument?.Document;
-            if (doc == null)
+            if (!TryResolveTarget(app, request, allowFilePath: false, "save", result, out Document? doc))
             {
-                result.Success = false;
-                result.ErrorCode = "NO_ACTIVE_DOCUMENT";
-                result.Message = "No active document open to save.";
                 return;
             }
 
@@ -383,46 +700,61 @@ namespace RevitMCP.Plugin.Commands
                 OverwriteExistingFile = true
             };
 
-            doc.SaveAs(targetPath, saveAsOpts);
+            doc!.SaveAs(targetPath, saveAsOpts);
             result.Success = true;
             result.Message = $"Document '{doc.Title}' saved to '{targetPath}'.";
         }
 
         private static void ExecuteClose(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
         {
-            var doc = app.ActiveUIDocument?.Document;
-            if (doc == null)
+            if (!TryResolveTarget(app, request, allowFilePath: false, "close", result, out Document? doc))
             {
-                result.Success = false;
-                result.ErrorCode = "NO_ACTIVE_DOCUMENT";
-                result.Message = "No active document open to close.";
                 return;
             }
 
-            string title = doc.Title;
+            string title = doc!.Title;
             bool doSave = request.Save ?? false;
+            bool closingActive = SameDocument(app.ActiveUIDocument?.Document, doc);
+            string? activationNote = null;
+
+            if (closingActive)
+            {
+                // Revit expects an active document; switch to another one before closing the current.
+                Document? fallback = app.Application.Documents
+                    .Cast<Document>()
+                    .FirstOrDefault(d => !d.IsLinked && !SameDocument(d, doc));
+
+                if (fallback == null)
+                {
+                    activationNote = " No other document was open to activate.";
+                }
+                else if (!TryActivateDocument(app, fallback, out string? activationError))
+                {
+                    activationNote = $" Could not activate '{fallback.Title}' before closing: {activationError}";
+                }
+            }
 
             doc.Close(doSave);
+
+            Document? activeAfter = app.ActiveUIDocument?.Document;
+            result.ActiveDocument = activeAfter != null ? ToDocumentInfo(activeAfter, true) : null;
             result.Success = true;
-            result.Message = $"Document '{title}' closed (saved: {doSave}).";
+            result.Message = $"Document '{title}' closed (saved: {doSave})." + activationNote +
+                (activeAfter != null ? $" Active document: '{activeAfter.Title}'." : " No active document remains.");
         }
 
         private static void ExecuteSyncWithCentral(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
         {
-            var doc = app.ActiveUIDocument?.Document;
-            if (doc == null)
+            if (!TryResolveTarget(app, request, allowFilePath: false, "sync", result, out Document? doc))
             {
-                result.Success = false;
-                result.ErrorCode = "NO_ACTIVE_DOCUMENT";
-                result.Message = "No active document open to sync.";
                 return;
             }
 
-            if (!doc.IsWorkshared)
+            if (!doc!.IsWorkshared)
             {
                 result.Success = false;
                 result.ErrorCode = "NOT_WORKSHARED";
-                result.Message = "Active document is not a workshared model (cannot synchronize with central).";
+                result.Message = $"Document '{doc.Title}' is not a workshared model (cannot synchronize with central).";
                 return;
             }
 
@@ -442,6 +774,193 @@ namespace RevitMCP.Plugin.Commands
             doc.SynchronizeWithCentral(transactOpts, syncOpts);
             result.Success = true;
             result.Message = $"Successfully synchronized '{doc.Title}' with central model.";
+        }
+
+        private static bool TryResolveTarget(
+            UIApplication app,
+            ManageDocumentsRequest request,
+            bool allowFilePath,
+            string verb,
+            ManageDocumentsResult result,
+            out Document? doc)
+        {
+            doc = FindTargetDocument(app, request, allowFilePath);
+            if (doc != null)
+            {
+                return true;
+            }
+
+            result.Success = false;
+            if (!string.IsNullOrWhiteSpace(request.DocumentTitle))
+            {
+                result.ErrorCode = "DOCUMENT_NOT_FOUND";
+                result.Message = $"Open document '{request.DocumentTitle}' was not found. Call action 'list' to see open documents.";
+            }
+            else
+            {
+                result.ErrorCode = "NO_ACTIVE_DOCUMENT";
+                result.Message = $"No active document open to {verb}.";
+            }
+
+            return false;
+        }
+
+        private static Document? FindTargetDocument(UIApplication app, ManageDocumentsRequest request, bool allowFilePath)
+        {
+            if (!string.IsNullOrWhiteSpace(request.DocumentTitle))
+            {
+                string title = request.DocumentTitle!.Trim();
+                return app.Application.Documents
+                    .Cast<Document>()
+                    .FirstOrDefault(d => !d.IsLinked && string.Equals(d.Title?.Trim(), title, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (allowFilePath && !string.IsNullOrWhiteSpace(request.FilePath))
+            {
+                string fullPath;
+                try
+                {
+                    fullPath = Path.GetFullPath(request.FilePath!);
+                }
+                catch
+                {
+                    return null;
+                }
+
+                return app.Application.Documents
+                    .Cast<Document>()
+                    .FirstOrDefault(d => !d.IsLinked && PathMatches(d, fullPath));
+            }
+
+            return app.ActiveUIDocument?.Document;
+        }
+
+        private static bool TryActivateDocument(UIApplication app, Document target, out string? error)
+        {
+            if (SameDocument(app.ActiveUIDocument?.Document, target))
+            {
+                error = null;
+                return true;
+            }
+
+            ModelPath? modelPath = GetDocumentModelPath(target);
+            if (modelPath == null)
+            {
+                error = "the document has no saved file path or cloud path (it has never been saved). Save it first with save_as.";
+                return false;
+            }
+
+            try
+            {
+                // Revit activates an already-open document when its path is passed here.
+                UIDocument activated = app.OpenAndActivateDocument(modelPath, new OpenOptions(), false);
+                if (SameDocument(activated?.Document, target))
+                {
+                    error = null;
+                    return true;
+                }
+
+                error = $"Revit activated '{activated?.Document?.Title ?? "<unknown>"}' instead.";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                error = $"{ex.GetType().Name}: {ex.Message}";
+                return false;
+            }
+        }
+
+        private static ModelPath? GetDocumentModelPath(Document doc)
+        {
+            try
+            {
+                if (doc.IsModelInCloud)
+                {
+                    ModelPath? cloudPath = doc.GetCloudModelPath();
+                    if (cloudPath != null)
+                    {
+                        return cloudPath;
+                    }
+                }
+            }
+            catch
+            {
+                // Detached or locally opened models may not expose a cloud path.
+            }
+
+            if (string.IsNullOrWhiteSpace(doc.PathName))
+            {
+                return null;
+            }
+
+            try
+            {
+                return ModelPathUtils.ConvertUserVisiblePathToModelPath(doc.PathName);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool SameDocument(Document? left, Document? right)
+        {
+            if (left == null || right == null)
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(left, right) || left.Equals(right))
+            {
+                return true;
+            }
+
+            // Document wrappers are not guaranteed to be reference-equal between API calls.
+            return PathMatches(left, right.PathName);
+        }
+
+        private static bool PathMatches(Document doc, string? fullPath)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath) || string.IsNullOrWhiteSpace(doc.PathName))
+            {
+                return false;
+            }
+
+            try
+            {
+                return string.Equals(
+                    Path.GetFullPath(doc.PathName),
+                    Path.GetFullPath(fullPath),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static DocumentInfo ToDocumentInfo(Document? doc, bool isActive, string? fallbackPath = null)
+        {
+            if (doc == null)
+            {
+                return new DocumentInfo();
+            }
+
+            return new DocumentInfo
+            {
+                Title = doc.Title,
+                PathName = string.IsNullOrWhiteSpace(doc.PathName) ? (fallbackPath ?? string.Empty) : doc.PathName,
+                IsActive = isActive,
+                IsWorkshared = doc.IsWorkshared,
+                IsModified = doc.IsModified,
+                IsReadOnly = doc.IsReadOnly,
+                IsFamilyDocument = doc.IsFamilyDocument
+            };
+        }
+
+        private static string DescribeTarget(ManageDocumentsRequest request)
+        {
+            return !string.IsNullOrWhiteSpace(request.DocumentTitle) ? request.DocumentTitle! : request.FilePath ?? string.Empty;
         }
     }
 }
