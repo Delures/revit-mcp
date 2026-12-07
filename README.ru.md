@@ -2,7 +2,7 @@
 
 [English](README.md) | Русский
 
-MCP-сервер для Autodesk Revit, написанный полностью на C#. Позволяет ИИ-агенту (Claude Desktop, Claude Code, Cursor, Antigravity, VS Code и другим MCP-клиентам) читать модель, создавать элементы, проверять коллизии и выполнять произвольный C#-код внутри запущенной сессии Revit.
+MCP-сервер для Autodesk Revit, написанный полностью на C#. Позволяет ИИ-агенту (Claude Desktop, Claude Code, Cursor, Antigravity, VS Code, OpenCode и другим MCP-клиентам) читать модель, создавать элементы, проверять коллизии и выполнять произвольный C#-код внутри запущенной сессии Revit.
 
 Поддерживаемые версии Revit: **2019–2027**.
 
@@ -49,6 +49,7 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
 | Antigravity | `%USERPROFILE%\.gemini\config\mcp_config.json` |
 | VS Code | `%APPDATA%\Code\User\mcp.json` (ключ `servers`) |
+| OpenCode | `%USERPROFILE%\.config\opencode\opencode.json` (ключ `mcp`, `type: local`) |
 | Cline / Roo Code | `%APPDATA%\Code\User\globalStorage\<extension>\settings\cline_mcp_settings.json` |
 
 Перезапустите клиент после редактирования конфигурации: список инструментов кэшируется при запуске. Revit должен быть запущен — без него сервер отвечает, но инструменты модели сообщают об отсутствии активной сессии.
