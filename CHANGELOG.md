@@ -2,6 +2,15 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+- Obsolete design documents that duplicated the code or the living specification: the architecture essay, deployment guide, tool roster, testing matrix, agent-memory target-state spec, dimensions work log, structural-primitives plan and custom-install design note. The living specification, the API introspection spec and the release notes remain.
+
+### Changed
+- The living specification now describes shipped behavior: current version, actual knowledge-base storage and lifecycle (`recall_knowledge`, `knowledge_health`, `consolidate_knowledge`), 30 tools and 268 tests; the never-implemented dynamic-tool stage was dropped.
+- `CONTRIBUTING.md` no longer quotes the 101-test snapshot; the installer example uses 1.3.0.
+
 ## [1.3.0] - 2026-12-07
 
 ### Added
