@@ -69,20 +69,25 @@ Restart the client after editing the configuration: the tool list is cached at s
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
 | **Dimensioning** | **`manage_dimensions`**: linear and chain dimensions, batch dimensioning, spot elevations, 2D overlap detection and `autoStagger` |
 | **Agent memory** | Self-improving Markdown knowledge base with automatic recall in `execute_csharp`, duplicate/conflict gates, outcome feedback and consolidation |
+| **API introspection** | **`revit_api_lookup`**: real signatures, overloads, `[Obsolete]` flags, enum values and documented exceptions of the running Revit version; deterministic failure diagnosis in `execute_csharp` |
 | **Auto-updates** | Silent background check on Revit startup, SHA-256 verification, in-pane update banner, multi-version changelog history and silent install on Revit exit |
 | **Clashes** | **`check_intersections`**: 3D solid intersections, volume in m³, extents |
 
 ---
 
-## MCP tools (26)
+## MCP tools (30)
 
 | Tool | Purpose |
 | :--- | :--- |
 | `ping` | Connectivity and Named Pipe latency check |
 | `list_revit_instances` | Discover running Revit processes |
-| `select_revit_instance` | Switch the active process |
-| `execute_csharp` | Compile and run C# through Roslyn with Revit API access |
+| `select_revit_instance` | Switch the active process (or pass `processId` per call) |
+| `describe_tool` | Full description and input schema of one or more tools |
+| `execute_csharp` | Compile and run C# through Roslyn with Revit API access; `dryRun` applies the code and rolls it back, reporting `changes[]` and before/after `measurements[]` |
+| `revit_api_lookup` | Reflect the running Revit API: real signatures, overloads, `[Obsolete]`, enum values and XML-documented exceptions |
 | `inspect_schema` | Categories, families, types, document parameters |
+| `inspect_family` | Family Editor snapshot: parameters (reporting, formula, shared GUID), types, dimensions with resolved references, adaptive points, reference lines, forms |
+| `family_parameters` | Batch add/update/rename/remove/copy of family parameters and formulas: shared parameters, per-type values, unit conversion, `dryRun`, all-or-nothing rollback |
 | `query_elements` | Select elements by category and AABB (mm) |
 | `record_lesson` | Store a rule or lesson in the knowledge base |
 | `query_knowledge` | Search the knowledge base |
@@ -91,7 +96,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `consolidate_knowledge` | Merge duplicates, confirm proven rules, archive dead drafts (dry run by default) |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
-| `manage_documents` | list / open / save / save_as / close / sync_with_central |
+| `manage_documents` | list / open / new_project / new_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; create the first document when none is open |
 | `get_bim_map` | Topological model snapshot from the SQLite cache |
 | `search_bim_map` | Full-text FTS5 search over elements and parameters |
 | `rebuild_bim_map` | Background re-index of the model |
@@ -125,7 +130,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 1.2.0
+.\build-installer.ps1 -AppVersion 1.3.0
 ```
 
 ### Supported Revit versions

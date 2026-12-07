@@ -12,27 +12,80 @@ namespace RevitMCP.Plugin.Scripting
     public class RevitScriptContext : IRevitScriptContext
     {
         private readonly UIApplication _app;
+        private readonly bool _dryRun;
         private readonly List<string> _logs = new List<string>();
         private readonly List<long> _affectedElementIds = new List<long>();
         private readonly List<WarningRecord> _warnings = new List<WarningRecord>();
         private readonly List<CapturedDialogRecord> _capturedDialogs = new List<CapturedDialogRecord>();
+        private readonly List<ScriptChangeRecord> _dryRunChanges = new List<ScriptChangeRecord>();
+        private readonly List<ScriptMeasurement> _dryRunMeasurements = new List<ScriptMeasurement>();
+        private int _dryRunChangesTruncated;
+        private bool _dryRunRolledBack;
+        private int _transactionDepth;
+        private Document? _preferredDocument;
 
-        public RevitScriptContext(UIApplication app)
+        public RevitScriptContext(UIApplication app, bool dryRun = false)
         {
             _app = app ?? throw new ArgumentNullException(nameof(app));
+            _dryRun = dryRun;
         }
 
         public UIApplication App => _app;
         public Application Application => _app.Application;
         public UIDocument? UIDoc => _app.ActiveUIDocument;
-        public Document? Doc => _app.ActiveUIDocument?.Document;
+
+        /// <summary>
+        /// Document the script works on: the active UI document, or an explicitly selected
+        /// document, or any open document when Revit has no active UI document.
+        /// </summary>
+        public Document? Doc => _app.ActiveUIDocument?.Document ?? ResolveFallbackDocument();
+
+        /// <summary>
+        /// Select the document the script works on, e.g. one created inside the script with
+        /// <c>App.Application.NewProjectDocument(...)</c>. Needed when Revit has no active
+        /// document, because a created document is not necessarily activated in the UI.
+        /// </summary>
+        public void UseDocument(Document? doc)
+        {
+            _preferredDocument = doc;
+        }
+
+        private Document? ResolveFallbackDocument()
+        {
+            if (_preferredDocument != null && _preferredDocument.IsValidObject)
+            {
+                return _preferredDocument;
+            }
+
+            try
+            {
+                foreach (Document doc in _app.Application.Documents)
+                {
+                    if (!doc.IsLinked && doc.IsValidObject)
+                    {
+                        return doc;
+                    }
+                }
+            }
+            catch
+            {
+                // Revit may be shutting down; treat as "no document".
+            }
+
+            return null;
+        }
+        public bool DryRun => _dryRun;
 
         public T WithTransaction<T>(string transactionName, Func<T> action)
         {
             if (Doc == null)
             {
-                throw new InvalidOperationException("Active document is null. Cannot start a transaction without an open document.");
+                throw new InvalidOperationException(
+                    "No document to run a transaction in. Create one with manage_documents action 'new_project' or 'new_family', open one with 'open', or call App.Application.NewProjectDocument(...) inside the script and then context.UseDocument(doc).");
             }
+
+            bool outermost = _dryRun && _transactionDepth == 0;
+            ScriptDryRunSnapshot? before = outermost ? ScriptDryRunRecorder.Capture(Doc) : null;
 
             using (var trans = new Transaction(Doc, transactionName))
             {
@@ -43,19 +96,37 @@ namespace RevitMCP.Plugin.Scripting
                 trans.SetFailureHandlingOptions(failureOptions);
 
                 trans.Start();
+                _transactionDepth++;
                 try
                 {
                     T result = action();
-                    trans.Commit();
+
+                    if (_dryRun && outermost)
+                    {
+                        CaptureDryRun(Doc, before!);
+                        if (trans.GetStatus() == TransactionStatus.Started) trans.RollBack();
+                        _dryRunRolledBack = true;
+                    }
+                    else
+                    {
+                        trans.Commit();
+                    }
+
                     return result;
                 }
                 catch
                 {
+                    if (_dryRun && outermost) CaptureDryRun(Doc, before!);
+
                     if (trans.HasStarted() && !trans.HasEnded())
                     {
                         trans.RollBack();
                     }
                     throw;
+                }
+                finally
+                {
+                    _transactionDepth--;
                 }
             }
         }
@@ -73,25 +144,47 @@ namespace RevitMCP.Plugin.Scripting
         {
             if (Doc == null)
             {
-                throw new InvalidOperationException("Active document is null. Cannot start a transaction group without an open document.");
+                throw new InvalidOperationException(
+                    "No document to group transactions in (dryRun needs one). Create one with manage_documents action 'new_project' or 'new_family', or call App.Application.NewProjectDocument(...) inside the script and then context.UseDocument(doc).");
             }
+
+            bool outermost = _dryRun && _transactionDepth == 0;
+            ScriptDryRunSnapshot? before = outermost ? ScriptDryRunRecorder.Capture(Doc) : null;
 
             using (var group = new TransactionGroup(Doc, groupName))
             {
                 group.Start();
+                _transactionDepth++;
                 try
                 {
                     T result = action();
-                    group.Assimilate();
+
+                    if (_dryRun && outermost)
+                    {
+                        CaptureDryRun(Doc, before!);
+                        if (group.GetStatus() == TransactionStatus.Started) group.RollBack();
+                        _dryRunRolledBack = true;
+                    }
+                    else
+                    {
+                        group.Assimilate();
+                    }
+
                     return result;
                 }
                 catch
                 {
+                    if (_dryRun && outermost) CaptureDryRun(Doc, before!);
+
                     if (group.HasStarted() && !group.HasEnded())
                     {
                         group.RollBack();
                     }
                     throw;
+                }
+                finally
+                {
+                    _transactionDepth--;
                 }
             }
         }
@@ -103,6 +196,50 @@ namespace RevitMCP.Plugin.Scripting
                 action();
                 return true;
             });
+        }
+
+        /// <summary>
+        /// Copy the dry-run evidence into the response. Called by the IPC handler after the script
+        /// returns; a read-only script legitimately has no changes and leaves rolledBack null.
+        /// </summary>
+        public void AttachDryRunReport(ExecuteScriptResult result)
+        {
+            if (result == null || !_dryRun) return;
+
+            result.DryRun = true;
+            if (_dryRunRolledBack) result.RolledBack = true;
+            if (_dryRunChanges.Count > 0) result.Changes = new List<ScriptChangeRecord>(_dryRunChanges);
+            if (_dryRunChangesTruncated > 0) result.ChangesTruncated = _dryRunChangesTruncated;
+            if (_dryRunMeasurements.Count > 0) result.Measurements = new List<ScriptMeasurement>(_dryRunMeasurements);
+
+            // The rollback removed or restored these elements, so the pane's "Select" button would
+            // select nothing. Keep the evidence in changes[]; do not advertise ids to select.
+            result.AffectedElementIds = null;
+        }
+
+        private void CaptureDryRun(Document doc, ScriptDryRunSnapshot before)
+        {
+            try
+            {
+                // Make newly created geometry measurable before the transaction is rolled back.
+                try { doc.Regenerate(); } catch { }
+
+                ScriptDryRunSnapshot after = ScriptDryRunRecorder.Capture(doc);
+
+                List<ScriptChangeRecord> changes = ScriptDryRunRecorder.BuildChanges(
+                    before, after, _affectedElementIds, out int truncated);
+
+                _dryRunChanges.Clear();
+                _dryRunChanges.AddRange(changes);
+                _dryRunChangesTruncated = truncated;
+
+                _dryRunMeasurements.Clear();
+                _dryRunMeasurements.AddRange(ScriptDryRunRecorder.BuildMeasurements(before, after));
+            }
+            catch
+            {
+                // Dry-run reporting must never replace the script's own result with a probe error.
+            }
         }
 
         public void Print(object? message)

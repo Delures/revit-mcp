@@ -72,7 +72,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageDocumentsTool : IMcpTool
     {
         public string Name => "manage_documents";
-        public string Description => "Manage Revit documents: list open documents, open .rvt/.rfa files, save, save_as, close, or synchronize with central.";
+        public string Description => "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, activate an already-open document, save, save_as, close, or synchronize with central. Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground.";
         public object InputSchema => new
         {
             type = "object",
@@ -86,13 +86,34 @@ namespace RevitMCP.Cli.Mcp.Tools
                 action = new
                 {
                     type = "string",
-                    description = "Action to perform: 'list', 'open', 'save', 'save_as', 'close', 'sync_with_central'.",
-                    @enum = new[] { "list", "open", "save", "save_as", "close", "sync_with_central" }
+                    description = "Action to perform: 'list', 'open', 'new_project', 'new_family', 'activate', 'save', 'save_as', 'close', 'sync_with_central'.",
+                    @enum = new[] { "list", "open", "new_project", "new_family", "activate", "save", "save_as", "close", "sync_with_central" }
                 },
                 filePath = new
                 {
                     type = "string",
-                    description = "File path for 'open' or 'save_as'."
+                    description = "File path for 'open' or 'save_as'; also a target selector for 'activate' (path of an already-open document)."
+                },
+                documentTitle = new
+                {
+                    type = "string",
+                    description = "Target an already-open document by title for 'activate', 'save', 'save_as', 'close', 'sync_with_central'. Default: the active document."
+                },
+                templatePath = new
+                {
+                    type = "string",
+                    description = "Template for 'new_project' (.rte) or 'new_family' (.rft). Optional: new_project uses the Revit default project template (or a metric/imperial blank project), new_family auto-selects a generic template from Application.FamilyTemplatePath."
+                },
+                savePath = new
+                {
+                    type = "string",
+                    description = "Destination for a document created by 'new_project'/'new_family'. Optional: a timestamped file in %LocalAppData%\\RevitMCP\\scratch is used."
+                },
+                units = new
+                {
+                    type = "string",
+                    description = "Unit system for 'new_project' when no template is available: 'metric' (default) or 'imperial'.",
+                    @enum = new[] { "metric", "imperial" }
                 },
                 save = new
                 {
@@ -107,7 +128,12 @@ namespace RevitMCP.Cli.Mcp.Tools
                 showUi = new
                 {
                     type = "boolean",
-                    description = "Whether to open document in Revit UI (default true)."
+                    description = "Whether to open the document in the Revit UI and activate it (default true). Prefer 'activate' to control activation explicitly."
+                },
+                activate = new
+                {
+                    type = "boolean",
+                    description = "For 'open' and 'new_project'/'new_family': bring the document to the foreground. Default follows showUi for open and is true for new documents. Opening or creating a document always saves the new document first, so it can be activated."
                 },
                 detachMode = new
                 {

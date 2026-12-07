@@ -208,18 +208,23 @@ Batch reading and writing of any element parameters.
 ### 4.4. `manage_documents` — Document lifecycle
 Management of projects and files.
 - **Actions (`action`):**
-  - `list`: list of all open documents with flags (active, in memory, modified).
-  - `open`: open a `.rvt` / `.rfa` file by path (in the background or in the UI).
-  - `save`: save the active document.
+  - `list`: list of all open documents with flags (active, in memory, modified). With no documents open it returns an empty list and a message that points to `new_project`, `new_family` and `open`.
+  - `open`: open a `.rvt` / `.rfa` file by path (in the background or in the UI). `activate: true` brings it to the foreground; the default follows `showUi`. Opening a file that is already open activates the existing document instead of reopening it, and the returned `isActive` reflects the real state.
+  - `new_project`: create a project from `templatePath` (`.rte`), from `Application.DefaultProjectTemplate`, or as a blank metric/imperial project (`units`). The document is saved to `savePath` or to a timestamped file in `%LocalAppData%\RevitMCP\scratch`, then optionally activated (`activate`, default true). The result reports `createdDocument` even when activation fails.
+  - `new_family`: create a family from `templatePath` (`.rft`) or from a generic template found under `Application.FamilyTemplatePath`; same save/activation rules as `new_project`.
+  - `activate`: make an already-open document active by `documentTitle` or `filePath`; `list` shows the titles. Documents that have never been saved have no path and cannot be activated (save them with `save_as` first).
+  - `save`: save the active document, or the one named by `documentTitle`.
   - `save_as`: save to a new path.
-  - `close`: close a document (with or without saving).
-  - `sync_with_central`: synchronize the central file, passing a sync comment.
+  - `close`: close the active document, or the one named by `documentTitle`; when the active document is being closed, another open document is activated first.
+  - `sync_with_central`: synchronize the central file, passing a sync comment; `documentTitle` selects a non-active document.
   - `export`: export a view/model to PDF, IFC, DWG, PNG (Base64 for vision models).
 
 ### 4.5. `manage_instances` — Routing between multiple Revit windows
 Ensures correct behavior when the user has several Revit instances running in parallel (different versions or different projects).
 - **`list_revit_instances`**: returns a list of all running sessions (PID, Revit version 2020-2026, window title, active file path, readiness status `Ready` / `InSketchMode` / `ModalActive`).
 - **`select_revit_instance`**: switches the MCP server's focus to a specific Revit process (by PID or file name).
+- **Per-call `processId`**: any Revit-backed tool accepts an optional `processId`; it overrides the sticky selection for that one call and leaves the selected instance unchanged. `select_revit_instance` remains the fallback when several instances are running.
+- **`describe_tool`**: returns the description and full input schema of one or more tools (`name` or `names`), in the same shape as `tools/list`, including the optional `processId`.
 - **Smart Routing (default):**
   - If **1 Revit instance** is running — connection happens automatically and seamlessly.
   - If **several instances** are running — the CLI automatically routes requests to the active window with user focus, or the AI selects the right instance by the name of the open document.
@@ -230,8 +235,11 @@ Ensures correct behavior when the user has several Revit instances running in pa
 
 ### 4.7. `execute_csharp` — Execution of arbitrary C# code
 Maximum freedom of action for complex scenarios and automations not covered by the standard tools.
-- **Parameters:** `code` (a C# code string), `arguments` (a dictionary of arbitrary arguments).
+- **Parameters:** `code` (a C# code string), `arguments` (a dictionary of arbitrary arguments), `dryRun` (apply the code and roll it back).
 - **Result:** the serialized result of the `Run()` function, console logs, execution time, or a detailed compilation/runtime error.
+- **Dry run:** the whole call runs inside a transaction group and is always rolled back, including transactions the script opens directly. The response adds `dryRun`, `rolledBack`, `changes[]` (added/modified/deleted elements; modified ids come from `AddAffectedElements`, the list is capped at 200) and `measurements[]` with before/after values: `elementCount`, `formVolume` (m³), `pathLength` (mm) and the family parameter values and formulas that changed. `changes[]`/`measurements[]` show whether anything was touched. A dry run omits `affectedElementIds` (the rollback removed or restored those elements, so the pane's Select button would select nothing); the ids stay in `changes[]`.
+- **No open document:** `context.Doc` is the active UI document, then `UseDocument(doc)` if the script selected one, then the first open non-linked document. A script can create a document itself with `App.Application.NewProjectDocument(...)` or `NewFamilyDocument(...)`, call `context.UseDocument(doc)` and only then start a transaction. `manage_documents` `new_project` / `new_family` remains the simpler path.
+- **Document lifecycle is separate:** Revit forbids opening, closing, saving or synchronizing documents while a transaction or transaction group is open. Use `manage_documents` for those actions (its handler runs without a transaction); creating a document is allowed in `execute_csharp` only outside a transaction, so `dryRun` cannot create one.
 - **Security and audit:** all executed scripts are recorded with a timestamp and agent name in `%LocalAppData%/RevitMCP/logs/audit.log`, and the DockablePane highlights the status in amber as `[Script Execution]`.
 
 ### 4.8. `manage_cache` — Cache management and space reclamation
@@ -556,7 +564,7 @@ flowchart LR
 ### Stage 3: Parameter and document manager (Completed [x])
 - [x] Bidirectional SI/Revit unit converter via `RevitUnitConverter` (length mm/m/cm/in/ft, area m2/mm2, volume m3, angles rad/deg with support for Russian and English aliases).
 - [x] Module `manage_parameters` (batch read/write by name, `BuiltInParameter`, and GUID; transactional modification with `SmartFailuresPreprocessor` warning suppression and automatic unit conversion).
-- [x] Module `manage_documents` (full lifecycle: `list`, `open`, `save`, `save_as`, `close`, `sync_with_central` with comments and rights transfer).
+- [x] Module `manage_documents` (full lifecycle: `list`, `open`, `activate`, `save`, `save_as`, `close`, `sync_with_central` with comments and rights transfer; opening an already-open document activates it, `documentTitle` targets a non-active document).
 - [x] Unit tests for the unit converter and DTOs (`Stage3Tests.cs`, 21/21 tests passing).
 
 ### Stage 4: BIM-Map subsystem and disk control (Completed [x])
@@ -656,3 +664,34 @@ flowchart LR
   - **Deferred Single-Pass Regeneration:** a strict ban on cyclic `doc.Regenerate()` calls inside rebar/element generators; a single final pass before transaction commit.
   - **Temporary suppression of background services:** silencing area/volume calculation (`AreaVolumeSettings`) and modal warnings (`FailureHandlingOptions.SetClearAfterRollback`) during batch generation.
   - **Asynchronous Long-Running Job Ticket pattern:** for heavy calculations and regenerations (>10 s), return a job ticket (`jobId`) to the client with periodic progress polling or heartbeat signals that prevent timeout-driven connection drops.
+
+### Stage 12: Revit API ground truth and failure reflection (Completed [x])
+- [x] Read-only API introspection over the assemblies loaded in the running Revit process (`RevitAPI`, `RevitAPIUI`, `RevitAPIIFC`, `RevitAPISteel`, `RevitAPIFoundation`, `RevitAPIExtData`).
+- [x] XML documentation parsing from `RevitAPI*.xml` next to the DLLs: summaries, remarks, parameter docs, returns and documented exceptions.
+- [x] New MCP tool `revit_api_lookup` (29 native tools total): exact types, `Type.Member` overloads, parameter-type filtering, misspelling candidates, `[Obsolete]` flags, enum values, inherited members and paging.
+- [x] No document, no transaction and no UI thread needed (`RequiresIdleUi = false`); lazy catalog cache per process.
+- [x] Deterministic `diagnosis` block on failed `execute_csharp`: error class, API member from the stack/compiler message, reflected signature and documented exceptions, targeted hints and a lesson draft that is never recorded automatically.
+- [x] `initialize.instructions` now direct the agent to look up unfamiliar API members instead of guessing.
+- [x] Unit tests: `RevitApiCatalogTests` and `FailureDiagnoserTests`; registry roster updated to 29 tools.
+
+### Stage 14: Family tooling (Completed [x])
+- [x] `inspect_family` - read-only structured snapshot of the active `.rfa`: parameters (data type/spec, instance, reporting, formula, shared GUID, current value), family types, dimensions with references resolved to element/`refType` and `isGeometric`, reference planes, adaptive reference points, curve elements (reference lines with point ids, arc radius) and forms (volume, surface area). One call replaces hand-written `execute_csharp` dumps; sections are independently pageable and report `counts`/`truncated`.
+- [x] `family_parameters` - batch CRUD in the Family Editor: `list`, `add` (family and shared parameters, per-type values), `update` (current type or a map of type name to value), `rename`, `set_formula` (empty string clears; static analysis first, then Revit `SetFormula` as the oracle), `remove` (dependency report for formulas and labelled dimensions, `force`), `copy` (parameter definitions from another family - open document or saved `.rfa` - with `matchBy: guid|name`, wildcard `include`/`exclude`, optional formulas, built-in/reporting parameters skipped). The whole batch runs in one transaction with `onError: rollback|continue`; `dryRun` always rolls back and returns `would_apply`; numbers are converted with `RevitUnitConverter` (`mm`, `cm`, `m`, `m2`, `m3`, `deg`).
+- [x] Formula validation shared with the CLI: tokenizer/parser for Revit syntax (units, brackets, `if/and/or/not`, arithmetic, `^`, comparisons), a ~21-row function table (the only hand-written list: the API exposes no formula grammar), dimensional rules for Length/Area/Volume/Angle/Number/YesNo, case-sensitive parameter checks with suggestions, and subexpression fragments for localizing a Revit rejection on a temporary parameter in a rolled-back `SubTransaction`. Reporting parameters only warn, because Revit allows them when their dimension references are host elements.
+- [x] Data types and parameter groups are resolved from the running Revit assembly: `ParameterType`/`BuiltInParameterGroup` on 2019-2021, `SpecTypeId`/`GroupTypeId` on 2022+; no hand-written spec lists.
+- [x] DTO contract tests for both tools; plugin builds clean on R2019-R2027.
+
+### Stage 15: `execute_csharp` dry run (Completed [x])
+- [x] `dryRun` flag on `execute_csharp`: the call runs inside a `TransactionGroup` and is always rolled back, including transactions opened directly by the script.
+- [x] `changes[]` - added/deleted elements from an id diff, modified ones from `AddAffectedElements`; class, name and category captured before the rollback; capped at 200 with `changesTruncated`.
+- [x] `measurements[]` - before/after `elementCount`, `formVolume` (m³, form solids), `pathLength` (mm, curve elements) and every changed family parameter value or formula; `changes[]`/`measurements[]` show whether anything was touched.
+- [x] DTO tests: request deserialization, result serialization/round-trip, normal calls omit the dry-run fields, tool schema exposes `dryRun`; tests 259/259.
+
+### Stage 16: Document targeting, per-call instance routing and tool discovery (Completed [x])
+- [x] `processId` on every Revit-backed tool: the schema is augmented centrally in `McpToolRegistry`, and `McpServer` routes the call through an `AsyncLocal` scope in `RevitSessionRouter`, so it overrides `select_revit_instance` for that call only. Local tools (knowledge, `revit_api_lookup`, `describe_tool`, instance listing/selection) do not get the parameter.
+- [x] `manage_documents` document targeting: `activate` by `documentTitle`/`filePath`, `open{activate}`, already-open files activate instead of reopening, the result reports the real `isActive`, `documentTitle` selects a non-active document for `save`/`save_as`/`close`/`sync_with_central`, and closing the active document activates another one first. Documents without a saved path cannot be activated.
+- [x] `describe_tool` (`name` or `names`) returns the description and full `inputSchema` in the same shape as `tools/list`, including `processId`; unknown names produce `isError` with the list.
+- [x] Zero-document operation: `manage_documents` `new_project` / `new_family` create and save the first document (`templatePath`, `savePath`, `units`), `list` explains the empty state, `execute_csharp` falls back to the first open non-linked document and exposes `context.UseDocument(doc)` for a document created inside the script. Tool descriptions and `initialize.instructions` describe the path.
+- [x] Tests: `DocumentToolingTests.cs` plus the 30-tool roster assertion; plugin builds clean on R2019-R2027, tests 268/268.
+- [x] Live verification on Revit 2021 with the KZh template: `new_project` from zero documents, dry run rolled back with `changes[]`/`measurements[]`, family parameter add/update/rename/remove/set_formula/copy, `inspect_family`, activate/save/save_as/close, `new_family` and `processId`. Fixed on the way: the dry-run recorder enumerates via `WhereElementIsNotElementType()` + `WhereElementIsElementType()` (an unfiltered collector throws on 2021 and silently produced an empty snapshot), `AddAffectedElements` is exposed as a script global, and `set_formula` blocks a type-parameter formula that references instance parameters and names them instead of surfacing Revit's opaque rejection.
+- [x] Live verification on Revit 2025 covered the 2022+ `ForgeTypeId` path and exposed namespaced AEC spec ids (`autodesk.spec.aec:length-2.0.1`) that mapped to `Other`; `FormulaDimensions.FromSpec` now handles them, so `set_formula` validates units and reports the real result type on 2022+.

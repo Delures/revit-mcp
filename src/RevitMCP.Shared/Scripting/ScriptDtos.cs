@@ -21,6 +21,15 @@ namespace RevitMCP.Shared.Scripting
 
         [JsonPropertyName("transactionName")]
         public string? TransactionName { get; set; }
+
+        /// <summary>
+        /// Apply the code and roll everything back. Every transaction opened through
+        /// <c>context.WithTransaction</c> is undone, and the plugin wraps the whole script in a
+        /// transaction group so transactions opened directly in the code are undone too.
+        /// The result still reports what would have changed.
+        /// </summary>
+        [JsonPropertyName("dryRun")]
+        public bool DryRun { get; set; }
     }
 
     public class WarningRecord
@@ -91,6 +100,37 @@ namespace RevitMCP.Shared.Scripting
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<CapturedDialogRecord>? CapturedDialogs { get; set; }
 
+        /// <summary>True when the call was requested as a dry run and its changes were rolled back.</summary>
+        [JsonPropertyName("dryRun")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool DryRun { get; set; }
+
+        /// <summary>
+        /// Dry run only: true when the enclosing transaction (or group) was rolled back.
+        /// Null when no transaction or group was opened.
+        /// </summary>
+        [JsonPropertyName("rolledBack")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? RolledBack { get; set; }
+
+        /// <summary>Dry run only: what the script would have added, modified or deleted.</summary>
+        [JsonPropertyName("changes")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ScriptChangeRecord>? Changes { get; set; }
+
+        /// <summary>Number of changes not listed because the 'changes' list is capped.</summary>
+        [JsonPropertyName("changesTruncated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ChangesTruncated { get; set; }
+
+        /// <summary>
+        /// Dry run only: element count, form volume, path length and the family parameter values
+        /// that the script would have changed.
+        /// </summary>
+        [JsonPropertyName("measurements")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ScriptMeasurement>? Measurements { get; set; }
+
         /// <summary>
         /// Knowledge envelope for this call: canonical rules, lessons that matched the code or the error,
         /// and a gap template when a failure matched nothing. Filled by the CLI layer, not by the plugin.
@@ -98,5 +138,13 @@ namespace RevitMCP.Shared.Scripting
         [JsonPropertyName("knowledge")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Knowledge.KnowledgeEnvelope? Knowledge { get; set; }
+
+        /// <summary>
+        /// Filled by the CLI layer on failure: a deterministic diagnosis, the involved API member
+        /// reflected from the running Revit version, and a lesson draft. It never changes the model.
+        /// </summary>
+        [JsonPropertyName("diagnosis")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ExecutionDiagnosis? Diagnosis { get; set; }
     }
 }

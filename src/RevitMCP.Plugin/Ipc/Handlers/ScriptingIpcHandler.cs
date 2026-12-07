@@ -41,6 +41,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
 
             string agentName = HumanFriendlyNaming.ResolveAgentName(scriptReq.AgentName);
             string summary = HumanFriendlyNaming.ResolveActivitySummary(scriptReq.ActionSummary, null, "execute_csharp");
+            if (scriptReq.DryRun) summary += " (dry run, rolled back)";
 
             string activityId = _context.DockablePane?.BeginActivity(agentName, summary) ?? string.Empty;
 
@@ -53,23 +54,53 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         _dialogManager = new SmartDialogManager(app);
                     }
 
-                    var scriptContext = new RevitScriptContext(app);
+                    var scriptContext = new RevitScriptContext(app, scriptReq.DryRun);
                     _dialogManager.SetActiveContext(scriptContext);
 
                     try
                     {
-                        if (!string.IsNullOrWhiteSpace(scriptReq.TransactionName))
+                        object? raw;
+
+                        if (scriptReq.DryRun)
+                        {
+                            // A transaction group rolls back everything, including transactions
+                            // that the script opened directly and committed inside the group.
+                            string groupName = HumanFriendlyNaming.ResolveTransactionName(scriptReq.TransactionName, "dry run");
+                            raw = scriptContext.WithTransactionGroup(groupName, () =>
+                            {
+                                // Preserve normal semantics: a supplied transactionName still opens
+                                // the enclosing transaction the script expects to run inside.
+                                if (!string.IsNullOrWhiteSpace(scriptReq.TransactionName))
+                                {
+                                    string txName = HumanFriendlyNaming.ResolveTransactionName(scriptReq.TransactionName);
+                                    return scriptContext.WithTransaction(txName, () =>
+                                    {
+                                        return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                                    });
+                                }
+
+                                return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                            });
+                        }
+                        else if (!string.IsNullOrWhiteSpace(scriptReq.TransactionName))
                         {
                             string txName = HumanFriendlyNaming.ResolveTransactionName(scriptReq.TransactionName);
-                            return scriptContext.WithTransaction(txName, () =>
+                            raw = scriptContext.WithTransaction(txName, () =>
                             {
                                 return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
                             });
                         }
                         else
                         {
-                            return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                            raw = _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
                         }
+
+                        if (raw is ExecuteScriptResult scriptResult)
+                        {
+                            scriptContext.AttachDryRunReport(scriptResult);
+                        }
+
+                        return raw;
                     }
                     finally
                     {

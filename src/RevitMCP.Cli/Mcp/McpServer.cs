@@ -24,7 +24,29 @@ namespace RevitMCP.Cli.Mcp
             "Record rules for a class of tasks, never one-off project data (element ids, coordinates, GUIDs). " +
             "Similar entries are rejected with 'needs_resolution': then pass mergeInto to update the existing entry, " +
             "or distinctReason explaining why both are needed.\n" +
-            "Before a non-trivial task, recall_knowledge with the task text returns the same ranked view on demand.";
+            "Before a non-trivial task, recall_knowledge with the task text returns the same ranked view on demand.\n" +
+            "Do not guess the Revit API. Before writing code that uses a type, member or overload you are not certain " +
+            "about, call revit_api_lookup with the API name (for example 'Wall.Create'). It reflects the assemblies " +
+            "loaded in the running Revit version and returns real signatures, [Obsolete] flags and documented exceptions.\n" +
+            "On failure, read the 'diagnosis' object in the execute_csharp result: it names the API member, its documented " +
+            "exceptions and targeted hints, and offers a lesson draft. Record the lesson only after the fix succeeds.\n" +
+            "To try a change without keeping it, call execute_csharp with dryRun=true: every transaction is rolled back " +
+            "and the result reports changes[] plus before/after measurements[] (element count, form volume, path length, " +
+            "changed parameter values and formulas).\n" +
+            "Pass processId on any tool call to target one Revit process for that call; select_revit_instance remains the " +
+            "sticky default when several instances run.\n" +
+            "manage_documents can activate an already-open document (action 'activate'), close, save or synchronize a " +
+            "specific document by documentTitle, and open with activate=true. Opening a file that is already open " +
+            "activates it instead of reopening it.\n" +
+            "Revit can run with zero documents open. manage_documents action 'list' then says so: create a document with " +
+            "'new_project' or 'new_family' (saved to %LocalAppData%\\RevitMCP\\scratch unless savePath is given), or open a " +
+            "file with 'open'. Most model tools need a document. Inside execute_csharp you can also create one with " +
+            "App.Application.NewProjectDocument(...) or NewFamilyDocument(...) and then call context.UseDocument(doc) " +
+            "before WithTransaction.\n" +
+            "If a tool's parameters are unclear, call describe_tool with name or names to get its exact schema.\n" +
+            "Document lifecycle calls (open, close, save, sync) belong in manage_documents, never inside an open " +
+            "transaction or transaction group: Revit forbids them there. Creating a document is allowed in manage_documents " +
+            "and, without an open transaction, in execute_csharp.";
 
         private readonly RevitSessionRouter _router = new();
         private readonly AgentKnowledgeManager _knowledgeManager = new();
@@ -174,7 +196,32 @@ namespace RevitMCP.Cli.Mcp
 
             try
             {
-                return await tool.ExecuteAsync(_toolContext, idValue, args, cancellationToken).ConfigureAwait(false);
+                int? requestedPid = null;
+                if (args is JsonObject argObject &&
+                    argObject.TryGetPropertyValue("processId", out JsonNode? pidNode) &&
+                    pidNode != null)
+                {
+                    try
+                    {
+                        requestedPid = pidNode.GetValue<int>();
+                    }
+                    catch
+                    {
+                        return _toolContext.FormatMcpErrorResult(idValue, "processId must be an integer (Revit process ID).");
+                    }
+
+                    if (requestedPid <= 0)
+                    {
+                        return _toolContext.FormatMcpErrorResult(idValue, "processId must be a positive Revit process ID.");
+                    }
+                }
+
+                // A per-call target overrides the sticky select_revit_instance choice for this call only.
+                IDisposable? scope = requestedPid.HasValue ? _router.UseInstance(requestedPid.Value) : null;
+                using (scope)
+                {
+                    return await tool.ExecuteAsync(_toolContext, idValue, args, cancellationToken).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {

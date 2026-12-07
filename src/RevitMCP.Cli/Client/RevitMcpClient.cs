@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Shared.BimMap;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Shared.Introspection;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Scripting;
@@ -105,6 +106,32 @@ namespace RevitMCP.Cli.Client
             if (response.Result == null) return new InspectSchemaResult();
             string json = JsonSerializer.Serialize(response.Result);
             return JsonSerializer.Deserialize<InspectSchemaResult>(json) ?? new InspectSchemaResult();
+        }
+
+        public async Task<InspectFamilyResult> InspectFamilyAsync(InspectFamilyRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("inspect_family", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"inspect_family failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new InspectFamilyResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<InspectFamilyResult>(json) ?? new InspectFamilyResult();
+        }
+
+        public async Task<FamilyParametersResult> FamilyParametersAsync(FamilyParametersRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("family_parameters", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"family_parameters failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new FamilyParametersResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<FamilyParametersResult>(json) ?? new FamilyParametersResult();
         }
 
         public async Task<QueryElementsResult> QueryElementsAsync(QueryElementsRequest request, CancellationToken cancellationToken = default)
@@ -300,6 +327,20 @@ namespace RevitMCP.Cli.Client
             if (response.Result == null) return new ExportScheduleResult();
             string json = JsonSerializer.Serialize(response.Result);
             return JsonSerializer.Deserialize<ExportScheduleResult>(json) ?? new ExportScheduleResult();
+        }
+
+        public async Task<ApiLookupResult> RevitApiLookupAsync(ApiLookupRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("revit_api_lookup", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"revit_api_lookup failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ApiLookupResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ApiLookupResult>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? new ApiLookupResult();
         }
 
         public async Task<ManageDimensionsResult> ManageDimensionsAsync(ManageDimensionsRequest request, CancellationToken cancellationToken = default)
