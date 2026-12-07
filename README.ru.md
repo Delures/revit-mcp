@@ -186,14 +186,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 ## Документация
 
 - [Living specification](docs/specs/LIVING_SPECIFICATION.md)
-- [Testing protocol](docs/specs/TESTING_PROTOCOL.md)
-- [Tool audit and roster](docs/specs/TOOLS_AUDIT_AND_ROSTER.md)
-- [Agent memory specification](docs/specs/AGENT_MEMORY_SPEC.md)
-- [Manage dimensions specification](docs/specs/MANAGE_DIMENSIONS_SPEC.md)
-- [Structural primitives](docs/specs/STRUCTURAL_PRIMITIVES.md)
-- [MCP vs generative C#](docs/architecture/MCP_VS_CSHARP_ENGINE.md)
-- [Custom install directory and storage](docs/specs/SPEC_CUSTOM_INSTALL_DIR_STORAGE.md)
-- [Deployment and cleanup](docs/guides/DEPLOYMENT_AND_CLEANUP.md)
+- [Revit API introspection](docs/specs/API_INTROSPECTION_SPEC.md)
 - [Что нового (Русский)](docs/whats-new/ru.md) | [What's new (English)](docs/whats-new/en.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)

@@ -2,7 +2,7 @@
 
 > **Document purpose:** define how the agent gets ground truth about the Revit API instead of relying on model memory.
 >
-> **Status:** implemented in `main` (Unreleased). Sections 1–3 describe the shipped behavior; section 6 lists future work.
+> **Status:** implemented in 1.3.0. Sections 1-3 describe the shipped behavior; section 6 lists future work.
 
 ---
 

@@ -1,7 +1,7 @@
-# Technical Specification (ToR): Revit MCP Server (C# Edition)
+# Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.0.0-DRAFT
-> **Status:** In review / Active development
+> **Version:** 1.3.0
+> **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025–2026), .NET Framework 4.8 (Revit 2020–2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
 ---
@@ -378,12 +378,15 @@ So that this knowledge is **not lost between sessions**, the architecture includ
 
 ### 6.2. Storage format and transparency
 - Location: `%LocalAppData%/RevitMCP/knowledge/`.
-- Format: structured **Markdown** (`revit_api_rules.md`, `csharp_patterns.md`, `version_matrix.md`).
+- Format: one **Markdown** file per lesson with YAML front matter (`topic`, `category`, `status`, `appliesWhen`, `symptoms`, `rule`, `hits`/`successes`/`failures`, `updatedAt`).
+- Statuses: `Draft`, `Confirmed`, `Canonical`, `Conflicted`, `Archived`. A rule is promoted to `Canonical` after proven successes and demoted when it repeatedly fails; conflicting rules are both withheld from recall until resolved.
 - **Advantage:** any engineer or BIM manager can open the knowledge base files at any time in plain Notepad, VS Code, or Rider, read the accumulated experience, correct the wording, remove inaccuracies, or manually write in their own verified rules.
 
 ### 6.3. Integration into the AI workflow
-- **Autonomous recording (`record_lesson`):** the AI calls the tool after successfully fixing a complex error or on a direct user instruction (*"Remember: for beams in 2024, use this approach..."*).
-- **Check before acting (`query_knowledge`):** before compiling complex C# code, the model checks the knowledge base for known pitfalls for the target category.
+- **Scoped recording (`record_lesson`):** requires `appliesWhen` or `symptoms`; a near-duplicate topic returns `needs_resolution` and must be merged or superseded instead of silently overwriting.
+- **Recall (`recall_knowledge`, `query_knowledge`):** ranks entries by scope match, symptoms and status; used before writing unfamiliar API code and after a failure.
+- **Health and consolidation (`knowledge_health`, `consolidate_knowledge`):** report duplicates, conflicts and stale drafts; consolidation is a dry run by default.
+- **Outcome feedback:** a rule that helped or misled is marked so the lifecycle counters stay honest.
 - **MCP Resource (`revit://knowledge/rules`):** accumulated rules are published as a standard MCP resource, allowing clients to automatically enrich prompt context.
 
 ---
@@ -534,7 +537,7 @@ The `FamilyInstanceDispatcher` inspects `symbol.Family.FamilyPlacementType` and 
 
 ---
 
-## 10. Development stages (Roadmap)
+## 10. Implementation history
 
 ```mermaid
 flowchart LR
@@ -565,7 +568,7 @@ flowchart LR
 - [x] Bidirectional SI/Revit unit converter via `RevitUnitConverter` (length mm/m/cm/in/ft, area m2/mm2, volume m3, angles rad/deg with support for Russian and English aliases).
 - [x] Module `manage_parameters` (batch read/write by name, `BuiltInParameter`, and GUID; transactional modification with `SmartFailuresPreprocessor` warning suppression and automatic unit conversion).
 - [x] Module `manage_documents` (full lifecycle: `list`, `open`, `activate`, `save`, `save_as`, `close`, `sync_with_central` with comments and rights transfer; opening an already-open document activates it, `documentTitle` targets a non-active document).
-- [x] Unit tests for the unit converter and DTOs (`Stage3Tests.cs`, 21/21 tests passing).
+- [x] Unit tests for the unit converter and DTOs (`Stage3Tests.cs`).
 
 ### Stage 4: BIM-Map subsystem and disk control (Completed [x])
 - [x] SQLite database (`Microsoft.Data.Sqlite`) at `%LocalAppData%/RevitMCP/models/{ProjectGuid}.db` with WAL mode, indexes, and FTS5 full-text search.
@@ -575,14 +578,14 @@ flowchart LR
 - [x] FTS5 full-text search (L2: elements, categories, families, names, marks, comments with Russian and English terms).
 - [x] Cache auto-cleanup module `CacheCleaner` (2 GB LRU limit, 30-day retention, operations `status`, `cleanup`, `purge_all`).
 - [x] MCP tools `get_bim_map`, `search_bim_map`, `rebuild_bim_map`, and `manage_cache`.
-- [x] Unit test suite `Stage4Tests.cs` (26/26 tests passing across the whole solution).
+- [x] Unit test suite `Stage4Tests.cs`.
 
 ### Stage 5: Advanced capabilities and multimodality (Completed [x])
 - [x] Tool for exporting the current or a specified view as a PNG/JPEG Base64 image (`export_view_image`) for vision analysis by multimodal LLMs.
 - [x] Element transformation (`transform_elements`: `move`, `rotate`, `copy`, `delete` with offsets in mm and angles in degrees, with warning suppression).
 - [x] Creation of basic elements (`create_elements`: walls `wall`, levels `level`, axis grids `grid`, families `family_instance` with automatic type activation, rooms `room`, model curves `model_curve`).
 - [x] Mathematical unit converter (`RevitUnitConverter`: `MmToFeet`, `FeetToMm`, `DegreesToRadians`, `RadiansToDegrees`).
-- [x] Unit test suite `Stage5Tests.cs` (33/33 tests passing across the whole solution).
+- [x] Unit test suite `Stage5Tests.cs`.
 
 ### Stage 6: Structural (RC) primitive library and multiversion support (Completed [x])
 - [x] Separation of concerns: the MCP server provides fast, reliable executive primitives in millimeters (Actuator), while the Agent holds design standards and building code rules, lap/anchorage calculations, and mesh layouts (Brain).
@@ -595,7 +598,7 @@ flowchart LR
   - `column`: creation of load-bearing columns (`OST_StructuralColumns`) with base/top constraints, offsets in mm, and a rotation angle in degrees.
   - `area_reinforcement`: creation of background reinforcement for slabs and walls by outline or BoundingBox, with top and bottom mesh spacings in mm.
   - `rebar`: creation of bar reinforcement and arrays (`Single`, `MaximumSpacing`, `FixedNumber`, `NumberWithSpacing`) along curve segments in mm.
-- [x] Unit test suite `StructuralPrimitivesTests.cs` (39/39 tests passing across the whole solution).
+- [x] Unit test suite `StructuralPrimitivesTests.cs`.
 
 ### Stage 7: Universal FamilyInstance and clean deployment structure (Completed [x])
 - [x] Implemented the universal `FamilyInstanceDispatcher` with all Revit API overloads (Unhosted, Level, Host, Face-hosted with automatic normal and geometry projection search, CurveBased, ViewBased, rotation and StructuralType) and cascading fallback.
@@ -608,7 +611,7 @@ flowchart LR
     - `%LocalAppData%/RevitMCP/knowledge/` — agent knowledge base in Markdown.
     - `%LocalAppData%/RevitMCP/sessions/` — Named Pipes connection session files.
 - [x] Automatic deployment script `deploy-addin.ps1` with cleanup of outdated subfolders and CLI build.
-- [x] Unit test suite `StructuralPrimitivesTests.cs` extended (40/40 tests passing across the whole solution).
+- [x] Unit test suite `StructuralPrimitivesTests.cs` extended.
 
 ### Stage 8: Geometric intersection and clash analysis (`check_intersections`) (Completed [x])
 - [x] Developed the `CheckIntersectionsRequest`, `ClashRecord`, `CheckIntersectionsResult` DTO model with support for:
@@ -624,7 +627,7 @@ flowchart LR
   - Precise clash volume calculation via `BooleanOperationsUtils.ExecuteBooleanOperation` (`BooleanOperationsType.Intersect`).
   - Conversion of all dimensions to millimeters and cubic meters via `RevitUnitConverter`.
 - [x] Registration in the `NamedPipeIpcServer` IPC dispatcher and the `RevitMcpClient` / `McpServer` CLI (18 native tools in total).
-- [x] Unit tests `CheckIntersectionsTests.cs` (43/43 tests passing).
+- [x] Unit tests `CheckIntersectionsTests.cs`.
 - [x] Clean build and verification for Revit 2023 (.NET 4.8) and Revit 2025 (.NET 8.0-windows), CLI publish and plugin deployment.
 
 ### Stage 9: Architecture refactoring and tool expansion pack (Completed [x])
@@ -637,7 +640,7 @@ flowchart LR
   - `inspect_element_geometry`: calculation of exact analytical geometry in mm (polygons of slab outer outlines and openings, wall and beam reference curves, column insertion points, volume and centroid of Solid bodies).
   - `visual_override`: control of visibility and graphic style in the view (transparency, line and fill colors, temporary isolation/hide, enabling 3D Solid display of rebar).
   - `export_schedule`: reading model schedule tables (`ViewSchedule`, steel takeoff schedules, room legends) into clean structured JSON.
-- [x] Unit test suite `RemainingToolsTests.cs` (101/101 tests passing across the whole solution).
+- [x] Unit test suite `RemainingToolsTests.cs`.
 - [x] Multi-target build for Revit 2023 (.NET 4.8) and Revit 2025 (.NET 8.0-windows), CLI publish and deployment to `%LocalAppData%\RevitMCP\`. Final server composition: **22 native tools**.
 
 ### Stage 10: NamedPipeIpcServer modularization and multilingual telemetry (Completed [x])
@@ -649,45 +652,31 @@ flowchart LR
 - [x] Multilingual human-readable transaction telemetry:
   - Interfaces `IAgentAction` and `IAgentTransactionAction` for passing semantic metadata in the user's language (`Russian`, `English`, `German`, etc.).
   - The `HumanFriendlyNaming` service for displaying nice, compact names in the Revit undo history (`Undo`) and the plugin activity pane.
-- [x] Unit tests `IpcDispatcherTests.cs` (87/87 tests passing).
+- [x] Unit tests `IpcDispatcherTests.cs`.
 
-### Stage 11: Self-learning tool base and asynchronous regeneration (Roadmap / In development [ ])
-- [ ] **Dynamic tool lifecycle architecture (Zero-SDK Self-Curation):**
-  - The `%APPDATA%/RevitMCP/tools/` directory:
-    - `staging/`: an incubator for drafts and one-off snippets (Level 3).
-    - `recipes/`: verified parameterized recipes of nodes and algorithms with JSON schemas (Level 2).
-    - `dynamic_handlers/`: native C# `IIpcHandler` handlers compiled into memory (Level 1).
-  - The `rebuild_dynamic_tools` tool: compilation of C# classes from `dynamic_handlers/` into Revit memory via the plugin's built-in Roslyn (`Microsoft.CodeAnalysis.CSharp`) in 200–300 ms without requiring the end user to install the .NET SDK.
-  - Autonomous agent heuristics (Self-Pruning by errors/TTL, parameterization, automatic promotion L3 -> L2 -> L1).
-- [ ] **Solving MCP timeouts and the Revit UI Thread regeneration bottleneck:**
-  - **Single-Threaded Apartment & Regeneration Bottleneck:** execution on the main Revit UI thread and prolonged geometry regeneration (`doc.Regenerate()`) block the IPC channel, causing standard MCP-client timeouts (60–120 s) to fail.
-  - **Deferred Single-Pass Regeneration:** a strict ban on cyclic `doc.Regenerate()` calls inside rebar/element generators; a single final pass before transaction commit.
-  - **Temporary suppression of background services:** silencing area/volume calculation (`AreaVolumeSettings`) and modal warnings (`FailureHandlingOptions.SetClearAfterRollback`) during batch generation.
-  - **Asynchronous Long-Running Job Ticket pattern:** for heavy calculations and regenerations (>10 s), return a job ticket (`jobId`) to the client with periodic progress polling or heartbeat signals that prevent timeout-driven connection drops.
-
-### Stage 12: Revit API ground truth and failure reflection (Completed [x])
+### Stage 11: Revit API ground truth and failure reflection (Completed [x])
 - [x] Read-only API introspection over the assemblies loaded in the running Revit process (`RevitAPI`, `RevitAPIUI`, `RevitAPIIFC`, `RevitAPISteel`, `RevitAPIFoundation`, `RevitAPIExtData`).
 - [x] XML documentation parsing from `RevitAPI*.xml` next to the DLLs: summaries, remarks, parameter docs, returns and documented exceptions.
-- [x] New MCP tool `revit_api_lookup` (29 native tools total): exact types, `Type.Member` overloads, parameter-type filtering, misspelling candidates, `[Obsolete]` flags, enum values, inherited members and paging.
+- [x] New MCP tool `revit_api_lookup` (30 native tools total): exact types, `Type.Member` overloads, parameter-type filtering, misspelling candidates, `[Obsolete]` flags, enum values, inherited members and paging.
 - [x] No document, no transaction and no UI thread needed (`RequiresIdleUi = false`); lazy catalog cache per process.
 - [x] Deterministic `diagnosis` block on failed `execute_csharp`: error class, API member from the stack/compiler message, reflected signature and documented exceptions, targeted hints and a lesson draft that is never recorded automatically.
 - [x] `initialize.instructions` now direct the agent to look up unfamiliar API members instead of guessing.
-- [x] Unit tests: `RevitApiCatalogTests` and `FailureDiagnoserTests`; registry roster updated to 29 tools.
+- [x] Unit tests: `RevitApiCatalogTests` and `FailureDiagnoserTests`.
 
-### Stage 14: Family tooling (Completed [x])
+### Stage 12: Family tooling (Completed [x])
 - [x] `inspect_family` - read-only structured snapshot of the active `.rfa`: parameters (data type/spec, instance, reporting, formula, shared GUID, current value), family types, dimensions with references resolved to element/`refType` and `isGeometric`, reference planes, adaptive reference points, curve elements (reference lines with point ids, arc radius) and forms (volume, surface area). One call replaces hand-written `execute_csharp` dumps; sections are independently pageable and report `counts`/`truncated`.
 - [x] `family_parameters` - batch CRUD in the Family Editor: `list`, `add` (family and shared parameters, per-type values), `update` (current type or a map of type name to value), `rename`, `set_formula` (empty string clears; static analysis first, then Revit `SetFormula` as the oracle), `remove` (dependency report for formulas and labelled dimensions, `force`), `copy` (parameter definitions from another family - open document or saved `.rfa` - with `matchBy: guid|name`, wildcard `include`/`exclude`, optional formulas, built-in/reporting parameters skipped). The whole batch runs in one transaction with `onError: rollback|continue`; `dryRun` always rolls back and returns `would_apply`; numbers are converted with `RevitUnitConverter` (`mm`, `cm`, `m`, `m2`, `m3`, `deg`).
 - [x] Formula validation shared with the CLI: tokenizer/parser for Revit syntax (units, brackets, `if/and/or/not`, arithmetic, `^`, comparisons), a ~21-row function table (the only hand-written list: the API exposes no formula grammar), dimensional rules for Length/Area/Volume/Angle/Number/YesNo, case-sensitive parameter checks with suggestions, and subexpression fragments for localizing a Revit rejection on a temporary parameter in a rolled-back `SubTransaction`. Reporting parameters only warn, because Revit allows them when their dimension references are host elements.
 - [x] Data types and parameter groups are resolved from the running Revit assembly: `ParameterType`/`BuiltInParameterGroup` on 2019-2021, `SpecTypeId`/`GroupTypeId` on 2022+; no hand-written spec lists.
 - [x] DTO contract tests for both tools; plugin builds clean on R2019-R2027.
 
-### Stage 15: `execute_csharp` dry run (Completed [x])
+### Stage 13: `execute_csharp` dry run (Completed [x])
 - [x] `dryRun` flag on `execute_csharp`: the call runs inside a `TransactionGroup` and is always rolled back, including transactions opened directly by the script.
 - [x] `changes[]` - added/deleted elements from an id diff, modified ones from `AddAffectedElements`; class, name and category captured before the rollback; capped at 200 with `changesTruncated`.
 - [x] `measurements[]` - before/after `elementCount`, `formVolume` (m³, form solids), `pathLength` (mm, curve elements) and every changed family parameter value or formula; `changes[]`/`measurements[]` show whether anything was touched.
-- [x] DTO tests: request deserialization, result serialization/round-trip, normal calls omit the dry-run fields, tool schema exposes `dryRun`; tests 259/259.
+- [x] DTO tests: request deserialization, result serialization/round-trip, normal calls omit the dry-run fields, tool schema exposes `dryRun`; tests 268/268.
 
-### Stage 16: Document targeting, per-call instance routing and tool discovery (Completed [x])
+### Stage 14: Document targeting, per-call instance routing and tool discovery (Completed [x])
 - [x] `processId` on every Revit-backed tool: the schema is augmented centrally in `McpToolRegistry`, and `McpServer` routes the call through an `AsyncLocal` scope in `RevitSessionRouter`, so it overrides `select_revit_instance` for that call only. Local tools (knowledge, `revit_api_lookup`, `describe_tool`, instance listing/selection) do not get the parameter.
 - [x] `manage_documents` document targeting: `activate` by `documentTitle`/`filePath`, `open{activate}`, already-open files activate instead of reopening, the result reports the real `isActive`, `documentTitle` selects a non-active document for `save`/`save_as`/`close`/`sync_with_central`, and closing the active document activates another one first. Documents without a saved path cannot be activated.
 - [x] `describe_tool` (`name` or `names`) returns the description and full `inputSchema` in the same shape as `tools/list`, including `processId`; unknown names produce `isError` with the list.
