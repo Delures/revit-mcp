@@ -1,6 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <TargetFramework>netstandard2.0</TargetFramework>
+        <!--
+            Revit 2019-2024 run on .NET Framework 4.8 and load add-ins into Revit.exe's AppDomain.
+            Some other add-ins preload their own netstandard.dll, which breaks type resolution for
+            any netstandard2.0 library ("Could not load type System.IO.Stream from netstandard").
+            Building a net48 variant keeps the plugin independent of the netstandard facade.
+            Revit 2025+ (net8/net10) and the CLI keep using netstandard2.0, which is native there.
+            Both variants live in separate bin\<Configuration>\<TFM> folders because the same
+            project is referenced from net48 and net8+ projects.
+        -->
+        <TargetFrameworks>netstandard2.0</TargetFrameworks>
+        <TargetFrameworks Condition="'$(Configuration)' == 'R2019' Or '$(Configuration)' == 'R2020' Or '$(Configuration)' == 'R2021' Or '$(Configuration)' == 'R2022' Or '$(Configuration)' == 'R2023' Or '$(Configuration)' == 'R2024'">netstandard2.0;net48</TargetFrameworks>
+        <!-- Directory.Build.props pins a single TFM for every R20xx configuration; clear it so this
+             project really builds both variants and each consumer picks the compatible one. -->
+        <TargetFramework />
+        <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
         <UseRevitApi>false</UseRevitApi>
         <UseWPF>false</UseWPF>
     </PropertyGroup>

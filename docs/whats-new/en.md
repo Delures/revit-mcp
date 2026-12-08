@@ -2,6 +2,10 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.4.1] - 2026-12-08
+
+- **Revit 2019-2024 loads reliably next to other add-ins:** the shared server library is now built for .NET Framework 4.8 instead of .NET Standard 2.0. A conflicting `netstandard.dll` loaded by another add-in could stop the Revit MCP pane from starting, which the AI client reported as a broken pipe or "no active Revit session".
+
 ## [1.4.0] - 2026-12-08
 
 - **The right Revit, every time:** `inspect_model_file` reads the release a model was saved in without opening it, and `launch_revit` starts that release when it is installed. A model saved in a newer Revit is refused with the required release named instead of Revit's opaque error.

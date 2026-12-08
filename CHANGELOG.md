@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-08
+
+### Fixed
+- **Add-in load failures on Revit 2019-2024 when other add-ins preload `netstandard.dll`** - `RevitMCP.Shared` is now built for both `netstandard2.0` and `net48` in the `R2019`-`R2024` configurations. Revit loads add-ins into its own .NET Framework AppDomain; a conflicting `netstandard.dll` loaded by another add-in made type resolution fail with `Could not load type 'System.IO.Stream' from assembly 'netstandard, Version=2.0.0.0'`, so the plugin never started its named-pipe server and the CLI reported a broken pipe. The plugin now consumes the `net48` build, while the CLI and tests keep `netstandard2.0`; Revit 2025+ is unchanged. Verified across all nine plugin configurations and the full test suite (287 tests).
+
 ## [1.4.0] - 2026-12-08
 
 ### Added

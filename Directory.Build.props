@@ -3,7 +3,7 @@
     <PropertyGroup>
         <Configurations>Debug;Release;R2019;R2020;R2021;R2022;R2023;R2024;R2025;R2026;R2027</Configurations>
         <Platforms>AnyCPU</Platforms>
-        <Version>1.4.0</Version>
+        <Version>1.4.1</Version>
         <Authors>Delures</Authors>
         <Product>Revit MCP</Product>
     </PropertyGroup>
