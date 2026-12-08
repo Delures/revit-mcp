@@ -33,7 +33,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ListRevitInstancesTool : IMcpTool
     {
         public string Name => "list_revit_instances";
-        public string Description => "List all running Revit instances with version, PID, active document, and UI status. An instance with isDocumentOpen=false is still usable: create a document with manage_documents action 'new_project'/'new_family' or open one with 'open'.";
+        public string Description => "List all running Revit instances with version, PID, active document, and UI status. Compare revitVersion with the model's savedInVersion from inspect_model_file to pick the instance that opens a file without upgrading it. An instance with isDocumentOpen=false is still usable: create a document with manage_documents action 'new_project'/'new_family' or open one with 'open'.";
         public object InputSchema => new
         {
             type = "object",

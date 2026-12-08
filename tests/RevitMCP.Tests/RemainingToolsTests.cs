@@ -209,13 +209,13 @@ namespace RevitMCP.Tests
             var registry = McpToolRegistry.CreateDefault();
             var allTools = registry.GetAllTools();
 
-            // Total 30 tools in complete roster
-            Assert.Equal(30, allTools.Count);
+            // Total 32 tools in complete roster
+            Assert.Equal(32, allTools.Count);
 
             var expectedToolNames = new[]
             {
-                // Core (4)
-                "ping", "list_revit_instances", "select_revit_instance", "execute_csharp",
+                // Core (6)
+                "ping", "list_revit_instances", "select_revit_instance", "inspect_model_file", "launch_revit", "execute_csharp",
                 // Discovery (1)
                 "describe_tool",
                 // Knowledge (5)
@@ -243,7 +243,7 @@ namespace RevitMCP.Tests
             }
 
             var schemas = registry.GetToolsListSchema();
-            Assert.Equal(30, schemas.Length);
+            Assert.Equal(32, schemas.Length);
         }
     }
 }

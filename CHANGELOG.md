@@ -4,13 +4,22 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
+### Added
+- **Version-aware opening** - new `inspect_model_file` tool reads the Revit release a `.rvt`/`.rfa`/`.rte`/`.rft` was last saved in straight from its `BasicFileInfo` stream: a small OLE compound-document reader in Shared (regular FAT and mini-stream chains, UTF-16 text at an arbitrary byte offset), so no Revit instance is needed and the model is never opened. It also returns the build stamp, worksharing flag, central path, `installedVersions` (Program Files scan plus the uninstall registry), `runningInstances`, `matchingRunningProcessId`, `matchingInstalledVersion`, `upgradeRequired`, a `recommendation` (`open_in_running_instance`, `launch_revit`, `confirm_upgrade`, `cannot_open`, `unknown_version`) and a human-readable `message`.
+- **`launch_revit` tool** - starts a requested installed release detached, verifies that the Revit MCP add-in manifest exists for it, waits for the session to register in `SessionRegistry` (default 120 s) and returns the `processId` to use with `manage_documents`; `alreadyRunning: true` when that release is already open. Missing release and missing add-in produce an error that names the installed releases.
+- **Opening guard** - `manage_documents` action `open` now reads the file header first: a model saved in a newer Revit fails with `FILE_NEWER_THAN_HOST` instead of Revit's opaque message, and a model saved in an older Revit fails with `UPGRADE_REQUIRES_CONFIRMATION` unless `allowUpgrade: true`. An upgrade is framed as a last resort that needs the user's explicit consent: the guard is a default refusal, not a hard block, and `save`/`save_as`/`sync_with_central` are not re-checked, so the rule is carried by `initialize.instructions`, the tool descriptions and both READMEs. Results report `savedInVersion`, `savedInBuild`, `openedWithUpgrade` and `versionCheckError`; unreadable headers do not block the open.
+- Tests: `ModelFileVersionTests.cs` builds synthetic compound files (mini stream and regular FAT) and covers header parsing, alignment, version comparison, installed-release discovery, the `allowUpgrade` schema and local-only registration of the two new tools (32 tools, 285 tests).
+
 ### Removed
 - Obsolete design documents that duplicated the code or the living specification: the architecture essay, deployment guide, tool roster, testing matrix, agent-memory target-state spec, dimensions work log, structural-primitives plan and custom-install design note. The living specification, the API introspection spec and the release notes remain.
 
 ### Changed
-- The living specification now describes shipped behavior: current version, actual knowledge-base storage and lifecycle (`recall_knowledge`, `knowledge_health`, `consolidate_knowledge`), 30 tools and 268 tests; the never-implemented dynamic-tool stage was dropped.
-- `CONTRIBUTING.md` no longer quotes the 101-test snapshot; the installer example uses 1.3.0.
-- Release metadata is current: `build-installer.ps1` reads the default version from `Directory.Build.props`, the installer and issue-template examples show 1.3.0, the README lists OpenCode and the full Revit 2019-2027 range, and the GitHub description/release notes were refreshed.
+- `initialize.instructions` now require `inspect_model_file` before opening a model: open it in the release it was saved in (using the matching `processId` or `launch_revit`), and never upgrade it without explicit user permission. The `manage_documents` and `list_revit_instances` descriptions say the same.
+- The living specification now describes shipped behavior: current version, actual knowledge-base storage and lifecycle (`recall_knowledge`, `knowledge_health`, `consolidate_knowledge`), 32 tools and 285 tests; the never-implemented dynamic-tool stage was dropped.
+- `CONTRIBUTING.md` no longer quotes the 101-test snapshot; the installer example uses 1.4.0.
+- Release metadata is current: `build-installer.ps1` reads the default version from `Directory.Build.props`, the installer and issue-template examples show 1.4.0, the README lists OpenCode and the full Revit 2019-2027 range, and the GitHub description/release notes were refreshed.
 
 ## [1.3.0] - 2026-12-07
 

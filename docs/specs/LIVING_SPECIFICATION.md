@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.3.0
+> **Version:** 1.4.0
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
@@ -209,7 +209,7 @@ Batch reading and writing of any element parameters.
 Management of projects and files.
 - **Actions (`action`):**
   - `list`: list of all open documents with flags (active, in memory, modified). With no documents open it returns an empty list and a message that points to `new_project`, `new_family` and `open`.
-  - `open`: open a `.rvt` / `.rfa` file by path (in the background or in the UI). `activate: true` brings it to the foreground; the default follows `showUi`. Opening a file that is already open activates the existing document instead of reopening it, and the returned `isActive` reflects the real state.
+  - `open`: open a `.rvt` / `.rfa` file by path (in the background or in the UI). `activate: true` brings it to the foreground; the default follows `showUi`. Opening a file that is already open activates the existing document instead of reopening it, and the returned `isActive` reflects the real state. The file header is read before opening: a model saved in a newer Revit is refused with `FILE_NEWER_THAN_HOST`, and a model saved in an older Revit is refused with `UPGRADE_REQUIRES_CONFIRMATION` unless `allowUpgrade: true` was set. Upgrading is a last resort that requires the user's explicit consent; the guard is a default refusal, not a hard block, and no write path (`save`, `save_as`, `sync_with_central`) re-checks the format - the consent rule lives in `initialize.instructions` and the tool descriptions. The result reports `savedInVersion`, `savedInBuild`, `openedWithUpgrade` and `versionCheckError`.
   - `new_project`: create a project from `templatePath` (`.rte`), from `Application.DefaultProjectTemplate`, or as a blank metric/imperial project (`units`). The document is saved to `savePath` or to a timestamped file in `%LocalAppData%\RevitMCP\scratch`, then optionally activated (`activate`, default true). The result reports `createdDocument` even when activation fails.
   - `new_family`: create a family from `templatePath` (`.rft`) or from a generic template found under `Application.FamilyTemplatePath`; same save/activation rules as `new_project`.
   - `activate`: make an already-open document active by `documentTitle` or `filePath`; `list` shows the titles. Documents that have never been saved have no path and cannot be activated (save them with `save_as` first).
@@ -224,6 +224,8 @@ Ensures correct behavior when the user has several Revit instances running in pa
 - **`list_revit_instances`**: returns a list of all running sessions (PID, Revit version 2019-2027, window title, active file path, readiness status `Ready` / `InSketchMode` / `ModalActive`).
 - **`select_revit_instance`**: switches the MCP server's focus to a specific Revit process (by PID or file name).
 - **Per-call `processId`**: any Revit-backed tool accepts an optional `processId`; it overrides the sticky selection for that one call and leaves the selected instance unchanged. `select_revit_instance` remains the fallback when several instances are running.
+- **`inspect_model_file`**: reads the Revit release a `.rvt`/`.rfa`/`.rte`/`.rft` was last saved in from its `BasicFileInfo` stream (OLE compound document, no Revit instance needed and the model is not opened), together with the build stamp, worksharing and central path. Returns `installedVersions`, `runningInstances`, `matchingRunningProcessId`, `matchingInstalledVersion`, `upgradeRequired`, plus `recommendation` (`open_in_running_instance`, `launch_revit`, `confirm_upgrade`, `cannot_open`, `unknown_version`) and a human-readable `message`, so the agent opens the model in the release it was saved in or reports which release is missing.
+- **`launch_revit`**: starts an installed release (`version`) detached, waits for its MCP session to register (default 120 s, 15-600) and returns the `processId` for `manage_documents`; `alreadyRunning: true` short-circuits when that release is already open. It fails with the installed list when the release is missing and when the Revit MCP add-in is not deployed for it.
 - **`describe_tool`**: returns the description and full input schema of one or more tools (`name` or `names`), in the same shape as `tools/list`, including the optional `processId`.
 - **Smart Routing (default):**
   - If **1 Revit instance** is running — connection happens automatically and seamlessly.
@@ -657,7 +659,7 @@ flowchart LR
 ### Stage 11: Revit API ground truth and failure reflection (Completed [x])
 - [x] Read-only API introspection over the assemblies loaded in the running Revit process (`RevitAPI`, `RevitAPIUI`, `RevitAPIIFC`, `RevitAPISteel`, `RevitAPIFoundation`, `RevitAPIExtData`).
 - [x] XML documentation parsing from `RevitAPI*.xml` next to the DLLs: summaries, remarks, parameter docs, returns and documented exceptions.
-- [x] New MCP tool `revit_api_lookup` (30 native tools total): exact types, `Type.Member` overloads, parameter-type filtering, misspelling candidates, `[Obsolete]` flags, enum values, inherited members and paging.
+- [x] New MCP tool `revit_api_lookup`: exact types, `Type.Member` overloads, parameter-type filtering, misspelling candidates, `[Obsolete]` flags, enum values, inherited members and paging.
 - [x] No document, no transaction and no UI thread needed (`RequiresIdleUi = false`); lazy catalog cache per process.
 - [x] Deterministic `diagnosis` block on failed `execute_csharp`: error class, API member from the stack/compiler message, reflected signature and documented exceptions, targeted hints and a lesson draft that is never recorded automatically.
 - [x] `initialize.instructions` now direct the agent to look up unfamiliar API members instead of guessing.
@@ -684,3 +686,14 @@ flowchart LR
 - [x] Tests: `DocumentToolingTests.cs` plus the 30-tool roster assertion; plugin builds clean on R2019-R2027, tests 268/268.
 - [x] Live verification on Revit 2021 with the KZh template: `new_project` from zero documents, dry run rolled back with `changes[]`/`measurements[]`, family parameter add/update/rename/remove/set_formula/copy, `inspect_family`, activate/save/save_as/close, `new_family` and `processId`. Fixed on the way: the dry-run recorder enumerates via `WhereElementIsNotElementType()` + `WhereElementIsElementType()` (an unfiltered collector throws on 2021 and silently produced an empty snapshot), `AddAffectedElements` is exposed as a script global, and `set_formula` blocks a type-parameter formula that references instance parameters and names them instead of surfacing Revit's opaque rejection.
 - [x] Live verification on Revit 2025 covered the 2022+ `ForgeTypeId` path and exposed namespaced AEC spec ids (`autodesk.spec.aec:length-2.0.1`) that mapped to `Other`; `FormulaDimensions.FromSpec` now handles them, so `set_formula` validates units and reports the real result type on 2022+.
+
+### Stage 15: Version-aware opening (Completed [x])
+- [x] `RevitFileInfoReader` + `CompoundDocumentReader` in Shared: read the `BasicFileInfo` stream of an OLE compound document without Revit. Text is UTF-16 at an arbitrary byte offset, so fields are matched at both alignments; regular FAT and mini-stream chains are supported, and failures return a reason instead of throwing.
+- [x] `inspect_model_file`: `savedInVersion`/`savedInBuild`/worksharing/central path, `installedVersions` (Program Files scan plus the uninstall registry), `runningInstances`, and `recommendation` + `message` (`open_in_running_instance`, `launch_revit`, `confirm_upgrade`, `cannot_open`, `unknown_version`).
+- [x] `launch_revit`: starts the requested installed release, checks the add-in manifest, polls `SessionRegistry` for the new session and returns its `processId`; `alreadyRunning` for an open release.
+- [x] `manage_documents` `open` guard: `FILE_NEWER_THAN_HOST`, `UPGRADE_REQUIRES_CONFIRMATION` unless `allowUpgrade: true`, result fields `savedInVersion`, `savedInBuild`, `openedWithUpgrade`, `versionCheckError`.
+- [x] `initialize.instructions`, `manage_documents`/`list_revit_instances` descriptions and both READMEs describe the flow: inspect, then open in the matching release, launch it, or report which release is missing.
+- [x] Tests: `ModelFileVersionTests.cs` builds synthetic compound files (mini stream and regular FAT) and covers parsing, alignment, version comparison, installed-release discovery, the `allowUpgrade` schema and the local-only tool registration; 285/285.
+- [x] Live check against real files: Revit 2026 template (`2026`), a 2023 project and a 2021 family read correctly through the CLI, including Cyrillic paths.
+
+

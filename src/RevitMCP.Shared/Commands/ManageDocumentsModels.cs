@@ -34,6 +34,12 @@ namespace RevitMCP.Shared.Commands
         public bool Audit { get; set; }                  // OpenOptions.Audit
         public bool? SuppressDialogs { get; set; }       // default true when detachMode != "none"
 
+        /// <summary>
+        /// For 'open': allow opening a model saved in an older Revit, which upgrades its format.
+        /// The agent must obtain explicit user permission first; false (default) refuses the upgrade.
+        /// </summary>
+        public bool? AllowUpgrade { get; set; }
+
         public string? ActionSummary { get; set; }
         public string? AgentName { get; set; }
     }
@@ -67,5 +73,17 @@ namespace RevitMCP.Shared.Commands
 
         /// <summary>Failures (warnings) suppressed during open/close via FailuresProcessing handler.</summary>
         public List<WarningRecord> SuppressedWarnings { get; set; } = new List<WarningRecord>();
+
+        /// <summary>Revit release the opened file was last saved in, read from its header before opening.</summary>
+        public string? SavedInVersion { get; set; }
+
+        /// <summary>Build stamp of the opened file, e.g. "20230510_1100(x64)".</summary>
+        public string? SavedInBuild { get; set; }
+
+        /// <summary>True when the file was saved in an older Revit and was opened with an upgrade.</summary>
+        public bool OpenedWithUpgrade { get; set; }
+
+        /// <summary>Why the file version could not be read before opening (the open itself still proceeded).</summary>
+        public string? VersionCheckError { get; set; }
     }
 }

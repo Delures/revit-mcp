@@ -9,6 +9,7 @@ using RevitMCP.Plugin.Failures;
 using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Shared.ModelFiles;
 using RevitMCP.Shared.Scripting;
 
 namespace RevitMCP.Plugin.Commands
@@ -147,6 +148,49 @@ namespace RevitMCP.Plugin.Commands
                     ? $"Document '{alreadyOpen.Title}' is already open and active."
                     : $"Document '{alreadyOpen.Title}' is already open.";
                 return;
+            }
+
+            // Version guard. Revit cannot open a model saved in a newer release at all, and opening one
+            // saved in an older release silently upgrades the format - irreversibly once the file is saved.
+            // Read the header before opening so the caller can pick the matching Revit instead.
+            string hostVersion = app.Application.VersionNumber;
+            ModelFileInfo? fileInfo = RevitFileInfoReader.TryRead(fullPath, out string? versionReadError);
+            result.SavedInVersion = fileInfo?.SavedInVersion;
+            result.SavedInBuild = fileInfo?.Build;
+
+            if (!string.IsNullOrEmpty(fileInfo?.SavedInVersion))
+            {
+                int versionComparison = RevitFileInfoReader.CompareVersions(fileInfo!.SavedInVersion, hostVersion);
+
+                if (versionComparison > 0)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "FILE_NEWER_THAN_HOST";
+                    result.Message =
+                        $"The model was saved in Revit {fileInfo.SavedInVersion}, but this Revit instance is {hostVersion} " +
+                        "and Revit cannot open a model from a newer release. Call inspect_model_file, then launch_revit " +
+                        $"with version '{fileInfo.SavedInVersion}' (or newer) and open the model in that instance.";
+                    return;
+                }
+
+                if (versionComparison < 0 && request.AllowUpgrade != true)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "UPGRADE_REQUIRES_CONFIRMATION";
+                    result.Message =
+                        $"The model was saved in Revit {fileInfo.SavedInVersion}; opening it in Revit {hostVersion} upgrades " +
+                        "the file format. This is a last resort, not a convenience: the upgrade cannot be undone once the model " +
+                        "is saved and it locks out everyone on the older release. Ask the user for explicit permission and retry " +
+                        "with allowUpgrade=true, or open the model in Revit " + fileInfo.SavedInVersion +
+                        " instead (inspect_model_file, then launch_revit).";
+                    return;
+                }
+
+                result.OpenedWithUpgrade = versionComparison < 0;
+            }
+            else
+            {
+                result.VersionCheckError = versionReadError ?? "The file version could not be read.";
             }
 
             // Resolve detach mode

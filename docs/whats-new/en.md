@@ -2,6 +2,13 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.4.0] - 2026-12-08
+
+- **The right Revit, every time:** `inspect_model_file` reads the release a model was saved in without opening it, and `launch_revit` starts that release when it is installed. A model saved in a newer Revit is refused with the required release named instead of Revit's opaque error.
+- **No accidental upgrades:** `manage_documents` refuses to open an older model in a newer Revit unless the agent passes `allowUpgrade: true`, and the agent is instructed to ask you first. An upgrade rewrites the format irreversibly and cuts off colleagues on the older release.
+- **Clear answer when a release is missing:** the tools report what the model needs and what is installed, so the agent tells you instead of improvising.
+- **Version check that never blocks a normal open:** an unreadable or unfamiliar header falls back to Revit itself.
+
 ## [1.3.0] - 2026-12-07
 
 - **Family tooling for the AI:** the new `inspect_family` and `family_parameters` tools inspect an `.rfa` in one call and batch add, update, rename and remove parameters and formulas, or copy definitions from another family.
