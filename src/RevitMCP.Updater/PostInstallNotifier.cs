@@ -18,16 +18,28 @@ namespace RevitMCP.Updater
         {
             UpdateState state = LoadStateWithRetry(ctx.StateFilePath);
             string lang = UpdateLanguage.ResolveLanguage(state.PreferredLanguage);
+            InstalledVersions installed = InstalledVersionProbe.Read(ctx.RootDirectory);
+            PendingInstallRecord? marker = UpdateStateStore.LoadPendingInstall(ctx.RootDirectory);
 
-            string title = UiLocalization.Format("Loc.Notify.TitleFormat", lang, ctx.Config.McpTitle, ctx.Config.Version);
-            string message = UiLocalization.Format("Loc.Notify.SingleFormat", lang, ctx.Config.Version);
+            string title;
+            string message;
+            PendingPostInstallRecord? pending = ResolvePending(state, marker);
 
-            if (state.PendingPostInstall != null)
+            if (pending != null)
             {
-                var pending = state.PendingPostInstall;
-                string toVersion = !string.IsNullOrWhiteSpace(pending.ToVersion)
-                    ? pending.ToVersion
-                    : ctx.Config.Version;
+                string toVersion = string.IsNullOrWhiteSpace(pending.ToVersion)
+                    ? ctx.Config.Version
+                    : pending.ToVersion;
+
+                if (!installed.IsComplete(toVersion))
+                {
+                    // Keep pending-install.json and the cached installer: the next background
+                    // check will retry the installation instead of downloading it again.
+                    title = UiLocalization.Get("Loc.Updater.ErrorTitle", lang);
+                    message = UiLocalization.Format("Loc.Notify.IncompleteFormat", lang, toVersion);
+                    ShowToastBlocking(title, message, isError: true);
+                    return;
+                }
 
                 state.LastAppliedUpdate = new AppliedUpdateRecord
                 {
@@ -51,16 +63,23 @@ namespace RevitMCP.Updater
                     // Ignore state save failure during post-install
                 }
 
+                UpdateStateStore.ClearPendingInstall(ctx.RootDirectory);
+                UpdateService.CleanupUpdatesDirectory(ctx.UpdatesDirectory);
+
                 title = UiLocalization.Format("Loc.Notify.TitleFormat", lang, ctx.Config.McpTitle, toVersion);
                 int count = state.LastAppliedUpdate.Releases?.Count ?? 0;
                 message = (count > 1 && !string.IsNullOrWhiteSpace(pending.FromVersion))
                     ? UiLocalization.Format("Loc.Notify.MultiFormat", lang, pending.FromVersion, toVersion, count)
                     : UiLocalization.Format("Loc.Notify.SingleFormat", lang, toVersion);
+
+                ShowToastBlocking(title, message);
+                return;
             }
-            else if (state.AvailableUpdate != null &&
-                     SemVersion.TryParse(ctx.Config.Version, out var curVer) &&
-                     SemVersion.TryParse(state.AvailableUpdate.Version, out var availVer) &&
-                     curVer != null && availVer != null && curVer >= availVer)
+
+            if (state.AvailableUpdate != null &&
+                SemVersion.TryParse(installed.Minimum ?? ctx.Config.Version, out var curVer) &&
+                SemVersion.TryParse(state.AvailableUpdate.Version, out var availVer) &&
+                curVer != null && availVer != null && curVer >= availVer)
             {
                 state.AvailableUpdate = null;
                 try
@@ -75,14 +94,38 @@ namespace RevitMCP.Updater
 
             UpdateService.CleanupUpdatesDirectory(ctx.UpdatesDirectory);
 
+            title = UiLocalization.Format("Loc.Notify.TitleFormat", lang, ctx.Config.McpTitle, ctx.Config.Version);
+            message = UiLocalization.Format("Loc.Notify.SingleFormat", lang, ctx.Config.Version);
             ShowToastBlocking(title, message);
         }
 
-        public static void ShowToastAsync(string title, string message, bool isError = false)
+        private static PendingPostInstallRecord? ResolvePending(
+            UpdateState state,
+            PendingInstallRecord? marker)
+        {
+            if (state.PendingPostInstall != null)
+                return state.PendingPostInstall;
+
+            if (marker == null)
+                return null;
+
+            return new PendingPostInstallRecord
+            {
+                FromVersion = marker.FromVersion,
+                ToVersion = marker.ToVersion,
+                Releases = new System.Collections.Generic.List<ReleaseEntry>()
+            };
+        }
+
+        public static void ShowToastAsync(
+            string title,
+            string message,
+            bool isError = false,
+            Action? onClick = null)
         {
             try
             {
-                var thread = new Thread(() => ShowToastBlocking(title, message, isError))
+                var thread = new Thread(() => ShowToastBlocking(title, message, isError, onClick))
                 {
                     IsBackground = true
                 };
@@ -95,12 +138,17 @@ namespace RevitMCP.Updater
             }
         }
 
-        public static void ShowToastBlocking(string title, string message, bool isError = false)
+        public static void ShowToastBlocking(
+            string title,
+            string message,
+            bool isError = false,
+            Action? onClick = null)
         {
             ShowBalloonNotification(
                 title,
                 message,
-                isError ? WinForms.ToolTipIcon.Error : WinForms.ToolTipIcon.Info);
+                isError ? WinForms.ToolTipIcon.Error : WinForms.ToolTipIcon.Info,
+                onClick);
         }
 
         private static UpdateState LoadStateWithRetry(string stateFilePath)
@@ -119,7 +167,11 @@ namespace RevitMCP.Updater
             return new UpdateState();
         }
 
-        private static void ShowBalloonNotification(string title, string message, WinForms.ToolTipIcon tipIcon)
+        private static void ShowBalloonNotification(
+            string title,
+            string message,
+            WinForms.ToolTipIcon tipIcon,
+            Action? onClick)
         {
             IntPtr hIcon = IntPtr.Zero;
             Icon? customIcon = null;
@@ -154,6 +206,7 @@ namespace RevitMCP.Updater
                             timer.Stop();
                             notifyIcon.Visible = false;
                             appContext.ExitThread();
+                            TryInvoke(onClick);
                         };
 
                         timer.Start();
@@ -173,6 +226,21 @@ namespace RevitMCP.Updater
                 {
                     DestroyIcon(hIcon);
                 }
+            }
+        }
+
+        private static void TryInvoke(Action? action)
+        {
+            if (action == null)
+                return;
+
+            try
+            {
+                action();
+            }
+            catch
+            {
+                // A click handler failure must not crash the notification thread.
             }
         }
 

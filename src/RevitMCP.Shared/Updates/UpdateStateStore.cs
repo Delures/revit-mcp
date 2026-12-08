@@ -25,6 +25,9 @@ namespace RevitMCP.Shared.Updates
         public static string GetUpdatesDirectory(string rootDirectory) =>
             Path.Combine(rootDirectory, "updates");
 
+        public static string GetPendingInstallPath(string rootDirectory) =>
+            Path.Combine(rootDirectory, "pending-install.json");
+
         public static string GetUpdaterExePath(string rootDirectory) =>
             Path.Combine(rootDirectory, "bin", "updater", "RevitMCP.Updater.exe");
 
@@ -64,26 +67,80 @@ namespace RevitMCP.Shared.Updates
             }
 
             string json = JsonSerializer.Serialize(state, JsonOptions);
-            string tempPath = stateFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            WriteJsonAtomic(stateFilePath, json);
+        }
+
+        public static PendingInstallRecord? LoadPendingInstall(string rootDirectory)
+        {
+            try
+            {
+                string path = GetPendingInstallPath(rootDirectory);
+                if (!File.Exists(path))
+                    return null;
+
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(json))
+                    return null;
+
+                return JsonSerializer.Deserialize<PendingInstallRecord>(json, JsonOptions);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static void SavePendingInstall(string rootDirectory, PendingInstallRecord record)
+        {
+            if (record == null)
+                throw new ArgumentNullException(nameof(record));
+
+            string path = GetPendingInstallPath(rootDirectory);
+            WriteJsonAtomic(path, JsonSerializer.Serialize(record, JsonOptions));
+        }
+
+        public static void ClearPendingInstall(string rootDirectory)
+        {
+            try
+            {
+                string path = GetPendingInstallPath(rootDirectory);
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch
+            {
+                // Ignore cleanup failures
+            }
+        }
+
+        private static void WriteJsonAtomic(string filePath, string json)
+        {
+            string? dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir!);
+            }
+
+            string tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
             try
             {
                 File.WriteAllText(tempPath, json, Utf8NoBom);
 
-                if (File.Exists(stateFilePath))
+                if (File.Exists(filePath))
                 {
                     try
                     {
-                        File.Replace(tempPath, stateFilePath, null);
+                        File.Replace(tempPath, filePath, null);
                         return;
                     }
                     catch
                     {
-                        File.Delete(stateFilePath);
+                        File.Delete(filePath);
                     }
                 }
 
-                File.Move(tempPath, stateFilePath);
+                File.Move(tempPath, filePath);
             }
             finally
             {

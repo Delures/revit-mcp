@@ -4,6 +4,22 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
+
+### Added
+- **Updates without Revit** - `RevitMCP.Cli.exe --update` checks the release manifest headlessly (exit code 2 when a newer release exists), and `--update --install` downloads the installer, verifies its SHA-256 and starts the silent in-place update. The command refuses to install while Revit is running (exit code 3) unless `--wait` is passed, because the plugin DLLs are locked; it reuses the manifest URL and title from `bin\updater\update-config.json` and the shared update state helpers. The installer now also creates a Start-menu **Revit MCP Updater** shortcut, so the existing WPF updater is reachable without opening Revit.
+- **Scheduled update checks** - the installer registers a per-user Windows Task Scheduler job (`<McpName> Update Check`) that runs `RevitMCP.Updater.exe --background` at sign-in and once a day. Revit no longer has to be running for a check; the plugin only reads `update-state.json` and renders the banner. Uninstall removes the task.
+- **Visible download and install progress** - the updater window shows the release notes first, then bytes, percent, SHA-256 verification, "close Revit to continue" with the running PIDs and an "Installing..." phase. `ShutdownBlockReason` warns Windows during the critical copy; Inno shows its own progress afterwards.
+- **Self-repair after an interrupted install** - `pending-install.json` is written before the installer starts and cleared only after the installed files report the target version. If the power goes out, the next scheduled check re-verifies the cached installer and silently repairs the installation, or notifies that the installer must be downloaded again.
+- **Clickable update notification** - a toast outside Revit opens the updater; it is shown at most once per version per 24 hours.
+- Tests: `UpdateTaskDefinitionTests`, `InstalledVersionProbeTests`, `PendingInstallStoreTests`, `UpdateProgressTextTests`; 317 tests total.
+
+### Changed
+- The Revit plugin no longer launches background update checks on startup.
+
+### Fixed
+- **Add-in load failures on Revit 2019-2024 when other add-ins preload `netstandard.dll`** - `RevitMCP.Shared` is now built for both `netstandard2.0` and `net48` in the `R2019`-`R2024` configurations. Revit loads add-ins into its own .NET Framework AppDomain; a conflicting `netstandard.dll` loaded by another add-in made type resolution fail with `Could not load type 'System.IO.Stream' from assembly 'netstandard, Version=2.0.0.0'`, so the plugin never started its named-pipe server and the CLI reported a broken pipe. The plugin now consumes the `net48` build, while the CLI and tests keep `netstandard2.0`; Revit 2025+ is unchanged. Verified across all nine plugin configurations and the full test suite.
+
 ## [1.4.1] - 2026-12-08
 
 ### Fixed

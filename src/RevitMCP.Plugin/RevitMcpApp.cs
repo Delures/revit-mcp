@@ -165,9 +165,6 @@ namespace RevitMCP.Plugin
                 // 6. Write session file
                 UpdateSessionRegistry();
 
-                // 7. Trigger silent background update check (never opens a window)
-                LaunchUpdaterBackground();
-
                 return Result.Succeeded;
             }
             catch (Exception ex)
@@ -198,28 +195,6 @@ namespace RevitMCP.Plugin
             catch
             {
                 return Result.Failed;
-            }
-        }
-
-        private static void LaunchUpdaterBackground()
-        {
-            try
-            {
-                string updaterExe = UpdateStateStore.GetUpdaterExePath(McpStorageContext.RootDirectory);
-                if (!File.Exists(updaterExe))
-                    return;
-
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = updaterExe,
-                    Arguments = "--background",
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-            }
-            catch
-            {
-                // Update check must never interfere with Revit startup
             }
         }
 

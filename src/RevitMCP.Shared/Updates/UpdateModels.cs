@@ -106,6 +106,31 @@ namespace RevitMCP.Shared.Updates
         public List<ReleaseEntry> Releases { get; set; } = new List<ReleaseEntry>();
     }
 
+    /// <summary>
+    /// Marker written before the installer starts and cleared only after the installed files
+    /// report the target version. It lets a later background check finish an interrupted update.
+    /// </summary>
+    public sealed class PendingInstallRecord
+    {
+        [JsonPropertyName("fromVersion")]
+        public string FromVersion { get; set; } = string.Empty;
+
+        [JsonPropertyName("toVersion")]
+        public string ToVersion { get; set; } = string.Empty;
+
+        [JsonPropertyName("installerPath")]
+        public string InstallerPath { get; set; } = string.Empty;
+
+        [JsonPropertyName("sha256")]
+        public string Sha256 { get; set; } = string.Empty;
+
+        [JsonPropertyName("startedAtUtc")]
+        public DateTime StartedAtUtc { get; set; }
+
+        [JsonPropertyName("attempts")]
+        public int Attempts { get; set; }
+    }
+
     public sealed class AppliedUpdateRecord
     {
         [JsonPropertyName("fromVersion")]
@@ -146,5 +171,11 @@ namespace RevitMCP.Shared.Updates
 
         [JsonPropertyName("preferredLanguage")]
         public string? PreferredLanguage { get; set; }
+
+        [JsonPropertyName("lastNotifiedVersion")]
+        public string? LastNotifiedVersion { get; set; }
+
+        [JsonPropertyName("lastNotifiedUtc")]
+        public DateTime? LastNotifiedUtc { get; set; }
     }
 }

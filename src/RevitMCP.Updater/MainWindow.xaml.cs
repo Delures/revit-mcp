@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,6 +17,7 @@ namespace RevitMCP.Updater
             Checking,
             UpToDate,
             Available,
+            Progress,
             Error
         }
 
@@ -25,8 +27,13 @@ namespace RevitMCP.Updater
         private string _language;
         private AvailableUpdateInfo? _availableUpdate;
         private CancellationTokenSource? _cts;
-        private bool _runningInBackground;
+        private ShutdownGuard? _shutdownGuard;
         private UiState _uiState;
+        private string _activeVersion = string.Empty;
+        private bool _updateInProgress;
+        private bool _installing;
+        private bool _allowClose;
+        private long _lastProgressTicks = long.MinValue;
 
         public MainWindow(UpdaterRuntimeContext ctx, UpdaterMode mode)
         {
@@ -84,6 +91,9 @@ namespace RevitMCP.Updater
                 case UiState.Available:
                     ShowAvailableState();
                     break;
+                case UiState.Progress:
+                    ApplyProgressTexts();
+                    break;
                 case UiState.Error:
                     SetUiState(UiState.Error);
                     break;
@@ -92,6 +102,12 @@ namespace RevitMCP.Updater
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
+            if (_mode == UpdaterMode.Repair)
+            {
+                await RunRepairAsync();
+                return;
+            }
+
             if (_mode == UpdaterMode.Install &&
                 _state.AvailableUpdate != null &&
                 SemVersion.TryParse(_ctx.Config.Version, out var curVer) &&
@@ -220,9 +236,11 @@ namespace RevitMCP.Updater
             CheckingPanel.Visibility = uiState == UiState.Checking ? Visibility.Visible : Visibility.Collapsed;
             UpToDatePanel.Visibility = uiState == UiState.UpToDate ? Visibility.Visible : Visibility.Collapsed;
             AvailablePanel.Visibility = uiState == UiState.Available ? Visibility.Visible : Visibility.Collapsed;
+            ProgressPanel.Visibility = uiState == UiState.Progress ? Visibility.Visible : Visibility.Collapsed;
             ErrorPanel.Visibility = uiState == UiState.Error ? Visibility.Visible : Visibility.Collapsed;
 
             LeftSecondaryButton.Visibility = uiState == UiState.Available ? Visibility.Visible : Visibility.Collapsed;
+            CancelOrLaterButton.Visibility = Visibility.Visible;
 
             switch (uiState)
             {
@@ -239,8 +257,14 @@ namespace RevitMCP.Updater
                     PrimaryActionButton.Content = UiLocalization.Get("Loc.Updater.DownloadAndInstall", _language);
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
+                case UiState.Progress:
+                    CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Cancel", _language);
+                    CancelOrLaterButton.Visibility = _installing ? Visibility.Collapsed : Visibility.Visible;
+                    PrimaryActionButton.Visibility = Visibility.Collapsed;
+                    break;
                 case UiState.Error:
                     CancelOrLaterButton.Content = UiLocalization.Get("Loc.Updater.Close", _language);
+                    CancelOrLaterButton.Visibility = Visibility.Visible;
                     PrimaryActionButton.Content = UiLocalization.Get("Loc.Updater.Retry", _language);
                     PrimaryActionButton.Visibility = Visibility.Visible;
                     break;
@@ -251,7 +275,7 @@ namespace RevitMCP.Updater
         {
             if (_uiState == UiState.Available)
             {
-                await RunSilentBackgroundUpdateAsync();
+                await RunUpdateWithProgressAsync();
             }
             else if (_uiState == UiState.Error)
             {
@@ -261,6 +285,28 @@ namespace RevitMCP.Updater
 
         private void OnCancelOrLaterClick(object sender, RoutedEventArgs e)
         {
+            if (_uiState == UiState.Progress)
+            {
+                if (_installing)
+                    return;
+
+                var result = MessageBox.Show(
+                    this,
+                    UiLocalization.Get("Loc.Updater.CancelUpdateConfirm", _language),
+                    Title,
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (result != MessageBoxResult.Yes)
+                    return;
+
+                _cts?.Cancel();
+                UpdateStateStore.ClearPendingInstall(_ctx.RootDirectory);
+                _allowClose = true;
+                Close();
+                return;
+            }
+
             if (_uiState == UiState.Checking)
             {
                 _cts?.Cancel();
@@ -298,17 +344,16 @@ namespace RevitMCP.Updater
             }
         }
 
-        private async Task RunSilentBackgroundUpdateAsync()
+        private async Task RunUpdateWithProgressAsync()
         {
             if (_availableUpdate == null)
                 return;
 
-            _runningInBackground = true;
-            Hide();
-
-            string toastTitle = UiLocalization.Format("Loc.Updater.WindowTitleFormat", _language, _ctx.Config.McpTitle);
-            string toastBody = UiLocalization.Format("Loc.Updater.BackgroundStartedFormat", _language, _availableUpdate.Version);
-            PostInstallNotifier.ShowToastAsync(toastTitle, toastBody);
+            _activeVersion = _availableUpdate.Version;
+            _updateInProgress = true;
+            _installing = false;
+            _allowClose = false;
+            BeginProgress();
 
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
@@ -321,56 +366,268 @@ namespace RevitMCP.Updater
                     _ctx.Config.Version,
                     _ctx.Config.McpName,
                     _language,
-                    progress: null,
+                    new Progress<DownloadProgress>(OnDownloadProgress),
                     _cts.Token);
 
-                _state.PendingPostInstall = new PendingPostInstallRecord
+                SetProgressPhase("Loc.Updater.PhaseVerifying");
+                SetProgressBar(100);
+
+                UpdateStateStore.SavePendingInstall(_ctx.RootDirectory, new PendingInstallRecord
                 {
                     FromVersion = _ctx.Config.Version,
                     ToVersion = _availableUpdate.Version,
-                    Releases = _availableUpdate.Releases
-                };
-                UpdateStateStore.SaveState(_ctx.StateFilePath, _state);
+                    InstallerPath = installerPath,
+                    Sha256 = _availableUpdate.Sha256,
+                    StartedAtUtc = DateTime.UtcNow,
+                    Attempts = 1
+                });
 
-                while (true)
-                {
-                    while (UpdateService.CountRunningRevitProcesses() > 0)
-                    {
-                        await Task.Delay(1500);
-                    }
+                await WaitForRevitAsync().ConfigureAwait(true);
 
-                    await Task.Delay(1500);
-                    if (UpdateService.CountRunningRevitProcesses() == 0)
-                    {
-                        break;
-                    }
-                }
+                _installing = true;
+                SetUiState(UiState.Progress);
+                SetProgressBar(100);
+                SetProgressPhase("Loc.Updater.PhaseInstalling");
+                _shutdownGuard?.SetReason(ShutdownReason());
 
-                UpdateService.LaunchSilentInstaller(installerPath);
+                UpdateService.LaunchSilentInstaller(installerPath, _ctx.RootDirectory, verySilent: false);
                 Application.Current.Shutdown(0);
+            }
+            catch (OperationCanceledException)
+            {
+                ReleaseGuard();
+                UpdateStateStore.ClearPendingInstall(_ctx.RootDirectory);
+                UpdateService.DeletePartialDownload(
+                    _ctx.UpdatesDirectory,
+                    _availableUpdate.InstallerFile,
+                    _availableUpdate.Version);
+
+                _updateInProgress = false;
+                _installing = false;
+                ShowAvailableState();
             }
             catch (Exception ex)
             {
-                string errTitle = UiLocalization.Get("Loc.Updater.ErrorTitle", _language);
-                PostInstallNotifier.ShowToastBlocking(errTitle, ex.Message, isError: true);
-                Application.Current.Shutdown(1);
+                ReleaseGuard();
+                _updateInProgress = false;
+                _installing = false;
+                ShowErrorState(UiLocalization.Format("Loc.Updater.ErrorLaunchFailedFormat", _language, ex.Message));
             }
+        }
+
+        private async Task RunRepairAsync()
+        {
+            PendingInstallRecord? pending = UpdateStateStore.LoadPendingInstall(_ctx.RootDirectory);
+            if (pending == null)
+            {
+                await CheckForUpdatesAsync();
+                return;
+            }
+
+            InstalledVersions installed = InstalledVersionProbe.Read(_ctx.RootDirectory);
+            if (installed.IsComplete(pending.ToVersion))
+            {
+                UpdateStateStore.ClearPendingInstall(_ctx.RootDirectory);
+                UpdateService.CleanupUpdatesDirectory(_ctx.UpdatesDirectory);
+                ShowUpToDateState();
+                return;
+            }
+
+            if (!File.Exists(pending.InstallerPath) ||
+                !UpdateStateStore.VerifyFileSha256(pending.InstallerPath, pending.Sha256))
+            {
+                ShowErrorState(UiLocalization.Get("Loc.Updater.ErrorRepairInstallerMissing", _language));
+                return;
+            }
+
+            _activeVersion = pending.ToVersion;
+            _updateInProgress = true;
+            _installing = false;
+            _allowClose = false;
+            BeginProgress();
+
+            _cts?.Dispose();
+            _cts = new CancellationTokenSource();
+
+            try
+            {
+                int[] pids = UpdateService.GetRunningRevitProcessIds();
+                if (pids.Length > 0)
+                {
+                    SetProgressPhase("Loc.Updater.PhaseWaitingRevitFormat", string.Join(", ", pids));
+                }
+                else
+                {
+                    SetProgressPhase("Loc.Updater.PhaseInstalling");
+                }
+
+                await WaitForRevitAsync().ConfigureAwait(true);
+
+                _installing = true;
+                SetUiState(UiState.Progress);
+                SetProgressBar(100);
+                SetProgressPhase("Loc.Updater.PhaseInstalling");
+                _shutdownGuard?.SetReason(ShutdownReason());
+
+                UpdateService.LaunchSilentInstaller(pending.InstallerPath, _ctx.RootDirectory, verySilent: false);
+                Application.Current.Shutdown(0);
+            }
+            catch (OperationCanceledException)
+            {
+                ReleaseGuard();
+                UpdateStateStore.ClearPendingInstall(_ctx.RootDirectory);
+                _updateInProgress = false;
+                _installing = false;
+                ShowUpToDateState();
+            }
+            catch (Exception ex)
+            {
+                ReleaseGuard();
+                _updateInProgress = false;
+                _installing = false;
+                ShowErrorState(UiLocalization.Format("Loc.Updater.ErrorLaunchFailedFormat", _language, ex.Message));
+            }
+        }
+
+        private void BeginProgress()
+        {
+            SetUiState(UiState.Progress);
+            SetProgressBar(0);
+            ProgressDetailText.Text = string.Empty;
+            SetProgressPhase("Loc.Updater.PhaseDownloadingFormat", _activeVersion);
+            ApplyProgressTexts();
+
+            if (_shutdownGuard == null)
+            {
+                _shutdownGuard = new ShutdownGuard();
+                _shutdownGuard.Attach(this, ShutdownReason());
+            }
+
+            _shutdownGuard.Activate();
+        }
+
+        private void ApplyProgressTexts()
+        {
+            if (string.IsNullOrWhiteSpace(_activeVersion))
+                return;
+
+            ProgressTitleText.Text = UiLocalization.Format(
+                "Loc.Updater.ProgressTitleFormat", _language, _ctx.Config.McpTitle, _activeVersion);
+
+            ProgressPhaseText.Text = _phaseArgs.Length == 0
+                ? UiLocalization.Get(_phaseKey, _language)
+                : UiLocalization.Format(_phaseKey, _language, _phaseArgs);
+        }
+
+        private string _phaseKey = "Loc.Updater.PhaseDownloadingFormat";
+        private object[] _phaseArgs = Array.Empty<object>();
+
+        private void SetProgressPhase(string key, params object[] args)
+        {
+            _phaseKey = key;
+            _phaseArgs = args ?? Array.Empty<object>();
+            ApplyProgressTexts();
+        }
+
+        private void OnDownloadProgress(DownloadProgress progress)
+        {
+            if (progress.IsVerifying)
+            {
+                SetProgressPhase("Loc.Updater.PhaseVerifying");
+                SetProgressBar(100);
+                return;
+            }
+
+            long now = DateTime.UtcNow.Ticks;
+            const long interval = 100 * TimeSpan.TicksPerMillisecond;
+            if (now - _lastProgressTicks < interval)
+                return;
+
+            _lastProgressTicks = now;
+
+            SetProgressBar(UpdateProgressText.Percent(progress.BytesReceived, progress.TotalBytes));
+            ProgressDetailText.Text = UpdateProgressText.FormatDetail(
+                progress.BytesReceived,
+                progress.TotalBytes,
+                UiLocalization.Get("Loc.UnitMb", _language),
+                UiLocalization.Get("Loc.Updater.ProgressOf", _language),
+                CultureInfo.CurrentCulture);
+
+            SetProgressPhase("Loc.Updater.PhaseDownloadingFormat", _activeVersion);
+            ApplyProgressTexts();
+        }
+
+        private void SetProgressBar(double percent)
+        {
+            if (percent < 0) percent = 0;
+            if (percent > 100) percent = 100;
+            UpdateProgressBar.Value = percent;
+        }
+
+        private async Task WaitForRevitAsync()
+        {
+            while (true)
+            {
+                if (_cts != null)
+                    _cts.Token.ThrowIfCancellationRequested();
+
+                int[] pids = UpdateService.GetRunningRevitProcessIds();
+                if (pids.Length == 0)
+                    return;
+
+                SetProgressPhase("Loc.Updater.PhaseWaitingRevitFormat", string.Join(", ", pids));
+                await Task.Delay(2000, _cts?.Token ?? CancellationToken.None).ConfigureAwait(true);
+            }
+        }
+
+        private string ShutdownReason()
+        {
+            return $"{_ctx.Config.McpTitle}: {UiLocalization.Get("Loc.Updater.DoNotPowerOff", _language)}";
+        }
+
+        private void ReleaseGuard()
+        {
+            _shutdownGuard?.Release();
+            _shutdownGuard = null;
         }
 
         private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
-            if (!_runningInBackground)
+            if (!_updateInProgress || _allowClose)
             {
-                _cts?.Cancel();
+                if (!_updateInProgress)
+                    _cts?.Cancel();
+                return;
             }
+
+            if (_installing)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            var result = MessageBox.Show(
+                this,
+                UiLocalization.Get("Loc.Updater.CancelUpdateConfirm", _language),
+                Title,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (result != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            _allowClose = true;
+            UpdateStateStore.ClearPendingInstall(_ctx.RootDirectory);
+            _cts?.Cancel();
         }
 
         private void OnWindowClosed(object? sender, EventArgs e)
         {
-            if (!_runningInBackground)
-            {
-                Application.Current.Shutdown(0);
-            }
+            ReleaseGuard();
+            Application.Current.Shutdown(0);
         }
     }
 }

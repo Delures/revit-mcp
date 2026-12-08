@@ -45,7 +45,7 @@
     <sys:String x:Key="Loc.Updates.LastCheckedNever">Last checked: never</sys:String>
     <sys:String x:Key="Loc.Updates.CheckButton">Check for updates</sys:String>
     <sys:String x:Key="Loc.Updates.InstallButtonFormat">Update to v{0}</sys:String>
-    <sys:String x:Key="Loc.Updates.AutoCheckLabel">Check for updates when Revit starts</sys:String>
+    <sys:String x:Key="Loc.Updates.AutoCheckLabel">Check for updates automatically (Windows schedule)</sys:String>
     <sys:String x:Key="Loc.Updates.MissingUpdaterNote">Automatic updates are available when installed via the official setup package.</sys:String>
     <sys:String x:Key="Loc.Updates.InstalledVersionFormat">Installed version v{0}</sys:String>
     <sys:String x:Key="Loc.Updates.LastUpdateSingleFormat">Last update: v{0} → v{1}</sys:String>
@@ -71,6 +71,17 @@
     <sys:String x:Key="Loc.Updater.DownloadAndInstall">Download &amp; Install</sys:String>
     <sys:String x:Key="Loc.Updater.Retry">Retry</sys:String>
     <sys:String x:Key="Loc.Updater.BackgroundStartedFormat">Update v{0} will be installed in the background after all Revit windows and AI agents are closed.</sys:String>
+    <sys:String x:Key="Loc.Updater.ProgressTitleFormat">Updating {0} to v{1}</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseDownloadingFormat">Downloading v{0}...</sys:String>
+    <sys:String x:Key="Loc.Updater.ProgressDetailFormat">{0}% · {1} of {2}</sys:String>
+    <sys:String x:Key="Loc.Updater.ProgressOf">of</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseVerifying">Verifying SHA-256...</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseWaitingRevitFormat">Close Revit to continue. Waiting: {0}</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseInstalling">Installing...</sys:String>
+    <sys:String x:Key="Loc.Updater.DoNotPowerOff">Do not turn off your computer</sys:String>
+    <sys:String x:Key="Loc.Updater.CancelUpdateConfirm">An update is in progress. Cancel it?</sys:String>
+    <sys:String x:Key="Loc.Updater.RepairTitle">Completing the update</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorRepairInstallerMissing">The downloaded installer is missing or damaged. Check for updates again to download it.</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorTitle">Could not complete update</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorNoManifestUrl">Update source is disabled for this build (manifestUrl is not configured).</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorCanceledOrTimeout">Update check was canceled or timed out.</sys:String>
@@ -84,4 +95,9 @@
     <sys:String x:Key="Loc.Notify.TitleFormat">{0} updated to v{1}</sys:String>
     <sys:String x:Key="Loc.Notify.SingleFormat">Version v{0} installed. Open the Revit agent pane for details.</sys:String>
     <sys:String x:Key="Loc.Notify.MultiFormat">Updated from v{0} to v{1} ({2} releases). Open the Revit agent pane for details.</sys:String>
+    <sys:String x:Key="Loc.Notify.AvailableTitleFormat">{0} v{1} is available</sys:String>
+    <sys:String x:Key="Loc.Notify.AvailableFormat">Click to review the changes and install.</sys:String>
+    <sys:String x:Key="Loc.Notify.RepairPendingFormat">The update to v{0} was interrupted. Close Revit and click to finish.</sys:String>
+    <sys:String x:Key="Loc.Notify.RepairMissingFormat">The update to v{0} was interrupted and the installer is gone. Click to download it again.</sys:String>
+    <sys:String x:Key="Loc.Notify.IncompleteFormat">The update to v{0} did not finish. It will be retried the next time Windows starts.</sys:String>
 </ResourceDictionary>

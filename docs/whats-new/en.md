@@ -2,6 +2,13 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.5.0] - 2026-12-08
+
+- **Updates no longer need Revit:** checks run from a Windows scheduled task at sign-in and once a day. A clickable notification opens the updater.
+- **You can see what is happening:** the updater shows download progress, SHA-256 verification, the Revit processes it is waiting for, and warns you not to turn off the computer.
+- **Interrupted installs repair themselves:** if Windows shuts down mid-install, the next check re-verifies the cached installer and finishes the job.
+- **Headless updates:** `RevitMCP.Cli.exe --update` checks from a terminal; add `--install` to download and apply, and `--wait` if Revit is open.
+
 ## [1.4.1] - 2026-12-08
 
 - **Revit 2019-2024 loads reliably next to other add-ins:** the shared server library is now built for .NET Framework 4.8 instead of .NET Standard 2.0. A conflicting `netstandard.dll` loaded by another add-in could stop the Revit MCP pane from starting, which the AI client reported as a broken pipe or "no active Revit session".

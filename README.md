@@ -21,7 +21,12 @@ Supported Revit versions: **2019–2027**.
 
 Nothing is written into the Revit installation folder: only a manifest file (`.addin`, under 1 KB) lands there. All binaries and data stay isolated in `%LocalAppData%\RevitMCP\`.
 
-Future updates are checked silently on Revit startup and offered via a non-intrusive banner and version history panel inside the **Agent Activity** pane.
+Updates are checked by a per-user Windows Task Scheduler job (**RevitMCP Update Check**) at sign-in and once a day, so Revit does not have to be running. When a new release is found, a clickable notification opens the updater, which shows the changelog, real download progress, SHA-256 verification and a "do not turn off your computer" warning. Installation starts only after you confirm it, and Revit must be closed first.
+
+- **Start menu → Revit MCP Updater** (or `%LocalAppData%\RevitMCP\bin\updater\RevitMCP.Updater.exe --manual`) opens the updater with its changelog and download button.
+- **`RevitMCP.Cli.exe --update`** checks headless and prints the available version; `--update --install` downloads the installer, verifies its SHA-256 and starts a silent in-place update. If Revit is running, close it first or add `--wait`; the command exits with code 3 in that case instead of half-installing.
+- If Windows loses power during an install, the next scheduled check detects the half-applied update, re-verifies the cached installer and silently repairs the installation. If the cache is gone, the notification asks you to download it again.
+- Upgrading from 1.4.x: the scheduled task appears only after 1.5.0 is installed, so use the Start menu updater for that first step.
 
 ---
 
@@ -72,7 +77,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | **Dimensioning** | **`manage_dimensions`**: linear and chain dimensions, batch dimensioning, spot elevations, 2D overlap detection and `autoStagger` |
 | **Agent memory** | Self-improving Markdown knowledge base with automatic recall in `execute_csharp`, duplicate/conflict gates, outcome feedback and consolidation |
 | **API introspection** | **`revit_api_lookup`**: real signatures, overloads, `[Obsolete]` flags, enum values and documented exceptions of the running Revit version; deterministic failure diagnosis in `execute_csharp` |
-| **Auto-updates** | Silent background check on Revit startup, SHA-256 verification, in-pane update banner, multi-version changelog history and silent install on Revit exit |
+| **Auto-updates** | Windows Task Scheduler check without Revit, clickable notification, visible download progress, SHA-256 verification, cached-installer self-repair and multi-version changelog history |
 | **Clashes** | **`check_intersections`**: 3D solid intersections, volume in m³, extents |
 
 ---
@@ -140,7 +145,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 1.4.1
+.\build-installer.ps1 -AppVersion 1.5.0
 ```
 
 ### Supported Revit versions
@@ -190,6 +195,9 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%LocalAppData%\RevitMCP\knowledge\` | agent knowledge base (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | files of active Revit sessions |
 | `%LocalAppData%\RevitMCP\update-state.json` | update check cache and applied release history |
+| `%LocalAppData%\RevitMCP\pending-install.json` | marker of an unfinished install, used for self-repair |
+| `%LocalAppData%\RevitMCP\updates\` | verified installer cache (kept until the new version is confirmed) |
+| `%LocalAppData%\RevitMCP\logs\updater.log` | updater check, task registration and repair log |
 
 ---
 
