@@ -1,6 +1,6 @@
 ; Inno Setup Script for RevitMCP and forks (e.g. BimCore)
 ; Can be parametrized via ISCC command line:
-; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=1.4.1 installer\RevitMCP.iss
+; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=1.5.0 installer\RevitMCP.iss
 
 #ifndef McpName
   #define McpName "RevitMCP"
@@ -11,7 +11,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "1.4.1"
+  #define AppVersion "1.5.0"
 #endif
 
 #ifndef AppPublisher
@@ -67,10 +67,52 @@ Source: "{#DistDir}\bin\2025\*"; DestDir: "{app}\bin\2025"; Flags: ignoreversion
 Source: "{#DistDir}\bin\2026\*"; DestDir: "{app}\bin\2026"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#DistDir}\bin\2027\*"; DestDir: "{app}\bin\2027"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
+[Icons]
+; Start-menu updater: works without Revit; waits for Revit to close only when an install is requested.
+Name: "{group}\{#McpTitle} Updater"; Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--manual"; WorkingDir: "{app}\bin\updater"; Comment: "Check for updates and install them without starting Revit"; Flags: createonlyiffileexists
+
 [Run]
 Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--post-install"; Flags: nowait runhidden skipifdoesntexist; Check: WizardSilent
+; Register the per-user Task Scheduler check (works without Revit, no elevation).
+Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--register-task"; Flags: nowait runhidden skipifdoesntexist
+
+[UninstallRun]
+Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--unregister-task"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "UnregisterUpdateTask"
 
 [Code]
+
+// Best-effort shutdown guard: Windows still lets the user force a shutdown.
+const
+  WM_QUERYENDSESSION = $0011;
+  UpdateTaskName = '{#McpName} Update Check';
+
+function ShutdownBlockReasonCreate(hWnd: HWND; pwszReason: String): Boolean;
+  external 'ShutdownBlockReasonCreateW@user32.dll stdcall';
+function ShutdownBlockReasonDestroy(hWnd: HWND): Boolean;
+  external 'ShutdownBlockReasonDestroy@user32.dll stdcall';
+
+procedure BeginShutdownBlock;
+begin
+  if (WizardForm <> nil) and (WizardForm.Handle <> 0) then
+    ShutdownBlockReasonCreate(
+      WizardForm.Handle,
+      'Revit MCP is installing an update. Do not turn off your computer.');
+end;
+
+procedure EndShutdownBlock;
+begin
+  if (WizardForm <> nil) and (WizardForm.Handle <> 0) then
+    ShutdownBlockReasonDestroy(WizardForm.Handle);
+end;
+
+// Fallback for a corrupted or already removed updater binary.
+procedure UnregisterUpdateTask;
+var
+  ResultCode: Integer;
+begin
+  Exec('schtasks.exe', '/Delete /TN "' + UpdateTaskName + '" /F',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
 
 // Terminate a background process via taskkill
 procedure KillProcess(const ProcessName: string);
@@ -190,7 +232,11 @@ var
   Years: array[0..8] of string;
   I: Integer;
 begin
-  if CurStep = ssPostInstall then
+  if CurStep = ssInstall then
+  begin
+    BeginShutdownBlock;
+  end
+  else if CurStep = ssPostInstall then
   begin
     Years[0] := '2019';
     Years[1] := '2020';
@@ -209,7 +255,16 @@ begin
         CreateAddinManifest(Years[I]);
       end;
     end;
+  end
+  else if CurStep = ssDone then
+  begin
+    EndShutdownBlock;
   end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  EndShutdownBlock;
 end;
 
 // Uninstall: clean up manifests and ask what to do with user data
@@ -223,6 +278,9 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    // 0. Remove the scheduled update check (RunOnce handles the normal case)
+    UnregisterUpdateTask;
+
     // 1. Always remove .addin manifests from every Revit version
     Years[0] := '2019';
     Years[1] := '2020';

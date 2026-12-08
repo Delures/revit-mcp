@@ -45,7 +45,7 @@
     <sys:String x:Key="Loc.Updates.LastCheckedNever">Последняя проверка: не выполнялась</sys:String>
     <sys:String x:Key="Loc.Updates.CheckButton">Проверить обновления</sys:String>
     <sys:String x:Key="Loc.Updates.InstallButtonFormat">Обновить до v{0}</sys:String>
-    <sys:String x:Key="Loc.Updates.AutoCheckLabel">Проверять обновления при запуске Revit</sys:String>
+    <sys:String x:Key="Loc.Updates.AutoCheckLabel">Проверять обновления автоматически (по расписанию Windows)</sys:String>
     <sys:String x:Key="Loc.Updates.MissingUpdaterNote">Автообновление доступно при установке через официальный инсталлятор.</sys:String>
     <sys:String x:Key="Loc.Updates.InstalledVersionFormat">Установленная версия v{0}</sys:String>
     <sys:String x:Key="Loc.Updates.LastUpdateSingleFormat">Последнее обновление: v{0} → v{1}</sys:String>
@@ -71,6 +71,17 @@
     <sys:String x:Key="Loc.Updater.DownloadAndInstall">Скачать и установить</sys:String>
     <sys:String x:Key="Loc.Updater.Retry">Повторить</sys:String>
     <sys:String x:Key="Loc.Updater.BackgroundStartedFormat">Обновление v{0} будет выполнено в фоне после закрытия всех Revit и ИИ-агентов.</sys:String>
+    <sys:String x:Key="Loc.Updater.ProgressTitleFormat">Обновление {0} до v{1}</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseDownloadingFormat">Загрузка v{0}…</sys:String>
+    <sys:String x:Key="Loc.Updater.ProgressDetailFormat">{0}% · {1} из {2}</sys:String>
+    <sys:String x:Key="Loc.Updater.ProgressOf">из</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseVerifying">Проверка SHA-256…</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseWaitingRevitFormat">Закройте Revit, чтобы продолжить. Ожидание: {0}</sys:String>
+    <sys:String x:Key="Loc.Updater.PhaseInstalling">Установка…</sys:String>
+    <sys:String x:Key="Loc.Updater.DoNotPowerOff">Не выключайте компьютер</sys:String>
+    <sys:String x:Key="Loc.Updater.CancelUpdateConfirm">Обновление выполняется. Прервать?</sys:String>
+    <sys:String x:Key="Loc.Updater.RepairTitle">Завершение обновления</sys:String>
+    <sys:String x:Key="Loc.Updater.ErrorRepairInstallerMissing">Скачанный установщик отсутствует или повреждён. Проверьте обновления заново, чтобы скачать его.</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorTitle">Не удалось выполнить обновление</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorNoManifestUrl">Для этой сборки источник обновлений отключён (не задан manifestUrl).</sys:String>
     <sys:String x:Key="Loc.Updater.ErrorCanceledOrTimeout">Проверка обновлений отменена или превышен таймаут ожидания.</sys:String>
@@ -84,4 +95,9 @@
     <sys:String x:Key="Loc.Notify.TitleFormat">{0} обновлён до v{1}</sys:String>
     <sys:String x:Key="Loc.Notify.SingleFormat">Установлена версия v{0}. Подробности — в панели агента Revit.</sys:String>
     <sys:String x:Key="Loc.Notify.MultiFormat">Обновлено с v{0} до v{1} ({2} верс.). Подробности — в панели агента Revit.</sys:String>
+    <sys:String x:Key="Loc.Notify.AvailableTitleFormat">Доступен {0} v{1}</sys:String>
+    <sys:String x:Key="Loc.Notify.AvailableFormat">Нажмите, чтобы посмотреть изменения и установить.</sys:String>
+    <sys:String x:Key="Loc.Notify.RepairPendingFormat">Обновление до v{0} прервано. Закройте Revit и нажмите, чтобы завершить.</sys:String>
+    <sys:String x:Key="Loc.Notify.RepairMissingFormat">Обновление до v{0} прервано, установщик потерян. Нажмите, чтобы скачать его заново.</sys:String>
+    <sys:String x:Key="Loc.Notify.IncompleteFormat">Обновление до v{0} не завершилось. Оно будет повторено при следующем запуске Windows.</sys:String>
 </ResourceDictionary>

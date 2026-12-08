@@ -257,6 +257,26 @@ namespace RevitMCP.Updater
             }
         }
 
+        public static int[] GetRunningRevitProcessIds()
+        {
+            try
+            {
+                Process[] processes = Process.GetProcessesByName("Revit");
+                var ids = new int[processes.Length];
+                for (int i = 0; i < processes.Length; i++)
+                {
+                    ids[i] = processes[i].Id;
+                    processes[i].Dispose();
+                }
+                Array.Sort(ids);
+                return ids;
+            }
+            catch
+            {
+                return Array.Empty<int>();
+            }
+        }
+
         public static void CleanupUpdatesDirectory(string updatesDir)
         {
             try
@@ -275,15 +295,47 @@ namespace RevitMCP.Updater
             }
         }
 
-        public static void LaunchSilentInstaller(string installerPath)
+        public static void LaunchSilentInstaller(string installerPath, string rootDirectory, bool verySilent)
         {
-            var psi = new ProcessStartInfo
+            try
             {
-                FileName = installerPath,
-                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
-                UseShellExecute = true
-            };
-            Process.Start(psi);
+                string logsDir = Path.Combine(rootDirectory, "logs");
+                Directory.CreateDirectory(logsDir);
+
+                string mode = verySilent ? "/VERYSILENT" : "/SILENT";
+                string arguments =
+                    $"{mode} /SUPPRESSMSGBOXES /NORESTART /LOG=\"{Path.Combine(logsDir, "installer.log")}\"";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = installerPath,
+                    Arguments = arguments,
+                    UseShellExecute = true
+                };
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                UpdateLog.Write(rootDirectory, $"Could not launch installer: {ex.Message}");
+                throw;
+            }
+        }
+
+        public static void DeletePartialDownload(string updatesDir, string installerFile, string targetVersion)
+        {
+            try
+            {
+                string fileName = string.IsNullOrWhiteSpace(installerFile)
+                    ? $"RevitMCP-Setup-{targetVersion}.exe"
+                    : Path.GetFileName(installerFile);
+                string partPath = Path.Combine(updatesDir, fileName) + ".part";
+                if (File.Exists(partPath))
+                    File.Delete(partPath);
+            }
+            catch
+            {
+                // Ignore cancellation cleanup failures.
+            }
         }
 
         private static string SanitizeUserAgentToken(string? raw)

@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.4.1
+> **Version:** 1.5.0
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
@@ -695,5 +695,19 @@ flowchart LR
 - [x] `initialize.instructions`, `manage_documents`/`list_revit_instances` descriptions and both READMEs describe the flow: inspect, then open in the matching release, launch it, or report which release is missing.
 - [x] Tests: `ModelFileVersionTests.cs` builds synthetic compound files (mini stream and regular FAT) and covers parsing, alignment, version comparison, installed-release discovery, the `allowUpgrade` schema and the local-only tool registration; 285/285.
 - [x] Live check against real files: Revit 2026 template (`2026`), a 2023 project and a 2021 family read correctly through the CLI, including Cyrillic paths.
+
+### Stage 16: Updates without Revit (Completed [x])
+- [x] `RevitMCP.Cli.exe --update` checks the manifest headlessly and exits with 0 (up to date), 1 (error), 2 (update available) or 3 (Revit is running); `--update --install` downloads the installer, verifies SHA-256 and starts `/VERYSILENT` in place, and `--wait` polls until Revit closes instead of failing.
+- [x] Manifest URL and title come from `bin\updater\update-config.json` with the public latest-release URL as fallback; the command reuses `ReleaseNotesSelector`, `UpdateStateStore` and `VersionInfo`, so the CLI version stays authoritative.
+- [x] The installer creates a Start-menu **Revit MCP Updater** shortcut to `RevitMCP.Updater.exe --manual`, so the existing WPF updater is reachable without Revit.
+- [x] Tests: `UpdateCommandTests.cs` covers size formatting and the default manifest URL; headless check verified against the published 1.4.0 manifest (up to date), an older build (update available), and a running Revit (refused with exit 3).
+
+### Stage 17: Standalone updater (Completed [x])
+- [x] Windows Task Scheduler job `<McpName> Update Check`: logon trigger plus a daily calendar trigger, hidden, `LeastPrivilege`, `StartWhenAvailable`, `IgnoreNew`. Registered by the installer (`--register-task`), removed by uninstall (`--unregister-task` plus a `schtasks` fallback).
+- [x] `--background` no longer depends on Revit: it handles `pending-install.json` first, compares the real file versions from `InstalledVersionProbe`, then checks the manifest and shows a clickable toast at most once per version per 24 hours.
+- [x] `--install` / `--repair` show a progress panel (bytes, percent, SHA-256 verification, waiting for Revit with PIDs, installing) and hold `ShutdownBlockReason` while files are written; the installer shows Inno progress and its own shutdown warning.
+- [x] `pending-install.json` is written before the installer starts and cleared only after `InstalledVersionProbe` confirms the target version; otherwise the next background check re-verifies the cached installer and repairs the installation silently, or asks to download it again.
+- [x] The plugin no longer launches update checks on Revit startup; it only renders `update-state.json`. CLI `--update` also understands an interrupted install and can finish it from the cache.
+- [x] Tests: `UpdateTaskDefinitionTests`, `InstalledVersionProbeTests`, `PendingInstallStoreTests`, `UpdateProgressTextTests`; 317/317.
 
 

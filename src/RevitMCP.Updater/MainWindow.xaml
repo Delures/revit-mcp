@@ -97,7 +97,19 @@
                 </StackPanel>
             </Grid>
 
-            <!-- State 4: Error -->
+            <!-- State 4: Download / Install progress -->
+            <StackPanel x:Name="ProgressPanel" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock x:Name="ProgressTitleText" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,12"/>
+                <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Height="8"
+                             Background="#2D2D30" Foreground="#4EC9B0" BorderThickness="0"/>
+                <TextBlock x:Name="ProgressDetailText" FontSize="12" Foreground="#CCCCCC" Margin="0,7,0,0"/>
+                <TextBlock x:Name="ProgressPhaseText" FontSize="12" Foreground="#9CDCFE" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                <Border Background="#3A2F1B" BorderBrush="#6B5326" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,14,0,0">
+                    <TextBlock x:Name="DoNotPowerOffText" Text="{DynamicResource Loc.Updater.DoNotPowerOff}" Foreground="#E2C08D" FontSize="12"/>
+                </Border>
+            </StackPanel>
+
+            <!-- State 5: Error -->
             <StackPanel x:Name="ErrorPanel" VerticalAlignment="Center" Visibility="Collapsed">
                 <TextBlock x:Name="ErrorTitleText" Text="{DynamicResource Loc.Updater.ErrorTitle}" FontSize="14" FontWeight="SemiBold" Foreground="#F48771" Margin="0,0,0,8"/>
                 <Border Background="#381D1D" BorderBrush="#592525" BorderThickness="1" CornerRadius="4" Padding="10">
