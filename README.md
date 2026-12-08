@@ -62,7 +62,8 @@ Restart the client after editing the configuration: the tool list is cached at s
 | :--- | :--- |
 | **Stack** | **100% C#**: .NET 8 CLI + multi-target plugin (net48 / net8.0-windows / net10.0-windows) + net48 WPF updater |
 | **IPC transport** | **Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON, no size limit |
-| **Several Revit instances** | **Yes**, routed by PID |
+| **Several Revit instances** | **Yes**, routed by PID; `processId` overrides the choice for a single call |
+| **Model versions** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release without Revit; **`launch_revit`** starts the required release. A model newer than the host cannot be opened, and upgrading needs explicit consent |
 | **Free-form code** | **Full `IRevitScriptContext`**: `Doc`, `App`, `UIDoc`, opening/closing documents, `WithTransaction`, `WithTransactionGroup` |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
 | **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
@@ -76,13 +77,15 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 ---
 
-## MCP tools (30)
+## MCP tools (32)
 
 | Tool | Purpose |
 | :--- | :--- |
 | `ping` | Connectivity and Named Pipe latency check |
 | `list_revit_instances` | Discover running Revit processes |
 | `select_revit_instance` | Switch the active process (or pass `processId` per call) |
+| `inspect_model_file` | Revit release a .rvt/.rfa/.rte/.rft was saved in (read from the header, no Revit needed), plus installed and running releases and a recommendation: open in a running instance, launch the matching release, ask for upgrade permission, or refuse |
+| `launch_revit` | Start an installed Revit release and wait for its MCP session; returns the processId to open the model in the right version |
 | `describe_tool` | Full description and input schema of one or more tools |
 | `execute_csharp` | Compile and run C# through Roslyn with Revit API access; `dryRun` applies the code and rolls it back, reporting `changes[]` and before/after `measurements[]` |
 | `revit_api_lookup` | Reflect the running Revit API: real signatures, overloads, `[Obsolete]`, enum values and XML-documented exceptions |
@@ -97,7 +100,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `consolidate_knowledge` | Merge duplicates, confirm proven rules, archive dead drafts (dry run by default) |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
-| `manage_documents` | list / open / new_project / new_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; create the first document when none is open |
+| `manage_documents` | list / open / new_project / new_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; create the first document when none is open; `open` refuses a version upgrade unless `allowUpgrade=true` |
 | `get_bim_map` | Topological model snapshot from the SQLite cache |
 | `search_bim_map` | Full-text FTS5 search over elements and parameters |
 | `rebuild_bim_map` | Background re-index of the model |
@@ -112,6 +115,12 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `visual_override` | Transparency, colours, isolate/hide, 3D Solid mode for rebar |
 
 Resources: `revit://sessions`, `revit://knowledge/rules`, `revit://model/bim_map`.
+
+### Revit versions: opening without upgrading the model
+
+Before opening a file the agent calls `inspect_model_file`: it reads the release from the `.rvt`/`.rfa` header (no Revit needed) and reports installed and running releases. It then opens the model in the release it was saved in, or starts that release with `launch_revit`. A model saved in a newer release than the running Revit cannot be opened at all; the agent reports the required release.
+
+**Upgrading is a last resort, not a convenience.** It is irreversible once saved and locks out colleagues still on the older release, so it happens only with the user's explicit consent: `manage_documents` refuses without `allowUpgrade: true`. There is no hard block on writing, so this rests on the agent's instructions - when working with someone else's model, ask for its original release.
 
 ---
 
@@ -131,7 +140,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 1.3.0
+.\build-installer.ps1 -AppVersion 1.4.0
 ```
 
 ### Supported Revit versions
@@ -196,3 +205,5 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+

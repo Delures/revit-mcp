@@ -38,6 +38,19 @@ namespace RevitMCP.Cli.Mcp
             "manage_documents can activate an already-open document (action 'activate'), close, save or synchronize a " +
             "specific document by documentTitle, and open with activate=true. Opening a file that is already open " +
             "activates it instead of reopening it.\n" +
+            "Before opening a model, call inspect_model_file with its path: it reports the Revit release the file was " +
+            "saved in, the installed and running releases, and the recommended step. Open the model in the release it " +
+            "was saved in: pass the matching processId to manage_documents action 'open' when that release runs, or " +
+            "call launch_revit with that release first when it is installed but not running. If the release is not " +
+            "installed, tell the user which release the model needs and which are installed instead of opening it " +
+            "elsewhere.\n" +
+            "Upgrading a model to a newer Revit is a last resort, not a convenience: it rewrites the file format and " +
+            "cannot be undone once the model is saved, and it locks out colleagues on the older release. Only upgrade " +
+            "when the user explicitly asked for it in this conversation and no matching release can be used. Never " +
+            "decide to upgrade on your own initiative, never present the old file as unchanged if it was upgraded, and " +
+            "never set allowUpgrade=true without the user's explicit consent - manage_documents 'open' refuses the " +
+            "upgrade by default for exactly this reason. A model saved in a newer release than the running Revit cannot " +
+            "be opened at all; report the required release instead of improvising.\n" +
             "Revit can run with zero documents open. manage_documents action 'list' then says so: create a document with " +
             "'new_project' or 'new_family' (saved to %LocalAppData%\\RevitMCP\\scratch unless savePath is given), or open a " +
             "file with 'open'. Most model tools need a document. Inside execute_csharp you can also create one with " +

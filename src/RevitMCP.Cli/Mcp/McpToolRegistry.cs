@@ -13,6 +13,8 @@ namespace RevitMCP.Cli.Mcp
         {
             "list_revit_instances",
             "select_revit_instance",
+            "inspect_model_file",
+            "launch_revit",
             "describe_tool",
             "record_lesson",
             "query_knowledge",
@@ -95,6 +97,8 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new PingTool());
             registry.Register(new ListRevitInstancesTool());
             registry.Register(new SelectRevitInstanceTool());
+            registry.Register(new InspectModelFileTool());
+            registry.Register(new LaunchRevitTool());
             registry.Register(new ExecuteCSharpTool());
 
             // Knowledge tools

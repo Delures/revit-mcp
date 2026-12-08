@@ -72,7 +72,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageDocumentsTool : IMcpTool
     {
         public string Name => "manage_documents";
-        public string Description => "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, activate an already-open document, save, save_as, close, or synchronize with central. Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground.";
+        public string Description => "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, activate an already-open document, save, save_as, close, or synchronize with central. Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. Before 'open', call inspect_model_file: the file's saved release is checked and opening a model saved in an older Revit is refused unless allowUpgrade=true. Upgrading is a last resort that needs the user's explicit consent - it rewrites the file format irreversibly once saved and locks out users of the older release; a model from a newer Revit cannot be opened at all.";
         public object InputSchema => new
         {
             type = "object",
@@ -154,6 +154,11 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "boolean",
                     description = "Whether to suppress open dialogs/warnings (default true when detachMode != 'none')."
+                },
+                allowUpgrade = new
+                {
+                    type = "boolean",
+                    description = "For 'open': allow opening a model saved in an older Revit, which upgrades the file format irreversibly on save. Last resort only: default false makes the call fail with UPGRADE_REQUIRES_CONFIRMATION. Set true only when the user explicitly asked for the upgrade; never decide this on your own."
                 }
             },
             required = new[] { "action" }
