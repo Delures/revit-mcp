@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.4.0
+> **Version:** 1.4.1
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 

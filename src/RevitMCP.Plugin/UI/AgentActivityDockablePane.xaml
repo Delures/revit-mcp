@@ -381,7 +381,7 @@
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="VersionButton" Content="v1.4.0"
+                    <Button x:Name="VersionButton" Content="v1.4.1"
                             Style="{StaticResource StatusVersionButtonStyle}"
                             Click="OnVersionButtonClick"
                             ToolTip="{DynamicResource Loc.Pane.VersionToolTip}"
