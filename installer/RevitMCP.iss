@@ -87,7 +87,7 @@ const
   UpdateTaskName = '{#McpName} Update Check';
 
 function ShutdownBlockReasonCreate(hWnd: HWND; pwszReason: String): Boolean;
-  external 'ShutdownBlockReasonCreateW@user32.dll stdcall';
+  external 'ShutdownBlockReasonCreate@user32.dll stdcall';
 function ShutdownBlockReasonDestroy(hWnd: HWND): Boolean;
   external 'ShutdownBlockReasonDestroy@user32.dll stdcall';
 
