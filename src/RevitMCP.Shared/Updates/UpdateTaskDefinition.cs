@@ -19,7 +19,7 @@ namespace RevitMCP.Shared.Updates
             return $"{name} Update Check";
         }
 
-        public static string BuildXml(string updaterExePath, string taskName, string mcpTitle)
+        public static string BuildXml(string updaterExePath, string taskName, string mcpTitle, string? userId = null)
         {
             if (string.IsNullOrWhiteSpace(updaterExePath))
                 throw new ArgumentException("Updater path must not be empty.", nameof(updaterExePath));
@@ -38,6 +38,11 @@ namespace RevitMCP.Shared.Updates
                     new XElement(Ns + "Triggers",
                         new XElement(Ns + "LogonTrigger",
                             new XElement(Ns + "Enabled", "true"),
+                            // A logon trigger without UserId applies to ANY user and needs
+                            // admin rights to register; scope it to the installing user.
+                            string.IsNullOrWhiteSpace(userId)
+                                ? null
+                                : new XElement(Ns + "UserId", userId.Trim()),
                             new XElement(Ns + "Delay", "PT2M")),
                         new XElement(Ns + "CalendarTrigger",
                             new XElement(Ns + "StartBoundary", startBoundary),
