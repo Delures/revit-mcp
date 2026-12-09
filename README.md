@@ -26,7 +26,7 @@ Updates are checked by a per-user Windows Task Scheduler job (**RevitMCP Update 
 - **Start menu → Revit MCP Updater** (or `%LocalAppData%\RevitMCP\bin\updater\RevitMCP.Updater.exe --manual`) opens the updater with its changelog and download button.
 - **`RevitMCP.Cli.exe --update`** checks headless and prints the available version; `--update --install` downloads the installer, verifies its SHA-256 and starts a silent in-place update. If Revit is running, close it first or add `--wait`; the command exits with code 3 in that case instead of half-installing.
 - If Windows loses power during an install, the next scheduled check detects the half-applied update, re-verifies the cached installer and silently repairs the installation. If the cache is gone, the notification asks you to download it again.
-- Upgrading from 1.4.x: the scheduled task appears only after 1.5.0 is installed, so use the Start menu updater for that first step.
+- Upgrading from 1.4.x: 1.4.x has no Start-menu shortcut and no scheduled task yet. Open Revit as usual — the plugin checks at startup and shows the update banner in the **Agent Activity** pane; click it and then **Download & Install**. If Revit is not running, start `%LocalAppData%\RevitMCP\bin\updater\RevitMCP.Updater.exe --manual` directly. After 1.5.0 the task and the Start-menu shortcut are installed.
 
 ---
 
