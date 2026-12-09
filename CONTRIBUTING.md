@@ -29,9 +29,17 @@ pwsh -NoProfile -File .\build-installer.ps1 -AppVersion 1.5.0
 
 Before opening a pull request, make sure that:
 
-- `dotnet test` passes completely (currently 268 tests);
+- `dotnet test` passes completely (currently 319 tests);
 - the plugin builds for every Revit version the change touches;
 - no new compiler warnings are introduced: every configuration must build with `0 warnings, 0 errors`. `NU1903` for `SQLitePCLRaw.lib.e_sqlite3` is suppressed explicitly (see `NuGetAuditSuppress` in `src/RevitMCP.Plugin/RevitMCP.Plugin.csproj`), so do not mute it globally.
+
+## Release checklist
+
+The Release workflow builds and publishes from the `v*` tag, so verify the installer binary before moving a tag:
+
+- Run the built setup once: `dist-installer\RevitMCP-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` must exit with code 0. Compiling with ISCC proves nothing about the `[Code]` section: `external` DLL imports resolve at installer startup, so a wrong export name kills the setup on every machine while the compile stays green.
+- After that run, `schtasks /Query /TN "<McpName> Update Check"` must list the scheduled task. Registration failures never fail the install; they only land in `%LocalAppData%\RevitMCP\logs\updater.log`.
+- The SHA-256 of the published `RevitMCP-Setup-<version>.exe` must equal `sha256` in the published `update-manifest.json`, otherwise every updater rejects the download.
 
 ## Code conventions
 

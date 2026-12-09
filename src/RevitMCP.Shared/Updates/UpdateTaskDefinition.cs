@@ -28,6 +28,9 @@ namespace RevitMCP.Shared.Updates
 
             string title = string.IsNullOrWhiteSpace(mcpTitle) ? "Revit MCP" : mcpTitle.Trim();
             string startBoundary = NextTenAm().ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+            // netstandard2.0/net48 BCL lacks nullable annotations, so trim up front
+            // instead of relying on IsNullOrWhiteSpace flow analysis.
+            string? trimmedUserId = userId?.Trim();
 
             var document = new XDocument(
                 new XDeclaration("1.0", "UTF-16", null),
@@ -40,9 +43,9 @@ namespace RevitMCP.Shared.Updates
                             new XElement(Ns + "Enabled", "true"),
                             // A logon trigger without UserId applies to ANY user and needs
                             // admin rights to register; scope it to the installing user.
-                            string.IsNullOrWhiteSpace(userId)
+                            string.IsNullOrEmpty(trimmedUserId)
                                 ? null
-                                : new XElement(Ns + "UserId", userId.Trim()),
+                                : new XElement(Ns + "UserId", trimmedUserId),
                             new XElement(Ns + "Delay", "PT2M")),
                         new XElement(Ns + "CalendarTrigger",
                             new XElement(Ns + "StartBoundary", startBoundary),
