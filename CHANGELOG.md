@@ -4,6 +4,9 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **Application icon** - a BIM floor-plate stack emblem (`design/icons/icon-master.png`) is now embedded everywhere: the setup executable (`SetupIconFile`), `RevitMCP.Updater.exe` and `RevitMCP.Cli.exe` (`ApplicationIcon`), the updater window, tray balloon and Start-menu shortcut, and the Revit ribbon button (regenerated `Resources/icon16/32/64.png`). `design/icons/build-ico.ps1` and `build-pngs.ps1` regenerate the `.ico` (16-256 px) and the PNG sizes from the master.
+
 ## [1.5.0] - 2026-12-08
 
 ### Added
