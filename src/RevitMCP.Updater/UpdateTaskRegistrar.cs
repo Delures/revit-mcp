@@ -31,7 +31,8 @@ namespace RevitMCP.Updater
                 string xml = UpdateTaskDefinition.BuildXml(
                     updaterExe,
                     taskName,
-                    ctx.Config.McpTitle);
+                    ctx.Config.McpTitle,
+                    CurrentUserSid());
 
                 // schtasks.exe expects Unicode XML.
                 File.WriteAllText(tempPath, xml, new UnicodeEncoding(false, true));
@@ -88,6 +89,19 @@ namespace RevitMCP.Updater
             {
                 UpdateLog.Write(ctx.RootDirectory, $"Task removal error: {ex.Message}");
                 return false;
+            }
+        }
+
+        private static string? CurrentUserSid()
+        {
+            try
+            {
+                return System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+            }
+            catch
+            {
+                // Without a SID the task still registers for admins; never fail the install.
+                return null;
             }
         }
 

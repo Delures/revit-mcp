@@ -73,5 +73,37 @@ namespace RevitMCP.Tests.Updates
             Assert.Throws<ArgumentException>(() =>
                 UpdateTaskDefinition.BuildXml("C:\\updater.exe", " ", "Revit MCP"));
         }
+
+        [Fact]
+        public void BuildXml_ScopesLogonTriggerToInstallingUser()
+        {
+            string xml = UpdateTaskDefinition.BuildXml(
+                @"C:\updater\RevitMCP.Updater.exe",
+                "RevitMCP Update Check",
+                "Revit MCP",
+                "S-1-5-21-1234567890-1234567890-1234567890-1001");
+
+            XDocument document = XDocument.Parse(xml);
+            XElement logon = document.Root!
+                .Element(Ns + "Triggers")!
+                .Element(Ns + "LogonTrigger")!;
+
+            // A logon trigger without UserId means "any user" and refuses to register
+            // for non-admin accounts (schtasks: Access is denied).
+            Assert.Equal("S-1-5-21-1234567890-1234567890-1234567890-1001",
+                logon.Element(Ns + "UserId")?.Value);
+            Assert.Equal("PT2M", logon.Element(Ns + "Delay")?.Value);
+        }
+
+        [Fact]
+        public void BuildXml_OmitsUserIdWhenUnknown()
+        {
+            XDocument document = BuildSample();
+            XElement logon = document.Root!
+                .Element(Ns + "Triggers")!
+                .Element(Ns + "LogonTrigger")!;
+
+            Assert.Null(logon.Element(Ns + "UserId"));
+        }
     }
 }
