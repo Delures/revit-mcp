@@ -45,6 +45,8 @@ CloseApplicationsFilter=*.exe
 RestartApplications=no
 WizardStyle=modern
 UninstallDisplayName={#McpTitle}
+SetupIconFile=..\design\icons\RevitMCP.ico
+UninstallDisplayIcon={app}\bin\updater\RevitMCP.Updater.exe
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"

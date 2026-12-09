@@ -4,6 +4,7 @@
         <TargetFramework>net8.0</TargetFramework>
         <UseRevitApi>false</UseRevitApi>
         <UseWPF>false</UseWPF>
+        <ApplicationIcon>..\..\design\icons\RevitMCP.ico</ApplicationIcon>
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\RevitMCP.Shared\RevitMCP.Shared.csproj" />

@@ -6,6 +6,7 @@
         <UseRevitApi>false</UseRevitApi>
         <AssemblyName>RevitMCP.Updater</AssemblyName>
         <RootNamespace>RevitMCP.Updater</RootNamespace>
+        <ApplicationIcon>..\..\design\icons\RevitMCP.ico</ApplicationIcon>
     </PropertyGroup>
 
     <ItemGroup>
