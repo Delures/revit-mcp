@@ -39,14 +39,25 @@ jobs:
       - name: Collect traffic and download stats
         env:
           GH_TOKEN: ${{ github.token }}
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p docs/stats
           H=docs/stats/history.json
           [ -f "$H" ] || echo '{}' > "$H"
 
-          gh api "repos/$GITHUB_REPOSITORY/traffic/views" > /tmp/views.json
-          gh api "repos/$GITHUB_REPOSITORY/traffic/clones" > /tmp/clones.json
+          # The traffic API rejects the workflow GITHUB_TOKEN (403 "Resource not
+          # accessible by integration"). It needs a fine-grained PAT with
+          # Administration:read on this repo, stored as secret TRAFFIC_TOKEN.
+          # Without the secret, skip traffic but keep collecting download stats.
+          if [ -n "${TRAFFIC_TOKEN:-}" ]; then
+            GH_TOKEN="$TRAFFIC_TOKEN" gh api "repos/$GITHUB_REPOSITORY/traffic/views" > /tmp/views.json
+            GH_TOKEN="$TRAFFIC_TOKEN" gh api "repos/$GITHUB_REPOSITORY/traffic/clones" > /tmp/clones.json
+          else
+            echo "TRAFFIC_TOKEN secret not set - skipping traffic collection."
+            echo '{"views":[]}' > /tmp/views.json
+            echo '{"clones":[]}' > /tmp/clones.json
+          fi
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > /tmp/releases.json
 
           jq -n \
