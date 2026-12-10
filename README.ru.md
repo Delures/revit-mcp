@@ -8,6 +8,8 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 
 [![CI](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Delures/revit-mcp/total)](https://github.com/Delures/revit-mcp/releases)
+[![Stars](https://img.shields.io/github/stars/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ---
