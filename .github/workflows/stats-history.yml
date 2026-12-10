@@ -33,7 +33,7 @@ jobs:
             git switch stats-data
           else
             git switch --orphan stats-data
-            git rm -rf --quiet .
+            git rm -rf --quiet . 2>/dev/null || true
           fi
 
       - name: Collect traffic and download stats
