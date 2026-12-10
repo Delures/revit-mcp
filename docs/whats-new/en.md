@@ -2,6 +2,11 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.5.1] - 2026-12-10
+
+- **Installs work with any Windows user name:** if your user name contains non-ASCII characters (for example Cyrillic), the add-in manifest used to point at a corrupted DLL path and Revit MCP never loaded. The manifest is now written as proper UTF-8. Re-running the installer repairs an existing broken installation.
+- **New application icon:** a BIM floor-plate emblem now appears on the installer, the updater, the tray notification, the Start-menu shortcut and the Revit ribbon button.
+
 ## [1.5.0] - 2026-12-08
 
 - **Updates no longer need Revit:** checks run from a Windows scheduled task at sign-in and once a day. A clickable notification opens the updater.
