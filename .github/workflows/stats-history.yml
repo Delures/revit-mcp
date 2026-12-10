@@ -1,0 +1,93 @@
+name: Stats history
+
+# GitHub keeps traffic (views/clones) for only 14 days. This job snapshots it
+# daily into docs/stats/history.json on the unprotected `stats-data` branch
+# (main requires PRs, so the bot cannot push there). Release download counters
+# are cumulative; daily snapshots show their growth.
+# Raw file: https://raw.githubusercontent.com/Delures/revit-mcp/stats-data/docs/stats/history.json
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats-history
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Switch to stats-data branch
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin stats-data > /dev/null 2>&1; then
+            git fetch origin stats-data
+            git switch stats-data
+          else
+            git switch --orphan stats-data
+            git rm -rf --quiet . 2>/dev/null || true
+          fi
+
+      - name: Collect traffic and download stats
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p docs/stats
+          H=docs/stats/history.json
+          [ -f "$H" ] || echo '{}' > "$H"
+
+          gh api "repos/$GITHUB_REPOSITORY/traffic/views" > /tmp/views.json
+          gh api "repos/$GITHUB_REPOSITORY/traffic/clones" > /tmp/clones.json
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > /tmp/releases.json
+
+          jq -n \
+            --slurpfile h "$H" \
+            --slurpfile v /tmp/views.json \
+            --slurpfile c /tmp/clones.json \
+            --slurpfile r /tmp/releases.json \
+            --arg day "$(date -u +%F)" '
+            ($h[0] // {}) as $hist
+            | (reduce $v[0].views[] as $d (($hist.views // {});
+                .[$d.timestamp[:10]] = {count: $d.count, uniques: $d.uniques})) as $views
+            | (reduce $c[0].clones[] as $d (($hist.clones // {});
+                .[$d.timestamp[:10]] = {count: $d.count, uniques: $d.uniques})) as $clones
+            | ($r[0] | map({
+                tag: .tag_name,
+                total: ([.assets[].download_count] | add // 0),
+                installers: ([.assets[] | select(.name | test("Setup.*\\.exe$")) | .download_count] | add // 0)
+              })) as $rel
+            | $hist + {
+                views: $views,
+                clones: $clones,
+                downloads: (($hist.downloads // {}) + {
+                  ($day): {
+                    total: ([$rel[].total] | add // 0),
+                    installers: ([$rel[].installers] | add // 0),
+                    releases: $rel
+                  }
+                })
+              }
+            ' > "$H.tmp"
+          mv "$H.tmp" "$H"
+
+      - name: Commit and push if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/stats/history.json
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore(stats): daily traffic/download history [skip ci]"
+            git push -u origin stats-data
+          fi
