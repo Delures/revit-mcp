@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.5.0
+> **Version:** 1.5.1
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
@@ -606,6 +606,7 @@ flowchart LR
 - [x] Implemented the universal `FamilyInstanceDispatcher` with all Revit API overloads (Unhosted, Level, Host, Face-hosted with automatic normal and geometry projection search, CurveBased, ViewBased, rotation and StructuralType) and cascading fallback.
 - [x] Clean directory architecture:
   - The `%APPDATA%/Autodesk/Revit/Addins/{Year}` folder contains **only** the `RevitMCP.addin` manifest file. No third-party DLLs or subfolders in the Revit directory.
+  - The manifest is written as UTF-8 without BOM (matching its `encoding="utf-8"` declaration) and the `<Assembly>` path is XML-escaped, so non-ASCII Windows user names (e.g. Cyrillic) in `%LocalAppData%` do not break the DLL path.
   - All binaries, dependencies, resources, caches, knowledge bases, and sessions are centralized in a single store `%LocalAppData%/RevitMCP/`:
     - `%LocalAppData%/RevitMCP/bin/{Year}/` — plugin binaries.
     - `%LocalAppData%/RevitMCP/bin/cli/` — standalone CLI server.

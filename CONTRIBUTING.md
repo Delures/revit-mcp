@@ -24,7 +24,7 @@ dotnet build src\RevitMCP.Plugin\RevitMCP.Plugin.csproj -c R2025
 dotnet test tests\RevitMCP.Tests\RevitMCP.Tests.csproj -c R2025
 
 # installer
-pwsh -NoProfile -File .\build-installer.ps1 -AppVersion 1.5.0
+pwsh -NoProfile -File .\build-installer.ps1 -AppVersion 1.5.1
 ```
 
 Before opening a pull request, make sure that:

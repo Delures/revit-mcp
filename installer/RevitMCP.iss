@@ -1,6 +1,6 @@
 ; Inno Setup Script for RevitMCP and forks (e.g. BimCore)
 ; Can be parametrized via ISCC command line:
-; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=1.5.0 installer\RevitMCP.iss
+; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=1.5.1 installer\RevitMCP.iss
 
 #ifndef McpName
   #define McpName "RevitMCP"
@@ -11,7 +11,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "1.5.0"
+  #define AppVersion "1.5.1"
 #endif
 
 #ifndef AppPublisher
@@ -197,6 +197,40 @@ begin
   end;
 end;
 
+// Escape XML special characters so paths with '&' or '<' in the user name stay valid.
+function XmlEscape(const S: string): string;
+begin
+  Result := S;
+  StringChangeEx(Result, '&', '&amp;', True);
+  StringChangeEx(Result, '<', '&lt;', True);
+  StringChangeEx(Result, '>', '&gt;', True);
+end;
+
+function WideCharToMultiByte(CodePage: LongWord; dwFlags: LongWord;
+  lpWideCharStr: string; cchWideChar: Integer; lpMultiByteStr: AnsiString;
+  cbMultiByte: Integer; lpDefaultChar: Integer; lpUsedDefaultChar: Integer): Integer;
+  external 'WideCharToMultiByte@kernel32.dll stdcall';
+
+// Convert a Unicode string to UTF-8 bytes (no BOM).
+function Utf8Encode(const S: string): AnsiString;
+var
+  Len: Integer;
+begin
+  Len := WideCharToMultiByte(65001, 0, S, Length(S), Result, 0, 0, 0);
+  SetLength(Result, Len);
+  if Len > 0 then
+    WideCharToMultiByte(65001, 0, S, Length(S), Result, Len, 0, 0);
+end;
+
+// Write text as real UTF-8 without BOM. SaveStringToFile with a plain string writes
+// AnsiString in the system ANSI code page, which corrupts non-ASCII paths (e.g. a
+// Cyrillic user name in %LocalAppData%) even though the manifest declares utf-8.
+procedure SaveStringToUTF8File(const FileName, S: string);
+begin
+  if not SaveStringToFile(FileName, Utf8Encode(S), False) then
+    RaiseException('Failed to write UTF-8 file: ' + FileName);
+end;
+
 // Generate the .addin manifest
 procedure CreateAddinManifest(const Year: string);
 var
@@ -217,7 +251,7 @@ begin
              '<RevitAddIns>' + #13#10 +
              '  <AddIn Type="Application">' + #13#10 +
              '    <Name>{#McpTitle} Server</Name>' + #13#10 +
-             '    <Assembly>' + DllPath + '</Assembly>' + #13#10 +
+             '    <Assembly>' + XmlEscape(DllPath) + '</Assembly>' + #13#10 +
              '    <AddInId>{#AddInGuid}</AddInId>' + #13#10 +
              '    <FullClassName>RevitMCP.Plugin.RevitMcpApp</FullClassName>' + #13#10 +
              '    <VendorId>{#McpName}</VendorId>' + #13#10 +
@@ -225,7 +259,7 @@ begin
              '  </AddIn>' + #13#10 +
              '</RevitAddIns>';
 
-  SaveStringToFile(ManifestPath, Content, False);
+  SaveStringToUTF8File(ManifestPath, Content);
 end;
 
 // Post-install: register the manifest in every detected Revit version

@@ -2,7 +2,10 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.5.1] - 2026-12-10
+
+### Fixed
+- **Add-in fails to load when the Windows user name contains non-ASCII characters (e.g. Cyrillic)** - the installer wrote `RevitMCP.addin` with Inno Setup's `SaveStringToFile`, which encodes text in the system ANSI code page while the manifest declares `encoding="utf-8"`. A Cyrillic user name in the `<Assembly>` path (`%LocalAppData%\RevitMCP\bin\<year>\RevitMCP.Plugin.dll`) became `?` characters on non-Russian system locales or invalid UTF-8 bytes on Russian ones, so Revit could not resolve the DLL. The manifest is now written as real UTF-8 without BOM via `WideCharToMultiByte(CP_UTF8)`, and the path is XML-escaped (`&`, `<`, `>`). Re-running the fixed installer repairs an existing broken manifest.
 
 ### Added
 - **Application icon** - a BIM floor-plate stack emblem (`design/icons/icon-master.png`) is now embedded everywhere: the setup executable (`SetupIconFile`), `RevitMCP.Updater.exe` and `RevitMCP.Cli.exe` (`ApplicationIcon`), the updater window, tray balloon and Start-menu shortcut, and the Revit ribbon button (regenerated `Resources/icon16/32/64.png`). `design/icons/build-ico.ps1` and `build-pngs.ps1` regenerate the `.ico` (16-256 px) and the PNG sizes from the master.
