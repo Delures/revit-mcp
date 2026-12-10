@@ -1,0 +1,171 @@
+{
+  "views": {
+    "2026-11-25": {
+      "count": 9,
+      "uniques": 7
+    },
+    "2026-11-26": {
+      "count": 18,
+      "uniques": 8
+    },
+    "2026-11-27": {
+      "count": 47,
+      "uniques": 9
+    },
+    "2026-11-28": {
+      "count": 5,
+      "uniques": 5
+    },
+    "2026-11-29": {
+      "count": 7,
+      "uniques": 4
+    },
+    "2026-11-30": {
+      "count": 39,
+      "uniques": 19
+    },
+    "2026-12-01": {
+      "count": 54,
+      "uniques": 26
+    },
+    "2026-12-02": {
+      "count": 180,
+      "uniques": 48
+    },
+    "2026-12-03": {
+      "count": 71,
+      "uniques": 33
+    },
+    "2026-12-04": {
+      "count": 57,
+      "uniques": 29
+    },
+    "2026-12-05": {
+      "count": 85,
+      "uniques": 35
+    },
+    "2026-12-06": {
+      "count": 63,
+      "uniques": 35
+    },
+    "2026-12-07": {
+      "count": 105,
+      "uniques": 58
+    },
+    "2026-12-08": {
+      "count": 126,
+      "uniques": 69
+    }
+  },
+  "clones": {
+    "2026-11-25": {
+      "count": 4,
+      "uniques": 4
+    },
+    "2026-11-26": {
+      "count": 7,
+      "uniques": 5
+    },
+    "2026-11-27": {
+      "count": 4,
+      "uniques": 4
+    },
+    "2026-11-28": {
+      "count": 2,
+      "uniques": 2
+    },
+    "2026-11-29": {
+      "count": 1,
+      "uniques": 1
+    },
+    "2026-11-30": {
+      "count": 156,
+      "uniques": 31
+    },
+    "2026-12-01": {
+      "count": 20,
+      "uniques": 17
+    },
+    "2026-12-02": {
+      "count": 215,
+      "uniques": 28
+    },
+    "2026-12-03": {
+      "count": 46,
+      "uniques": 26
+    },
+    "2026-12-04": {
+      "count": 51,
+      "uniques": 32
+    },
+    "2026-12-05": {
+      "count": 7,
+      "uniques": 6
+    },
+    "2026-12-06": {
+      "count": 4,
+      "uniques": 4
+    },
+    "2026-12-07": {
+      "count": 133,
+      "uniques": 35
+    },
+    "2026-12-08": {
+      "count": 135,
+      "uniques": 35
+    }
+  },
+  "downloads": {
+    "2026-12-10": {
+      "total": 1125,
+      "installers": 515,
+      "releases": [
+        {
+          "tag": "v1.5.1",
+          "total": 28,
+          "installers": 14
+        },
+        {
+          "tag": "v1.5.0",
+          "total": 264,
+          "installers": 125
+        },
+        {
+          "tag": "v1.4.1",
+          "total": 31,
+          "installers": 23
+        },
+        {
+          "tag": "v1.4.0",
+          "total": 25,
+          "installers": 11
+        },
+        {
+          "tag": "v1.3.0",
+          "total": 191,
+          "installers": 81
+        },
+        {
+          "tag": "v1.2.2",
+          "total": 360,
+          "installers": 168
+        },
+        {
+          "tag": "v1.2.1",
+          "total": 25,
+          "installers": 16
+        },
+        {
+          "tag": "v1.2.0",
+          "total": 43,
+          "installers": 14
+        },
+        {
+          "tag": "v1.0.0",
+          "total": 158,
+          "installers": 63
+        }
+      ]
+    }
+  }
+}
