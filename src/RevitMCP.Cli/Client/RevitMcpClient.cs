@@ -3,7 +3,6 @@ using System.IO.Pipes;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using RevitMCP.Shared.BimMap;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Introspection;
 using RevitMCP.Shared.Ipc;
@@ -171,58 +170,6 @@ namespace RevitMCP.Cli.Client
             if (response.Result == null) return new ManageDocumentsResult();
             string json = JsonSerializer.Serialize(response.Result);
             return JsonSerializer.Deserialize<ManageDocumentsResult>(json) ?? new ManageDocumentsResult();
-        }
-
-        public async Task<BimMapResult> GetBimMapAsync(GetBimMapRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("get_bim_map", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"get_bim_map failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new BimMapResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<BimMapResult>(json) ?? new BimMapResult();
-        }
-
-        public async Task<SearchBimMapResult> SearchBimMapAsync(SearchBimMapRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("search_bim_map", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"search_bim_map failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new SearchBimMapResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<SearchBimMapResult>(json) ?? new SearchBimMapResult();
-        }
-
-        public async Task<RebuildBimMapResult> RebuildBimMapAsync(RebuildBimMapRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("rebuild_bim_map", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"rebuild_bim_map failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new RebuildBimMapResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<RebuildBimMapResult>(json) ?? new RebuildBimMapResult();
-        }
-
-        public async Task<ManageCacheResult> ManageCacheAsync(ManageCacheRequest request, CancellationToken cancellationToken = default)
-        {
-            var response = await SendRequestAsync("manage_cache", request, cancellationToken).ConfigureAwait(false);
-            if (response.Error != null)
-            {
-                throw new InvalidOperationException($"manage_cache failed: {response.Error.Message}");
-            }
-
-            if (response.Result == null) return new ManageCacheResult();
-            string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageCacheResult>(json) ?? new ManageCacheResult();
         }
 
         public async Task<ExportViewImageResult> ExportViewImageAsync(ExportViewImageRequest request, CancellationToken cancellationToken = default)

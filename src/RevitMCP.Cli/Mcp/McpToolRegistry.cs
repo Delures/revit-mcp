@@ -121,12 +121,8 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new InspectFamilyTool());
             registry.Register(new FamilyParametersTool());
 
-            // Query & BIM-Map tools
+            // Query tools
             registry.Register(new QueryElementsTool());
-            registry.Register(new GetBimMapTool());
-            registry.Register(new SearchBimMapTool());
-            registry.Register(new RebuildBimMapTool());
-            registry.Register(new ManageCacheTool());
 
             // Modeling tools
             registry.Register(new TransformElementsTool());

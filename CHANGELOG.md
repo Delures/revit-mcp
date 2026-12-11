@@ -2,6 +2,11 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+- **BIM-Map subsystem** - `get_bim_map`, `search_bim_map`, `rebuild_bim_map` and `manage_cache` tools, the plugin indexer and IPC handlers, the Shared SQLite layer (`BimMapDatabase`, `CacheCleaner`) and `Stage4Tests`. Real-project evidence showed the cached map was never the agent's analysis path: zero map-tool calls across the OpenCode history, a permanently empty `links` list, no invalidation on model changes and an empty parameter index, while live `execute_csharp` / `query_elements` answered every question from fresh data. Model analysis now relies exclusively on live tools. The `Microsoft.Data.Sqlite` / `SQLitePCLRaw` dependencies and the native `e_sqlite3.dll` resolution hook were removed with it (28 native tools remain). Orphaned `%LocalAppData%\RevitMCP\models\*.db` files can be deleted manually.
+
 ## [1.5.1] - 2026-12-10
 
 ### Fixed

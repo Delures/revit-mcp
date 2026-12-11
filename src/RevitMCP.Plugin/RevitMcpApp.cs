@@ -2,10 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
-#if NET8_0_OR_GREATER
-using System.Runtime.Loader;
-#endif
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
@@ -27,56 +23,7 @@ namespace RevitMCP.Plugin
         static RevitMcpApp()
         {
             AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
-
-#if NET8_0_OR_GREATER
-            // Revit 2025 (.NET 8) loads add-ins in a custom AssemblyLoadContext; the
-            // native SQLite library (e_sqlite3.dll) is NOT resolved through
-            // AppDomain.AssemblyResolve, so hook unmanaged-dll resolution on both the
-            // default ALC and this assembly's own ALC.
-            var ownAlc = AssemblyLoadContext.GetLoadContext(typeof(RevitMcpApp).Assembly);
-            var defaultAlc = AssemblyLoadContext.Default;
-            if (ownAlc != null && ownAlc != defaultAlc)
-            {
-                ownAlc.ResolvingUnmanagedDll += OnResolvingUnmanagedDll;
-            }
-            defaultAlc.ResolvingUnmanagedDll += OnResolvingUnmanagedDll;
-#endif
         }
-
-#if NET8_0_OR_GREATER
-        private static IntPtr OnResolvingUnmanagedDll(Assembly assembly, string unmanagedDllName)
-        {
-            try
-            {
-                var folder = Path.GetDirectoryName(typeof(RevitMcpApp).Assembly.Location);
-                if (string.IsNullOrEmpty(folder)) return IntPtr.Zero;
-
-                var libName = unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
-                    ? unmanagedDllName
-                    : unmanagedDllName + ".dll";
-
-                var rid = RuntimeInformation.RuntimeIdentifier;
-                var candidates = new[]
-                {
-                    Path.Combine(folder, "runtimes", rid, "native", libName),
-                    Path.Combine(folder, libName),
-                };
-
-                foreach (var candidate in candidates)
-                {
-                    if (File.Exists(candidate))
-                    {
-                        return NativeLibrary.Load(candidate);
-                    }
-                }
-            }
-            catch
-            {
-                // Fall through to the default native resolution
-            }
-            return IntPtr.Zero;
-        }
-#endif
 
         private static Assembly? OnAssemblyResolve(object? sender, ResolveEventArgs args)
         {

@@ -74,7 +74,6 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 | **Произвольный код** | **Полный `IRevitScriptContext`**: `Doc`, `App`, `UIDoc`, открытие/закрытие документов, `WithTransaction`, `WithTransactionGroup` |
 | **Roslyn** | **Изолированный `AssemblyLoadContext`** (.NET 8), SHA-256 кэш делегатов (net48), без утечек памяти между вызовами |
 | **Интерфейс** | **WPF DockablePane** с лентой действий агента, безопасным выделением элементов, статусом готовности и историей обновлений (RU / EN) |
-| **BIM-Map** | **SQLite WAL + FTS5** с автоочисткой LRU |
 | **Моделирование и конструкции** | Стены, плиты с проёмами, балки, колонны, фоновое и стержневое армирование в миллиметрах |
 | **Образмеривание** | **`manage_dimensions`**: линейные размеры и цепочки, пакетное образмеривание, высотные отметки, детекция наложений 2D и `autoStagger` |
 | **Память агента** | Самообучаемая база знаний в Markdown с автоподсказкой в `execute_csharp`, проверкой дублей/конфликтов, обратной связью и консолидацией |
@@ -84,7 +83,7 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 
 ---
 
-## Инструменты MCP (32)
+## Инструменты MCP (28)
 
 | Инструмент | Назначение |
 | :--- | :--- |
@@ -108,10 +107,6 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 | `manage_parameters` | Пакетное чтение и запись параметров с конвертацией единиц |
 | `export_schedule` | Выгрузка спецификаций, ведомостей арматуры и экспликаций помещений в JSON |
 | `manage_documents` | list / open / new_project / new_family / activate / save / save_as / close / sync_with_central; выбор неактивного документа по имени; создание первого документа, если ничего не открыто; `open` отказывается обновлять версию модели без `allowUpgrade=true` |
-| `get_bim_map` | Топологический снимок модели из кэша SQLite |
-| `search_bim_map` | Полнотекстовый поиск FTS5 по элементам и параметрам |
-| `rebuild_bim_map` | Фоновая переиндексация модели |
-| `manage_cache` | Контроль дискового бюджета SQLite: статус и очистка |
 | `export_view_image` | Экспорт вида в Base64 PNG/JPEG для моделей с поддержкой зрения |
 | `transform_elements` | move / rotate / copy / delete со смещениями в мм и градусах |
 | `create_elements` | Стены, уровни, оси, семейства, помещения, линии; плиты с проёмами, балки, колонны, `area_reinforcement`, `rebar` |
@@ -121,7 +116,7 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 | `inspect_element_geometry` | Аналитическая геометрия в мм: контуры, проёмы, толщины, центр тяжести |
 | `visual_override` | Прозрачность, цвета, изоляция/скрытие, режим 3D Solid для арматуры |
 
-Ресурсы: `revit://sessions`, `revit://knowledge/rules`, `revit://model/bim_map`.
+Ресурсы: `revit://sessions`, `revit://knowledge/rules`.
 
 ### Версии Revit: открытие без обновления модели
 
@@ -179,7 +174,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 ├── scripts/                   # Генератор манифеста релизов
 ├── docs/
 └── src/
-    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTO, движок Roslyn, SQLite
+    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTO, движок Roslyn
     ├── RevitMCP.Plugin/       # Плагин Revit: панель активности, Named Pipe сервер, операции в модели
     ├── RevitMCP.Cli/          # MCP stdio-сервер
     └── RevitMCP.Updater/      # Отдельный тонкий клиент автообновлений (net48 WPF)
@@ -193,7 +188,6 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 | `%LocalAppData%\RevitMCP\bin\<year>\` | Сборки плагина |
 | `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
 | `%LocalAppData%\RevitMCP\bin\updater\` | `RevitMCP.Updater.exe` и `update-config.json` |
-| `%LocalAppData%\RevitMCP\models\` | SQLite BIM-Map (WAL) |
 | `%LocalAppData%\RevitMCP\knowledge\` | База знаний агента (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | Файлы активных сессий Revit |
 | `%LocalAppData%\RevitMCP\update-state.json` | Кэш проверки обновлений, язык и история установленных версий |

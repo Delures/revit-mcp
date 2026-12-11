@@ -72,12 +72,6 @@ namespace RevitMCP.Plugin.Ipc
             dispatcher.Register(new ExportViewImageIpcHandler(context));
             dispatcher.Register(new ExportScheduleIpcHandler(context));
 
-            // BIM-Map & Cache
-            dispatcher.Register(new GetBimMapIpcHandler(context));
-            dispatcher.Register(new SearchBimMapIpcHandler(context));
-            dispatcher.Register(new RebuildBimMapIpcHandler(context));
-            dispatcher.Register(new ManageCacheIpcHandler(context));
-
             return dispatcher;
         }
 

@@ -111,11 +111,6 @@ namespace RevitMCP.Shared
         }
 
         /// <summary>
-        /// Directory for SQLite BIM-Map database files (*.db, *.db-wal).
-        /// </summary>
-        public static string ModelsDirectory => EnsureDir(Path.Combine(RootDirectory, "models"));
-
-        /// <summary>
         /// Directory for active Revit session manifests ({Year}-{PID}.json).
         /// </summary>
         public static string SessionsDirectory => EnsureDir(Path.Combine(RootDirectory, "sessions"));

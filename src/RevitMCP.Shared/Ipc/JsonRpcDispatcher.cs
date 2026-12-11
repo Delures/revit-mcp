@@ -61,7 +61,7 @@ namespace RevitMCP.Shared.Ipc
                         ? $"edit mode: {(string.IsNullOrWhiteSpace(session.EditMode) ? "unknown" : session.EditMode)}"
                         : "a modal dialog is open";
                     string hint = session.UiState == RevitUiStates.InSketchMode
-                        ? "Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (query_elements, inspect_element_geometry, check_intersections, inspect_schema, inspect_family, export_view_image, export_schedule, get_bim_map) still work."
+                        ? "Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (query_elements, inspect_element_geometry, check_intersections, inspect_schema, inspect_family, export_view_image, export_schedule) still work."
                         : "Close the open dialog in Revit before executing.";
 
                     return JsonRpcResponse.CreateError(
