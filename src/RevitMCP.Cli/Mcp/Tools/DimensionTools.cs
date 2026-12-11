@@ -329,14 +329,16 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "object",
                     properties = new { u = new { type = "number" }, v = new { type = "number" } },
-                    required = new[] { "u", "v" }
+                    required = new[] { "u", "v" },
+                    description = "Absolute text position in view UV coordinates (mm): U = view right, V = view up, origin = view origin (same frame as ViewFrameInfo / export_view_image cropUvMm). Used when positionMm is absent; takes precedence over offsetUvMm."
                 },
                 positionMm = new
                 {
                     type = "object",
-                    properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } }
+                    properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } },
+                    description = "Absolute text position in PROJECT (world) coordinates (mm), projected onto the view plane. Highest-precedence position option (overrides positionUvMm and offsetUvMm)."
                 },
-                reset = new { type = "boolean" },
+                reset = new { type = "boolean", description = "If true, resets the text to its default resting position on the dimension line (Revit ResetTextPosition), ignoring offsetUvMm / positionUvMm / positionMm." },
                 prefix = new { type = "string" },
                 suffix = new { type = "string" },
                 above = new { type = "string" },

@@ -222,19 +222,18 @@ namespace RevitMCP.Shared.Knowledge
         public List<string> Reasons { get; set; } = new List<string>();
     }
 
-    public class QueryKnowledgeRequest
-    {
-        [JsonPropertyName("query")]
-        public string Query { get; set; } = string.Empty;
-
-        [JsonPropertyName("category")]
-        public string? Category { get; set; }
-    }
-
     public class RecallKnowledgeRequest
     {
         [JsonPropertyName("task")]
         public string Task { get; set; } = string.Empty;
+
+        /// <summary>
+        /// When true, bypasses ranking/version/status filtering and returns the raw matching
+        /// lessons (including Archived/Superseded/Conflicted) by substring — the former
+        /// query_knowledge audit search. An empty <see cref="Task"/> lists everything.
+        /// </summary>
+        [JsonPropertyName("rawSearch")]
+        public bool RawSearch { get; set; }
 
         [JsonPropertyName("errorText")]
         public string? ErrorText { get; set; }

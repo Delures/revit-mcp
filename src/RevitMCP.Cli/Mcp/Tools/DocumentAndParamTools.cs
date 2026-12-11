@@ -10,7 +10,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageParametersTool : IMcpTool
     {
         public string Name => "manage_parameters";
-        public string Description => "Batch read or write any parameters on elements by name, BuiltInParameter, or GUID, with automatic metric/SI unit conversion (e.g. mm, m, m2, degrees).";
+        public string Description => "Batch read or write INSTANCE parameters on project elements (walls, floors, beams, columns, family instances, rooms, ...) by name, BuiltInParameter, or GUID, with automatic metric/SI unit conversion (e.g. mm, m, m2, degrees). Operates on elements in the active document, not on family type definitions. To add/update/rename/remove parameters or formulas inside a FAMILY (shared parameters, per-type values, family types), use family_parameters instead.";
         public object InputSchema => new
         {
             type = "object",

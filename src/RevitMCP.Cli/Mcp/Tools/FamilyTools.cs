@@ -176,8 +176,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                             properties = new
                             {
                                 path = new { type = "string", description = "Path to a saved .rfa; opened for reading and closed after it is read." },
-                                document = new { type = "string", description = "Title (or path) of an already open family document." },
-                                processId = new { type = "integer", description = "Not supported: the tool runs inside one Revit process. Use path or document." }
+                                document = new { type = "string", description = "Title (or path) of an already open family document." }
                             }
                         },
                         matchBy = new

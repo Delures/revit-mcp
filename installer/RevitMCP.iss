@@ -1,6 +1,6 @@
 ; Inno Setup Script for RevitMCP and forks (e.g. BimCore)
 ; Can be parametrized via ISCC command line:
-; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=1.5.1 installer\RevitMCP.iss
+; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=1.6.0 installer\RevitMCP.iss
 
 #ifndef McpName
   #define McpName "RevitMCP"
@@ -11,7 +11,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "1.5.1"
+  #define AppVersion "1.6.0"
 #endif
 
 #ifndef AppPublisher

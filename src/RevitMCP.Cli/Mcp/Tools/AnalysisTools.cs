@@ -35,12 +35,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 pixelSize = new
                 {
                     type = "integer",
-                    description = "Pixel size for the longest dimension (e.g. 1024, 2048). Default 1024."
-                },
-                dpi = new
-                {
-                    type = "integer",
-                    description = "Resolution DPI (e.g. 72, 96, 150, 300). Default 96."
+                    description = "Longest image dimension in pixels (e.g. 1024, 2048); the view is fitted to this size (FitToPage), preserving aspect ratio. Default 1024. This is the only size control — there is no DPI parameter."
                 },
                 returnBase64 = new
                 {
@@ -312,7 +307,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageSelectionTool : IMcpTool
     {
         public string Name => "manage_selection";
-        public string Description => "Get or set the active element selection in the Revit UI. Allows the agent to see what the user currently has selected, or highlight elements for the user.";
+        public string Description => "Get or set the element selection in the Revit UI of the ACTIVE view/document (Revit selection is view-specific; there is no viewId parameter). 'get' reads what the user currently has selected; 'set' highlights a list of element IDs for the user. To target a different view, activate it first via manage_documents.";
         public object InputSchema => new
         {
             type = "object",
@@ -351,7 +346,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class InspectElementGeometryTool : IMcpTool
     {
         public string Name => "inspect_element_geometry";
-        public string Description => "Extract precise analytical geometry of an element in millimeters (mm). For slabs: boundary polygon points, internal holes, thickness, Z elevations; for walls/beams: location curve start/end, length, orientation; for columns: insertion point; for solids: volume m3, centroid, planar face loops.";
+        public string Description => "Extract precise analytical geometry of an element in millimeters (mm), in PROJECT (world) coordinates (same frame as query_elements boundingBox and create_elements/transform_elements). Always returns the element bounding box; for slabs/floors: boundary polygon points, internal holes, thickness, Z elevations; for walls/beams: location curve start/end, length, orientation; for columns (point-based family instances): insertion point; for solids: volume m3, centroid, and (with includeFaces) planar face loops. Element types without analytical curves (e.g. annotations, generic models without solids) return only the bounding box and any solid geometry.";
         public object InputSchema => new
         {
             type = "object",
@@ -389,7 +384,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class VisualOverrideTool : IMcpTool
     {
         public string Name => "visual_override";
-        public string Description => "Control view graphics, element visibility, colors, transparency, and rebar 3D solid mode on the active view. Actions: 'override_graphics' (color, transparency 0..100, halftone), 'reset_graphics', 'isolate' (temporary isolate), 'hide', 'unhide', 'reset_isolate', 'set_rebar_presentation' (solidIn3D, unobscuredInView).";
+        public string Description => "Control view graphics, element visibility, colors, transparency, and rebar 3D solid mode. Defaults to the active view (pass viewId to target another). Actions: 'override_graphics' (color, transparency 0..100, halftone), 'reset_graphics', 'isolate' (temporary isolate), 'hide', 'unhide', 'reset_isolate' (alias 'reset_temporary_isolate' — clears the whole view's temporary hide/isolate mode, ignores elementIds), 'set_rebar_presentation' (solidIn3D, unobscuredInView). elementIds is required for every action except reset_isolate/reset_temporary_isolate.";
         public object InputSchema => new
         {
             type = "object",
@@ -409,13 +404,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "string",
                     description = "Graphic action to execute.",
-                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "set_rebar_presentation" }
+                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "reset_temporary_isolate", "set_rebar_presentation" }
                 },
                 elementIds = new
                 {
                     type = "array",
                     items = new { type = "integer" },
-                    description = "Array of element IDs to affect."
+                    description = "Array of element IDs to affect. Required for all actions except reset_isolate / reset_temporary_isolate, which reset the whole view's temporary hide/isolate mode and ignore this list."
                 },
                 viewId = new
                 {
@@ -455,7 +450,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     description = "For Rebar: display unobscured (visible through host concrete)."
                 }
             },
-            required = new[] { "action", "elementIds" }
+            required = new[] { "action" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)

@@ -218,8 +218,8 @@ namespace RevitMCP.Tests
                 "ping", "list_revit_instances", "select_revit_instance", "inspect_model_file", "launch_revit", "execute_csharp",
                 // Discovery (1)
                 "describe_tool",
-                // Knowledge (5)
-                "record_lesson", "query_knowledge", "recall_knowledge", "knowledge_health", "consolidate_knowledge",
+                // Knowledge (4)
+                "record_lesson", "recall_knowledge", "knowledge_health", "consolidate_knowledge",
                 // API introspection (1)
                 "revit_api_lookup",
                 // Document, Parameter & Schedule (4)

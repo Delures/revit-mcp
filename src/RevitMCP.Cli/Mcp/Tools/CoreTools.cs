@@ -51,7 +51,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class SelectRevitInstanceTool : IMcpTool
     {
         public string Name => "select_revit_instance";
-        public string Description => "Select target Revit instance for subsequent operations when multiple instances are running.";
+        public string Description => "Set the sticky default Revit instance for subsequent calls when several instances are running. First call list_revit_instances to discover the PIDs, then select one here. This selection persists across calls; to target a different instance for a single call only, pass processId on that call instead (it overrides this default without changing it).";
         public object InputSchema => new
         {
             type = "object",
@@ -89,7 +89,10 @@ namespace RevitMCP.Cli.Mcp.Tools
             "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameters) " +
             "and omits affectedElementIds because nothing survives the rollback (the ids are in changes[]). " +
             "Before writing code for an unfamiliar API, call revit_api_lookup for the real signature. " +
-            "On failure, the result carries a 'diagnosis' object with the involved API member, documented exceptions and hints.";
+            "On failure, the result carries a 'diagnosis' object with the involved API member, documented exceptions and hints. " +
+            "Every response also carries a 'knowledge' object ('canon' rules that always apply + 'lessons' matching your code/error); " +
+            "read it before improvising. When 'knowledgeGap' is true the failure is new to memory — after the fix succeeds, " +
+            "call record_lesson to persist it. Use recall_knowledge before a non-trivial task to retrieve relevant rules on demand.";
         public object InputSchema => new
         {
             type = "object",

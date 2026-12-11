@@ -2,6 +2,12 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [1.6.0] - 2026-12-11
+
+- **Zoom into a region before exporting an image:** `export_view_image` can now export just a window of a view — an explicit rectangle in view coordinates, or the area around selected elements plus a margin (default 500 mm). The model and undo stack are untouched, and the result reports the exact window so the AI can iteratively zoom into sub-regions.
+- **Lossless DXF export with a Revit element map:** the new `export_view_dxf` tool exports a view (or sheet) to a millimeter DXF for exact geometry/annotation analysis, and writes a sidecar JSON that maps every DXF entity back to its Revit element id. The AI can measure, detect overlaps and correlate drawing entities with model elements without parsing raw DXF.
+- **One knowledge tool instead of two:** `query_knowledge` is merged into `recall_knowledge` (add `rawSearch: true` for the old unranked audit search), and many tool descriptions/schemas were clarified so the AI uses them correctly on the first try.
+
 ## [1.5.1] - 2026-12-10
 
 - **Installs work with any Windows user name:** if your user name contains non-ASCII characters (for example Cyrillic), the add-in manifest used to point at a corrupted DLL path and Revit MCP never loaded. The manifest is now written as proper UTF-8. Re-running the installer repairs an existing broken installation.

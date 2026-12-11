@@ -25,7 +25,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 category = new
                 {
                     type = "string",
-                    description = "Category name or BuiltInCategory (e.g. 'Walls', 'OST_Walls',). If omitted, lists active model categories."
+                    description = "Category name or BuiltInCategory (e.g. 'Walls', 'OST_Walls'). If omitted, lists active model categories."
                 },
                 family = new
                 {
@@ -43,7 +43,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     items = new
                     {
                         type = "string",
-                        @enum = new[] { "categories", "project_info", "units", "coordinates", "grids_levels", "worksets", "links_imports", "shared_params", "warnings", "rooms" }
+                        @enum = new[] { "categories", "project_info", "units", "coordinates", "grids_levels", "worksets", "links_imports", "shared_params", "warnings", "rooms", "all" }
                     },
                     description = "Optional list of schema sections to collect: 'categories' (default), 'project_info', 'units', 'coordinates', 'grids_levels', 'worksets', 'links_imports', 'shared_params', 'warnings', 'rooms'. Use 'all' for every section."
                 }
@@ -87,7 +87,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 boundingBox = new
                 {
                     type = "object",
-                    description = "Bounding box in millimeters: { 'min': [x, y, z], 'max': [x, y, z] }."
+                    description = "Axis-aligned bounding box in millimeters, in PROJECT (world) coordinates (origin at the project base point, same frame as create_elements/transform_elements and inspect_element_geometry): { 'min': [x, y, z], 'max': [x, y, z] }. Selects elements whose bounding box intersects this box."
                 },
                 parameters = new
                 {
@@ -107,8 +107,12 @@ namespace RevitMCP.Cli.Mcp.Tools
                 fields = new
                 {
                     type = "array",
-                    items = new { type = "string" },
-                    description = "List of fields to return: 'id', 'category', 'parameters', 'boundingbox'."
+                    items = new
+                    {
+                        type = "string",
+                        @enum = new[] { "boundingbox" }
+                    },
+                    description = "Optional extra fields to include. The only recognized token is 'boundingbox' (adds the element's mm bounding box in project coordinates). Identity fields (id, category, typeName, familyName, level) are always returned; parameters are controlled separately by includeParameters / parameterNames, not by this list. Omit or pass [] for the default (no bounding box)."
                 },
                 mode = new
                 {

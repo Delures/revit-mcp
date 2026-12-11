@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -97,46 +99,15 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
     }
 
-    public class QueryKnowledgeTool : IMcpTool
-    {
-        public string Name => "query_knowledge";
-        public string Description => "Search agent knowledge base and lessons learned on Revit API quirks, coordinate conversions, and C# patterns.";
-        public object InputSchema => new
-        {
-            type = "object",
-            properties = new
-            {
-                query = new
-                {
-                    type = "string",
-                    description = "Search query keyword or phrase."
-                },
-                category = new
-                {
-                    type = "string",
-                    description = "Optional category filter."
-                }
-            },
-            required = new[] { "query" }
-        };
-
-        public Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
-        {
-            string json = arguments?.ToJsonString() ?? "{}";
-            var req = JsonSerializer.Deserialize<QueryKnowledgeRequest>(json, context.JsonOptions);
-            string query = req?.Query ?? string.Empty;
-            string? cat = req?.Category;
-            var lessons = context.KnowledgeManager.Query(query, cat);
-            return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(lessons, context.JsonOptions)));
-        }
-    }
-
     public class RecallKnowledgeTool : IMcpTool
     {
         public string Name => "recall_knowledge";
         public string Description =>
-            "Ranked recall over long-term memory before starting a task: canonical rules plus the lessons that match " +
-            "your task text or the error text. Use it when you are about to improvise an approach you may have solved before.";
+            "Long-term memory lookup. Default mode: ranked recall before starting a task — canonical rules plus the " +
+            "lessons that match your task text or error text, filtered by Revit version and status (archived/superseded " +
+            "withheld). Use it before improvising an approach you may have solved before, and after a failure. " +
+            "Set rawSearch=true for an unranked audit search over ALL lessons (including archived/superseded/conflicted) " +
+            "by substring, returning full bodies — this replaces the former query_knowledge tool.";
 
         public object InputSchema => new
         {
@@ -146,33 +117,38 @@ namespace RevitMCP.Cli.Mcp.Tools
                 task = new
                 {
                     type = "string",
-                    description = "What you are about to do, in plain words (e.g. 'dimension structural columns in plan')."
+                    description = "Default mode: what you are about to do, in plain words (e.g. 'dimension structural columns in plan'); required. rawSearch mode: the search text (substring over topic/category/content); may be empty to list every lesson."
+                },
+                rawSearch = new
+                {
+                    type = "boolean",
+                    description = "If true, return the raw matching lessons unranked and unfiltered by version/status (including archived/superseded/conflicted), with full bodies — for auditing the knowledge base. Default false (ranked recall)."
                 },
                 errorText = new
                 {
                     type = "string",
-                    description = "Optional exact error output, so symptom matches rank first."
+                    description = "Optional exact error output, so symptom matches rank first (default mode only)."
                 },
                 categories = new
                 {
                     type = "array",
                     items = new { type = "string" },
-                    description = "Optional category filter (e.g. ['Annotations', 'Geometry'])."
+                    description = "Optional category filter. Default mode: exact-match filter (e.g. ['Annotations', 'Geometry']). rawSearch mode: substring filter — a lesson matches if its category contains any of these."
                 },
                 limit = new
                 {
                     type = "integer",
-                    description = "Maximum number of lessons (default 5)."
+                    description = "Maximum number of lessons (default mode only; default 5)."
                 },
                 maxChars = new
                 {
                     type = "integer",
-                    description = "Character budget for the answer (default 6000)."
+                    description = "Character budget for the answer (default mode only; default 6000)."
                 },
                 includeBody = new
                 {
                     type = "boolean",
-                    description = "Return full lesson bodies instead of the one-paragraph rule (default false)."
+                    description = "Default mode: return full lesson bodies instead of the one-paragraph rule (default false). rawSearch mode always returns full bodies."
                 }
             },
             required = new[] { "task" }
@@ -182,9 +158,28 @@ namespace RevitMCP.Cli.Mcp.Tools
         {
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<RecallKnowledgeRequest>(json, context.JsonOptions);
-            if (req == null || string.IsNullOrWhiteSpace(req.Task))
+            if (req == null)
             {
-                return Task.FromResult(context.FormatMcpErrorResult(idValue, "'task' is required for recall_knowledge."));
+                return Task.FromResult(context.FormatMcpErrorResult(idValue, "Invalid arguments for recall_knowledge."));
+            }
+
+            if (req.RawSearch)
+            {
+                // Unranked audit search (former query_knowledge): substring over topic/category/content,
+                // no version/status filtering, full lesson bodies. Empty task lists everything.
+                var lessons = context.KnowledgeManager.Query(req.Task ?? string.Empty, null);
+                if (req.Categories != null && req.Categories.Count > 0)
+                {
+                    var cats = req.Categories;
+                    lessons = lessons.Where(l => cats.Any(c =>
+                        l.Category.IndexOf(c, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+                }
+                return Task.FromResult(context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(lessons, context.JsonOptions)));
+            }
+
+            if (string.IsNullOrWhiteSpace(req.Task))
+            {
+                return Task.FromResult(context.FormatMcpErrorResult(idValue, "'task' is required for recall_knowledge (or set rawSearch=true for an audit search)."));
             }
 
             string? targetVersion = context.Router.TryGetTargetSession()?.RevitVersion;

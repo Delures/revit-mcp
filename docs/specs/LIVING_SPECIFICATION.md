@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.5.1
+> **Version:** 1.6.0
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
@@ -253,9 +253,10 @@ An AI self-learning tool for saving discovered solutions to technical pitfalls.
   - `solution`: a specific verified solution or code rule.
   - `codeSnippet`: optional reference C# code example.
 
-### 4.9. `query_knowledge` — Searching verified patterns and rules before acting
-- **Input parameters:** `query` (a search query, e.g. *"creating floors 2024"* or *"changing parameters in a group"*).
-- **Output data:** a list of relevant rules, warnings, and code examples from the knowledge base.
+### 4.9. `recall_knowledge` — Retrieving verified patterns and rules before acting
+One tool with two modes (the former `query_knowledge` audit search is folded in here as `rawSearch`).
+- **Default (ranked recall):** `task` (required, plain-words description of what you are about to do), optional `errorText` (exact error so symptom matches rank first), `categories` (exact-match filter), `limit` (default 5), `maxChars` (default 6000), `includeBody`. Returns canonical rules plus the lessons ranked by scope/symptom/status match, filtered by the running Revit version; archived/superseded/conflicted entries are withheld and a character budget caps the answer.
+- **Audit search (`rawSearch=true`):** `task` becomes the substring search text over topic/category/content (empty lists every lesson), `categories` becomes a substring filter. Returns the full matching lesson bodies unranked and unfiltered by version/status (including archived/superseded/conflicted) — for inspecting the knowledge base.
 
 ---
 
@@ -282,7 +283,7 @@ So that this knowledge is **not lost between sessions**, the architecture includ
 
 ### 5.3. Integration into the AI workflow
 - **Scoped recording (`record_lesson`):** requires `appliesWhen` or `symptoms`; a near-duplicate topic returns `needs_resolution` and must be merged or superseded instead of silently overwriting.
-- **Recall (`recall_knowledge`, `query_knowledge`):** ranks entries by scope match, symptoms and status; used before writing unfamiliar API code and after a failure.
+- **Recall (`recall_knowledge`):** ranks entries by scope match, symptoms and status; used before writing unfamiliar API code and after a failure. `rawSearch=true` switches to an unranked substring audit search over all entries (including archived).
 - **Health and consolidation (`knowledge_health`, `consolidate_knowledge`):** report duplicates, conflicts and stale drafts; consolidation is a dry run by default.
 - **Outcome feedback:** a rule that helped or misled is marked so the lifecycle counters stay honest.
 - **MCP Resource (`revit://knowledge/rules`):** accumulated rules are published as a standard MCP resource, allowing clients to automatically enrich prompt context.
@@ -462,7 +463,7 @@ flowchart LR
 - [x] Smart modal dialog and warning handler `SmartFailureAndDialogManager` (`IFailuresPreprocessor` auto-accepting non-critical Warnings such as duplicate marks + `UIApplication.DialogBoxShowing` with a log of intercepted dialogs in the agent response).
 - [x] Introspection module `inspect_schema` (categories, families, types).
 - [x] Universal query module `query_elements` with filters, pagination, and mm coordinate conversion.
-- [x] Long-term knowledge memory subsystem `AgentKnowledgeManager` (tools `record_lesson`, `query_knowledge`, and the `revit://knowledge/rules` resource).
+- [x] Long-term knowledge memory subsystem `AgentKnowledgeManager` (tools `record_lesson`, `recall_knowledge` (ranked recall + `rawSearch` audit), and the `revit://knowledge/rules` resource).
 
 ### Stage 3: Parameter and document manager (Completed [x])
 - [x] Bidirectional SI/Revit unit converter via `RevitUnitConverter` (length mm/m/cm/in/ft, area m2/mm2, volume m3, angles rad/deg with support for Russian and English aliases).

@@ -17,7 +17,6 @@ namespace RevitMCP.Cli.Mcp
             "launch_revit",
             "describe_tool",
             "record_lesson",
-            "query_knowledge",
             "recall_knowledge",
             "knowledge_health",
             "consolidate_knowledge",
@@ -103,7 +102,6 @@ namespace RevitMCP.Cli.Mcp
 
             // Knowledge tools
             registry.Register(new RecordLessonTool());
-            registry.Register(new QueryKnowledgeTool());
             registry.Register(new RecallKnowledgeTool());
             registry.Register(new KnowledgeHealthTool());
             registry.Register(new ConsolidateKnowledgeTool());
