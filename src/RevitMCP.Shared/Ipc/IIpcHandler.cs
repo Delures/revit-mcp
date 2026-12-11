@@ -24,4 +24,13 @@ namespace RevitMCP.Shared.Ipc
         /// </summary>
         Task<JsonRpcResponse> HandleAsync(JsonRpcRequest request, CancellationToken cancellationToken);
     }
+
+    /// <summary>
+    /// Marker for handlers whose work only reads the model and can therefore run from the
+    /// Idling event while Revit is in an edit mode (sketch, in-place family, group, ...).
+    /// Such handlers must not start transactions or modify the document.
+    /// </summary>
+    public interface IEditModeReadOnlyHandler
+    {
+    }
 }

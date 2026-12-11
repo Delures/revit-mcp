@@ -40,6 +40,13 @@ namespace RevitMCP.Tests
             }
         }
 
+        private class ReadOnlyTestHandler : TestHandler, IEditModeReadOnlyHandler
+        {
+            public ReadOnlyTestHandler(string method) : base(method, requiresIdleUi: true)
+            {
+            }
+        }
+
         [Fact]
         public async Task DispatchAsync_NullOrEmptyMethod_ReturnsInvalidRequest()
         {
@@ -103,7 +110,7 @@ namespace RevitMCP.Tests
         [InlineData(RevitUiStates.ModalActive)]
         public async Task DispatchAsync_WhenHandlerRequiresIdleUiAndUiIsBusy_BlocksExecution(string busyState)
         {
-            var session = new RevitSessionInfo { UiState = busyState };
+            var session = new RevitSessionInfo { UiState = busyState, EditMode = "Sketch" };
             var dispatcher = new JsonRpcDispatcher(() => session);
             var handler = new TestHandler("modify_slab", requiresIdleUi: true);
             dispatcher.Register(handler);
@@ -114,6 +121,39 @@ namespace RevitMCP.Tests
             Assert.NotNull(resp.Error);
             Assert.Equal(JsonRpcErrorCodes.RevitUiBusy, resp.Error!.Code);
             Assert.Contains("Revit UI is busy", resp.Error.Message);
+        }
+
+        [Fact]
+        public async Task DispatchAsync_ReadOnlyHandler_ExecutesInSketchMode()
+        {
+            var session = new RevitSessionInfo
+            {
+                UiState = RevitUiStates.InSketchMode,
+                EditMode = "Sketch"
+            };
+            var dispatcher = new JsonRpcDispatcher(() => session);
+            var handler = new ReadOnlyTestHandler("query_elements");
+            dispatcher.Register(handler);
+
+            var resp = await dispatcher.DispatchAsync(new JsonRpcRequest { Id = 11, Method = "query_elements" });
+
+            Assert.True(handler.WasExecuted);
+            Assert.Null(resp.Error);
+        }
+
+        [Fact]
+        public async Task DispatchAsync_ReadOnlyHandler_IsStillBlockedByModalDialog()
+        {
+            var session = new RevitSessionInfo { UiState = RevitUiStates.ModalActive };
+            var dispatcher = new JsonRpcDispatcher(() => session);
+            var handler = new ReadOnlyTestHandler("query_elements");
+            dispatcher.Register(handler);
+
+            var resp = await dispatcher.DispatchAsync(new JsonRpcRequest { Id = 12, Method = "query_elements" });
+
+            Assert.False(handler.WasExecuted);
+            Assert.NotNull(resp.Error);
+            Assert.Equal(JsonRpcErrorCodes.RevitUiBusy, resp.Error!.Code);
         }
 
         [Fact]

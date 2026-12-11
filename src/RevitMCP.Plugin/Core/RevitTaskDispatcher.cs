@@ -19,8 +19,16 @@ namespace RevitMCP.Plugin.Core
     {
         private readonly ExternalEvent _externalEvent;
         private readonly ConcurrentQueue<RevitTask> _queue = new ConcurrentQueue<RevitTask>();
+        private readonly ConcurrentQueue<RevitTask> _readOnlyQueue = new ConcurrentQueue<RevitTask>();
         private Action<RevitTask>? _onTaskExecuting;
         private Action<RevitTask, bool, string?>? _onTaskCompleted;
+
+        /// <summary>
+        /// Set by the application. Read-only work is serviced from Idling instead of
+        /// ExternalEvent while this returns true, because Revit does not fire ExternalEvent
+        /// during sketch / in-place / group edit modes.
+        /// </summary>
+        public Func<bool>? IsEditModeActive { get; set; }
 
         public RevitTaskDispatcher()
         {
@@ -39,7 +47,8 @@ namespace RevitMCP.Plugin.Core
             Func<UIApplication, object?> action,
             string actionSummary = "",
             string agentName = "Agent",
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool readOnly = false)
         {
             var tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -58,15 +67,41 @@ namespace RevitMCP.Plugin.Core
                 QueuedAtUtc = DateTime.UtcNow
             };
 
-            _queue.Enqueue(task);
-            _externalEvent.Raise();
+            // Read-only work can be serviced by Idling while an edit mode is active. In the
+            // normal idle state it stays on the ordered ExternalEvent queue so that a query
+            // issued after a modification observes that modification.
+            bool useIdlingPump = readOnly && (IsEditModeActive?.Invoke() ?? false);
+            if (useIdlingPump)
+            {
+                _readOnlyQueue.Enqueue(task);
+            }
+            else
+            {
+                _queue.Enqueue(task);
+                _externalEvent.Raise();
+            }
 
             return tcs.Task;
         }
 
         public void Execute(UIApplication app)
         {
-            while (_queue.TryDequeue(out var task))
+            Drain(_queue, app);
+            Drain(_readOnlyQueue, app);
+        }
+
+        /// <summary>
+        /// Runs read-only tasks from the Idling event, including during edit modes where
+        /// ExternalEvent is not delivered. Must be called on the Revit UI thread.
+        /// </summary>
+        public void ExecuteReadOnly(UIApplication app)
+        {
+            Drain(_readOnlyQueue, app);
+        }
+
+        private void Drain(ConcurrentQueue<RevitTask> queue, UIApplication app)
+        {
+            while (queue.TryDequeue(out var task))
             {
                 _onTaskExecuting?.Invoke(task);
                 try

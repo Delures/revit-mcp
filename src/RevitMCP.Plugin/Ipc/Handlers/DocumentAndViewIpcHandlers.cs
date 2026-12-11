@@ -43,7 +43,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
         }
     }
 
-    public class ExportViewImageIpcHandler : IIpcHandler
+    public class ExportViewImageIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -73,11 +73,12 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     var handler = new ExportViewImageHandler();
                     return handler.Execute(app, exportReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 
-    public class ExportScheduleIpcHandler : IIpcHandler
+    public class ExportScheduleIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -107,7 +108,8 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     var handler = new ExportScheduleHandler();
                     return handler.Execute(app, schedReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 }

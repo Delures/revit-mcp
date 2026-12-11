@@ -9,7 +9,7 @@ using RevitMCP.Shared.Utils;
 
 namespace RevitMCP.Plugin.Ipc.Handlers
 {
-    public class InspectSchemaIpcHandler : IIpcHandler
+    public class InspectSchemaIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -40,11 +40,12 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     if (doc == null) throw new InvalidOperationException("No active document in Revit.");
                     return InspectSchemaHandler.Execute(doc, schemaReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 
-    public class QueryElementsIpcHandler : IIpcHandler
+    public class QueryElementsIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -75,11 +76,12 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     if (doc == null) throw new InvalidOperationException("No active document in Revit.");
                     return QueryElementsHandler.Execute(doc, queryReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 
-    public class InspectElementGeometryIpcHandler : IIpcHandler
+    public class InspectElementGeometryIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -114,11 +116,12 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     var handler = new InspectElementGeometryHandler();
                     return handler.Execute(app, geomReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 
-    public class CheckIntersectionsIpcHandler : IIpcHandler
+    public class CheckIntersectionsIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -165,7 +168,8 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     var handler = new CheckIntersectionsHandler();
                     return handler.Execute(doc, clashReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 

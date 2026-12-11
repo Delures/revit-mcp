@@ -16,7 +16,7 @@
 
     <!-- Status Bar -->
     <sys:String x:Key="Loc.State.Ready">Ready</sys:String>
-    <sys:String x:Key="Loc.State.InSketchMode">In Sketch Mode</sys:String>
+    <sys:String x:Key="Loc.State.InSketchMode">Editing Mode</sys:String>
     <sys:String x:Key="Loc.State.Busy">Busy</sys:String>
     <sys:String x:Key="Loc.Doc.None">No document open</sys:String>
     <sys:String x:Key="Loc.Pipe.Waiting">Waiting for client</sys:String>

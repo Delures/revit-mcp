@@ -113,7 +113,8 @@ namespace RevitMCP.Plugin
         private int _processId;
         private string _revitVersion = string.Empty;
         private string _pipeName = string.Empty;
-        private string _uiState = RevitUiStates.Ready;
+        private volatile string _uiState = RevitUiStates.Ready;
+        private volatile string? _editMode;
         private string? _activeDocTitle;
         private string? _activeDocPath;
         private bool _isDocOpen;
@@ -133,7 +134,10 @@ namespace RevitMCP.Plugin
                 _pipeName = NamedPipeUtils.GetPipeName(_revitVersion, _processId);
 
                 // 1. Initialize Task Dispatcher
-                _taskDispatcher = new RevitTaskDispatcher();
+                _taskDispatcher = new RevitTaskDispatcher
+                {
+                    IsEditModeActive = () => _uiState == RevitUiStates.InSketchMode
+                };
 
                 string uiLanguage = UpdateLanguage.ResolveLanguage(
                     UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory)).PreferredLanguage);
@@ -287,6 +291,7 @@ namespace RevitMCP.Plugin
             _activeDocTitle = null;
             _activeDocPath = null;
             _isDocOpen = false;
+            _editMode = null;
             _dockablePane?.UpdateUiState(_uiState, "No document open");
             UpdateSessionRegistry();
         }
@@ -297,12 +302,20 @@ namespace RevitMCP.Plugin
             {
                 _dockablePane?.Initialize(uiapp);
 
+                // Revit does not deliver ExternalEvent while an edit mode is active, but
+                // Idling still fires. Service read-only requests from here so inspection
+                // tools keep working during sketch / in-place / group editing.
+                _taskDispatcher?.ExecuteReadOnly(uiapp);
+
                 var doc = uiapp.ActiveUIDocument?.Document;
                 if (doc != null)
                 {
-                    // Check if edit / modifying mode is active
-                    bool inSketch = doc.IsModifiable;
-                    _uiState = inSketch ? RevitUiStates.InSketchMode : RevitUiStates.Ready;
+                    // IsModifiable covers every edit mode; IsInEditMode() is used when the
+                    // target Revit API exposes it. Keep both so the state is correct
+                    // across Revit versions.
+                    bool inEditMode = IsDocumentInEditMode(doc);
+                    _uiState = inEditMode ? RevitUiStates.InSketchMode : RevitUiStates.Ready;
+                    _editMode = inEditMode ? ResolveEditModeName(doc) : null;
 
                     if (_activeDocTitle != doc.Title)
                     {
@@ -316,6 +329,7 @@ namespace RevitMCP.Plugin
                 else
                 {
                     _uiState = RevitUiStates.Ready;
+                    _editMode = null;
                     _dockablePane?.UpdateUiState(_uiState, "No document open");
                 }
             }
@@ -335,6 +349,60 @@ namespace RevitMCP.Plugin
             _isDocOpen = true;
             _dockablePane?.UpdateUiState(_uiState, _activeDocTitle);
             UpdateSessionRegistry();
+        }
+
+        private static readonly MethodInfo? IsInEditModeMethod =
+            typeof(Document).GetMethod("IsInEditMode", Type.EmptyTypes);
+
+        private static readonly MethodInfo? GetActiveEditModeMethod =
+            typeof(Document).GetMethod("GetActiveEditMode", Type.EmptyTypes);
+
+        /// <summary>
+        /// IsInEditMode() is not present in every Revit API package this add-in builds
+        /// against, so resolve it at runtime and fall back to IsModifiable.
+        /// </summary>
+        private static bool IsDocumentInEditMode(Document doc)
+        {
+            try
+            {
+                if (IsInEditModeMethod != null)
+                {
+                    return (bool)(IsInEditModeMethod.Invoke(doc, null) ?? false);
+                }
+            }
+            catch
+            {
+                // Fall back to the modifiable flag.
+            }
+
+            return doc.IsModifiable;
+        }
+
+        /// <summary>
+        /// Precise edit mode name on Revit 2026+ (Sketch, InPlaceFamily, Group, ...).
+        /// Older versions do not expose the mode kind, so they report a generic name.
+        /// </summary>
+        private static string ResolveEditModeName(Document doc)
+        {
+            try
+            {
+                if (GetActiveEditModeMethod != null)
+                {
+                    object? mode = GetActiveEditModeMethod.Invoke(doc, null);
+                    string? name = mode?.ToString();
+                    if (!string.IsNullOrWhiteSpace(name) &&
+                        !string.Equals(name, "None", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return name!;
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to the generic name.
+            }
+
+            return "EditMode";
         }
 
         private void UpdateSessionRegistry()
@@ -363,6 +431,7 @@ namespace RevitMCP.Plugin
                 ActiveDocumentTitle = _activeDocTitle,
                 IsDocumentOpen = _isDocOpen,
                 UiState = _uiState,
+                EditMode = _editMode,
                 StartTimeUtc = Process.GetCurrentProcess().StartTime.ToUniversalTime(),
                 LastHeartbeatUtc = DateTime.UtcNow
             };

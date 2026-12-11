@@ -37,6 +37,14 @@ namespace RevitMCP.Shared.Session
         [JsonPropertyName("uiState")]
         public string UiState { get; set; } = RevitUiStates.Ready;
 
+        /// <summary>
+        /// Active edit mode name when Revit is in one (for example Sketch, InPlaceFamily, Group).
+        /// Null when the document is idle. Revit 2026+ reports the precise mode; older
+        /// versions fall back to "EditMode".
+        /// </summary>
+        [JsonPropertyName("editMode")]
+        public string? EditMode { get; set; }
+
         [JsonPropertyName("startTimeUtc")]
         public DateTime StartTimeUtc { get; set; } = DateTime.UtcNow;
 

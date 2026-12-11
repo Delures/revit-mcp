@@ -16,7 +16,7 @@
 
     <!-- Status Bar -->
     <sys:String x:Key="Loc.State.Ready">Готов</sys:String>
-    <sys:String x:Key="Loc.State.InSketchMode">Режим эскиза</sys:String>
+    <sys:String x:Key="Loc.State.InSketchMode">Режим редактирования</sys:String>
     <sys:String x:Key="Loc.State.Busy">Занят</sys:String>
     <sys:String x:Key="Loc.Doc.None">Документ не открыт</sys:String>
     <sys:String x:Key="Loc.Pipe.Waiting">Ожидание клиента</sys:String>

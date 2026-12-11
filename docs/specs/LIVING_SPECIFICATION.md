@@ -497,18 +497,20 @@ Thanks to this scheme:
 2. Transactions are **not rolled back** due to routine warnings.
 3. The AI **sees everything that happened** and can make an informed decision: leave it as is or perform a corrective action (e.g. renumber duplicate marks).
 
-### 9.3. Revit UI state diagnostics (Modal & Sketch State)
-- In the Revit API architecture, dispatch via `ExternalEvent` is blocked if the user is currently editing a sketch (floor outline, stair, form) or has a modal dialog open.
-- The plugin checks the readiness status: `Ready` | `InSketchMode` | `ModalActive`.
-- When a command is invoked in a non-ready state, the CLI returns an explicit response, avoiding LLM timeout:
+### 9.3. Revit UI state diagnostics (edit modes & modal dialogs)
+- Revit does not dispatch `ExternalEvent` while an edit mode is active (sketch, in-place family, group, path of travel, ...). Modifying tools cannot run there by API design; only the user can finish or cancel the mode.
+- The plugin checks the readiness status: `Ready` | `InSketchMode` | `ModalActive`, and reports the precise `editMode` when Revit 2026+ exposes it (older versions report `EditMode`).
+- Read-only handlers marked `IEditModeReadOnlyHandler` are serviced from the `Idling` event during an edit mode, so inspection continues to work: `query_elements`, `inspect_element_geometry`, `check_intersections`, `inspect_schema`, `inspect_family`, `export_view_image`, `export_schedule`, `get_bim_map`, `search_bim_map`, `rebuild_bim_map`.
+- Modifying commands still return an explicit response, avoiding LLM timeout:
   ```json
   {
     "success": false,
     "errorCode": "REVIT_UI_BUSY",
-    "message": "The Revit UI is busy: a modal dialog is open or sketch edit mode is active. Finish the operation in Revit first.",
+    "message": "Revit UI is busy (state: InSketchMode, edit mode: Sketch). Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (...) still work.",
     "uiState": "InSketchMode"
   }
   ```
+- `execute_csharp` remains blocked in edit modes because scripts may start transactions; it is not a read-only channel.
 
 ### 9.4. Universal FamilyInstance dispatcher with all NewFamilyInstance overloads
 In the Revit API, creating a family instance via `doc.Create.NewFamilyInstance` has over 10 different signatures, depending on the family's category and placement type (`FamilyPlacementType`):
