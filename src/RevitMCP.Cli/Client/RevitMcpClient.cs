@@ -185,6 +185,19 @@ namespace RevitMCP.Cli.Client
             return JsonSerializer.Deserialize<ExportViewImageResult>(json) ?? new ExportViewImageResult();
         }
 
+        public async Task<ExportViewDxfResult> ExportViewDxfAsync(ExportViewDxfRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("export_view_dxf", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"export_view_dxf failed: {response.Error.Message}");
+            }
+
+            if (response.Result == null) return new ExportViewDxfResult();
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ExportViewDxfResult>(json) ?? new ExportViewDxfResult();
+        }
+
         public async Task<TransformElementsResult> TransformElementsAsync(TransformElementsRequest request, CancellationToken cancellationToken = default)
         {
             var response = await SendRequestAsync("transform_elements", request, cancellationToken).ConfigureAwait(false);

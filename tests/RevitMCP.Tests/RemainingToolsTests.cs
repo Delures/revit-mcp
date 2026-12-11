@@ -230,8 +230,8 @@ namespace RevitMCP.Tests
                 "query_elements",
                 // Modeling & Dimensions (3)
                 "transform_elements", "create_elements", "manage_dimensions",
-                // Analysis, UI & Vision (5)
-                "export_view_image", "check_intersections", "manage_selection", "inspect_element_geometry", "visual_override"
+                // Analysis, UI & Vision (6)
+                "export_view_image", "export_view_dxf", "check_intersections", "manage_selection", "inspect_element_geometry", "visual_override"
             };
 
             foreach (var name in expectedToolNames)

@@ -70,6 +70,7 @@ namespace RevitMCP.Plugin.Ipc
             // Document & View
             dispatcher.Register(new ManageDocumentsIpcHandler(context));
             dispatcher.Register(new ExportViewImageIpcHandler(context));
+            dispatcher.Register(new ExportViewDxfIpcHandler(context));
             dispatcher.Register(new ExportScheduleIpcHandler(context));
 
             return dispatcher;

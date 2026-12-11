@@ -134,6 +134,78 @@ namespace RevitMCP.Cli.Mcp.Tools
         }
     }
 
+    public class ExportViewDxfTool : IMcpTool
+    {
+        public string Name => "export_view_dxf";
+        public string Description => "Export a Revit view (or sheet) to an ASCII DXF file in millimeters for lossless 2D analysis: every line, arc, text, dimension and hatch keeps exact coordinates and layers, so scripts (e.g. ezdxf) can detect annotation overlaps, measure distances or extract geometry without pixel-resolution limits. Returns the saved file path and size, NOT the file content — read the DXF yourself. COORDINATE FRAME: DXF X/Y are the project's world coordinates (mm, origin at the internal origin point) projected onto the view plane — NOT the view's local UV frame. The result reports dxfOriginUvMm; convert a DXF point to the view UV frame (manage_dimensions / cropUvMm) via U = X + dxfOriginUvMm.u, V = Y + dxfOriginUvMm.v. The frame is fixed and independent of the crop. Export the whole view once and filter entities by window locally instead of re-exporting. Optional crop window: cropUvMm (view UV mm — same frame as manage_dimensions ViewFrameInfo) or cropElementIds + cropMarginMm; crop only CULLS elements fully outside the window (intersecting geometry is exported untrimmed) and is not supported on sheets or perspective 3D views. The model is not modified (temporary view is rolled back). ELEMENT MAP: the result also reports elementMapPath — a sidecar JSON (<dxfName>.elements.json next to the DXF) mapping every DXF entity (by handle) to its Revit elementId, typeId and categoryId, plus entityCount/elementCount. Read it to correlate DXF geometry with Revit elements and pass elementId to other tools (query_elements, manage_parameters, inspect_element_geometry, ...); no raw-DXF XDATA parsing needed. The ids come from Revit's native XDATA (app id 'REVIT') already embedded in the .dxf.";
+        public object InputSchema => new
+        {
+            type = "object",
+            properties = new
+            {
+                actionSummary = new
+                {
+                    type = "string",
+                    description = "Human-readable summary in the user's conversation language for the Revit dockable activity pane (e.g. 'Exporting plan view to DXF')."
+                },
+                viewId = new
+                {
+                    type = "integer",
+                    description = "Optional View ID. If omitted or null, exports the current active view. viewName is used when viewId is absent."
+                },
+                viewName = new
+                {
+                    type = "string",
+                    description = "Optional view name (case-insensitive, non-template views). Used when viewId is absent."
+                },
+                outputPath = new
+                {
+                    type = "string",
+                    description = "Optional destination .dxf file path. Default: %TEMP%\\RevitMCP_Dxf\\<viewId>_<viewName>.dxf (overwritten on each export)."
+                },
+                cropUvMm = new
+                {
+                    type = "object",
+                    description = "Optional crop window in view UV coordinates (mm): U = view right, V = view up, origin = view origin. Same frame as manage_dimensions ViewFrameInfo. Mutually exclusive with cropElementIds. Not supported on sheets or perspective 3D views.",
+                    properties = new
+                    {
+                        minU = new { type = "number" },
+                        minV = new { type = "number" },
+                        maxU = new { type = "number" },
+                        maxV = new { type = "number" }
+                    },
+                    required = new[] { "minU", "minV", "maxU", "maxV" }
+                },
+                cropElementIds = new
+                {
+                    type = "array",
+                    items = new { type = "integer" },
+                    description = "Optional element IDs to frame: the crop window is the union of their bounding boxes projected into the view, expanded by cropMarginMm. Mutually exclusive with cropUvMm."
+                },
+                cropMarginMm = new
+                {
+                    type = "number",
+                    description = "Margin (mm) added on every side of the cropElementIds window. Default 500."
+                }
+            }
+        };
+
+        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        {
+            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
+            string json = arguments?.ToJsonString() ?? "{}";
+            var req = JsonSerializer.Deserialize<ExportViewDxfRequest>(json, context.JsonOptions) ?? new ExportViewDxfRequest();
+            var result = await client.ExportViewDxfAsync(req, cancellationToken).ConfigureAwait(false);
+
+            if (!result.Success)
+            {
+                return context.FormatMcpErrorResult(idValue, result.ErrorMessage ?? "Failed to export view DXF.");
+            }
+
+            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
+        }
+    }
+
     public class CheckIntersectionsTool : IMcpTool
     {
         public string Name => "check_intersections";
