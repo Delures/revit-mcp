@@ -10,7 +10,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ExportViewImageTool : IMcpTool
     {
         public string Name => "export_view_image";
-        public string Description => "Export an image (PNG or JPEG) of the active Revit view or a specified view. Returns Base64-encoded image data in standard MCP image format for multimodal LLM vision analysis.";
+        public string Description => "Export an image (PNG or JPEG) of the active Revit view or a specified view, optionally cropped to a region for zoomed-in inspection. Returns Base64-encoded image data in standard MCP image format for multimodal LLM vision analysis. Crop by explicit window (cropUvMm, view UV coordinates in mm — same frame as manage_dimensions ViewFrameInfo) or by elements (cropElementIds + cropMarginMm). The result echoes the applied cropUvMm so you can zoom further into sub-regions. The model is not modified (temporary view is rolled back). Cropping is not supported on sheets or perspective 3D views. Image size is controlled solely by pixelSize (longest dimension, FitToPage); there is no separate DPI control.";
         public object InputSchema => new
         {
             type = "object",
@@ -35,12 +35,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 pixelSize = new
                 {
                     type = "integer",
-                    description = "Pixel size for the longest dimension (e.g. 1024, 2048). Default 1024."
-                },
-                dpi = new
-                {
-                    type = "integer",
-                    description = "Resolution DPI (e.g. 72, 96, 150, 300). Default 96."
+                    description = "Longest image dimension in pixels (e.g. 1024, 2048); the view is fitted to this size (FitToPage), preserving aspect ratio. Default 1024. This is the only size control — there is no DPI parameter."
                 },
                 returnBase64 = new
                 {
@@ -56,6 +51,30 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "string",
                     description = "Optional custom destination file path if saveToDisk is true."
+                },
+                cropUvMm = new
+                {
+                    type = "object",
+                    description = "Optional crop window in view UV coordinates (mm): U = view right, V = view up, origin = view origin. Same frame as manage_dimensions ViewFrameInfo. Mutually exclusive with cropElementIds. Not supported on sheets or perspective 3D views.",
+                    properties = new
+                    {
+                        minU = new { type = "number" },
+                        minV = new { type = "number" },
+                        maxU = new { type = "number" },
+                        maxV = new { type = "number" }
+                    },
+                    required = new[] { "minU", "minV", "maxU", "maxV" }
+                },
+                cropElementIds = new
+                {
+                    type = "array",
+                    items = new { type = "integer" },
+                    description = "Optional element IDs to frame: the crop window is the union of their bounding boxes projected into the view, expanded by cropMarginMm. Mutually exclusive with cropUvMm."
+                },
+                cropMarginMm = new
+                {
+                    type = "number",
+                    description = "Margin (mm) added on every side of the cropElementIds window. Default 500."
                 }
             }
         };
@@ -96,12 +115,86 @@ namespace RevitMCP.Cli.Mcp.Tools
                                 width = result.Width,
                                 height = result.Height,
                                 fileSizeBytes = result.FileSizeBytes,
-                                savedPath = result.SavedPath
+                                savedPath = result.SavedPath,
+                                cropped = result.Cropped,
+                                cropUvMm = result.CropUvMm
                             }, context.JsonOptions)
                         }
                     },
                     isError = false
                 });
+            }
+
+            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
+        }
+    }
+
+    public class ExportViewDxfTool : IMcpTool
+    {
+        public string Name => "export_view_dxf";
+        public string Description => "Export a Revit view (or sheet) to an ASCII DXF file in millimeters for lossless 2D analysis: every line, arc, text, dimension and hatch keeps exact coordinates and layers, so scripts (e.g. ezdxf) can detect annotation overlaps, measure distances or extract geometry without pixel-resolution limits. Returns the saved file path and size, NOT the file content — read the DXF yourself. COORDINATE FRAME: DXF X/Y are the project's world coordinates (mm, origin at the internal origin point) projected onto the view plane — NOT the view's local UV frame. The result reports dxfOriginUvMm; convert a DXF point to the view UV frame (manage_dimensions / cropUvMm) via U = X + dxfOriginUvMm.u, V = Y + dxfOriginUvMm.v. The frame is fixed and independent of the crop. Export the whole view once and filter entities by window locally instead of re-exporting. Optional crop window: cropUvMm (view UV mm — same frame as manage_dimensions ViewFrameInfo) or cropElementIds + cropMarginMm; crop only CULLS elements fully outside the window (intersecting geometry is exported untrimmed) and is not supported on sheets or perspective 3D views. The model is not modified (temporary view is rolled back). ELEMENT MAP: the result also reports elementMapPath — a sidecar JSON (<dxfName>.elements.json next to the DXF) mapping every DXF entity (by handle) to its Revit elementId, typeId and categoryId, plus entityCount/elementCount. Read it to correlate DXF geometry with Revit elements and pass elementId to other tools (query_elements, manage_parameters, inspect_element_geometry, ...); no raw-DXF XDATA parsing needed. The ids come from Revit's native XDATA (app id 'REVIT') already embedded in the .dxf.";
+        public object InputSchema => new
+        {
+            type = "object",
+            properties = new
+            {
+                actionSummary = new
+                {
+                    type = "string",
+                    description = "Human-readable summary in the user's conversation language for the Revit dockable activity pane (e.g. 'Exporting plan view to DXF')."
+                },
+                viewId = new
+                {
+                    type = "integer",
+                    description = "Optional View ID. If omitted or null, exports the current active view. viewName is used when viewId is absent."
+                },
+                viewName = new
+                {
+                    type = "string",
+                    description = "Optional view name (case-insensitive, non-template views). Used when viewId is absent."
+                },
+                outputPath = new
+                {
+                    type = "string",
+                    description = "Optional destination .dxf file path. Default: %TEMP%\\RevitMCP_Dxf\\<viewId>_<viewName>.dxf (overwritten on each export)."
+                },
+                cropUvMm = new
+                {
+                    type = "object",
+                    description = "Optional crop window in view UV coordinates (mm): U = view right, V = view up, origin = view origin. Same frame as manage_dimensions ViewFrameInfo. Mutually exclusive with cropElementIds. Not supported on sheets or perspective 3D views.",
+                    properties = new
+                    {
+                        minU = new { type = "number" },
+                        minV = new { type = "number" },
+                        maxU = new { type = "number" },
+                        maxV = new { type = "number" }
+                    },
+                    required = new[] { "minU", "minV", "maxU", "maxV" }
+                },
+                cropElementIds = new
+                {
+                    type = "array",
+                    items = new { type = "integer" },
+                    description = "Optional element IDs to frame: the crop window is the union of their bounding boxes projected into the view, expanded by cropMarginMm. Mutually exclusive with cropUvMm."
+                },
+                cropMarginMm = new
+                {
+                    type = "number",
+                    description = "Margin (mm) added on every side of the cropElementIds window. Default 500."
+                }
+            }
+        };
+
+        public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
+        {
+            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
+            string json = arguments?.ToJsonString() ?? "{}";
+            var req = JsonSerializer.Deserialize<ExportViewDxfRequest>(json, context.JsonOptions) ?? new ExportViewDxfRequest();
+            var result = await client.ExportViewDxfAsync(req, cancellationToken).ConfigureAwait(false);
+
+            if (!result.Success)
+            {
+                return context.FormatMcpErrorResult(idValue, result.ErrorMessage ?? "Failed to export view DXF.");
             }
 
             return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
@@ -214,7 +307,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageSelectionTool : IMcpTool
     {
         public string Name => "manage_selection";
-        public string Description => "Get or set the active element selection in the Revit UI. Allows the agent to see what the user currently has selected, or highlight elements for the user.";
+        public string Description => "Get or set the element selection in the Revit UI of the ACTIVE view/document (Revit selection is view-specific; there is no viewId parameter). 'get' reads what the user currently has selected; 'set' highlights a list of element IDs for the user. To target a different view, activate it first via manage_documents.";
         public object InputSchema => new
         {
             type = "object",
@@ -253,7 +346,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class InspectElementGeometryTool : IMcpTool
     {
         public string Name => "inspect_element_geometry";
-        public string Description => "Extract precise analytical geometry of an element in millimeters (mm). For slabs: boundary polygon points, internal holes, thickness, Z elevations; for walls/beams: location curve start/end, length, orientation; for columns: insertion point; for solids: volume m3, centroid, planar face loops.";
+        public string Description => "Extract precise analytical geometry of an element in millimeters (mm), in PROJECT (world) coordinates (same frame as query_elements boundingBox and create_elements/transform_elements). Always returns the element bounding box; for slabs/floors: boundary polygon points, internal holes, thickness, Z elevations; for walls/beams: location curve start/end, length, orientation; for columns (point-based family instances): insertion point; for solids: volume m3, centroid, and (with includeFaces) planar face loops. Element types without analytical curves (e.g. annotations, generic models without solids) return only the bounding box and any solid geometry.";
         public object InputSchema => new
         {
             type = "object",
@@ -291,7 +384,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class VisualOverrideTool : IMcpTool
     {
         public string Name => "visual_override";
-        public string Description => "Control view graphics, element visibility, colors, transparency, and rebar 3D solid mode on the active view. Actions: 'override_graphics' (color, transparency 0..100, halftone), 'reset_graphics', 'isolate' (temporary isolate), 'hide', 'unhide', 'reset_isolate', 'set_rebar_presentation' (solidIn3D, unobscuredInView).";
+        public string Description => "Control view graphics, element visibility, colors, transparency, and rebar 3D solid mode. Defaults to the active view (pass viewId to target another). Actions: 'override_graphics' (color, transparency 0..100, halftone), 'reset_graphics', 'isolate' (temporary isolate), 'hide', 'unhide', 'reset_isolate' (alias 'reset_temporary_isolate' — clears the whole view's temporary hide/isolate mode, ignores elementIds), 'set_rebar_presentation' (solidIn3D, unobscuredInView). elementIds is required for every action except reset_isolate/reset_temporary_isolate.";
         public object InputSchema => new
         {
             type = "object",
@@ -311,13 +404,13 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "string",
                     description = "Graphic action to execute.",
-                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "set_rebar_presentation" }
+                    @enum = new[] { "override_graphics", "reset_graphics", "isolate", "hide", "unhide", "reset_isolate", "reset_temporary_isolate", "set_rebar_presentation" }
                 },
                 elementIds = new
                 {
                     type = "array",
                     items = new { type = "integer" },
-                    description = "Array of element IDs to affect."
+                    description = "Array of element IDs to affect. Required for all actions except reset_isolate / reset_temporary_isolate, which reset the whole view's temporary hide/isolate mode and ignore this list."
                 },
                 viewId = new
                 {
@@ -357,7 +450,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     description = "For Rebar: display unobscured (visible through host concrete)."
                 }
             },
-            required = new[] { "action", "elementIds" }
+            required = new[] { "action" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)

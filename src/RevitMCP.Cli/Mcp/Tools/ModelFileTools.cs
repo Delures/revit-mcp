@@ -26,8 +26,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             "Read the Revit release a .rvt/.rfa/.rte/.rft file was last saved in, without opening it, and compare it with " +
             "installed and running Revit releases. Call this BEFORE manage_documents 'open': it returns " +
             "savedInVersion, installedVersions, runningInstances and a recommendation " +
-            "('open_in_running_instance', 'launch_revit', 'confirm_upgrade' or 'cannot_open') with the processId or " +
-            "release to use. 'confirm_upgrade' is a last resort and needs the user's explicit consent: opening a model " +
+            "('open_in_running_instance', 'launch_revit', 'confirm_upgrade', 'cannot_open' or 'unknown_version') with the processId or " +
+            "release to use. 'unknown_version' means the file could not be read or its release could not be determined — " +
+            "inspect the message before opening. 'confirm_upgrade' is a last resort and needs the user's explicit consent: opening a model " +
             "in a newer Revit upgrades its format and the upgrade cannot be undone once saved.";
 
         public object InputSchema => new

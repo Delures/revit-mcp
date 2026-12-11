@@ -24,12 +24,12 @@ dotnet build src\RevitMCP.Plugin\RevitMCP.Plugin.csproj -c R2025
 dotnet test tests\RevitMCP.Tests\RevitMCP.Tests.csproj -c R2025
 
 # installer
-pwsh -NoProfile -File .\build-installer.ps1 -AppVersion 1.5.1
+pwsh -NoProfile -File .\build-installer.ps1 -AppVersion 1.6.0
 ```
 
 Before opening a pull request, make sure that:
 
-- `dotnet test` passes completely (currently 319 tests);
+- `dotnet test` passes completely (currently 325 tests);
 - the plugin builds for every Revit version the change touches;
 - no new compiler warnings are introduced: every configuration must build with `0 warnings, 0 errors`. `NU1903` for `SQLitePCLRaw.lib.e_sqlite3` is suppressed explicitly (see `NuGetAuditSuppress` in `src/RevitMCP.Plugin/RevitMCP.Plugin.csproj`), so do not mute it globally.
 

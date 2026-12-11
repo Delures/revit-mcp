@@ -57,6 +57,47 @@ namespace RevitMCP.Tests
         }
 
         [Fact]
+        public void ExportViewImageRequest_CropFields_CamelCaseRoundtrip()
+        {
+            // Mirrors how the MCP server deserializes tool arguments (camelCase, case-insensitive).
+            var options = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                PropertyNameCaseInsensitive = true
+            };
+
+            const string json = """
+            {
+                "viewId": 123456,
+                "cropUvMm": { "minU": -1000.5, "minV": 200, "maxU": 3000.25, "maxV": 4200 },
+                "cropElementIds": [111, 222],
+                "cropMarginMm": 750
+            }
+            """;
+
+            var req = JsonSerializer.Deserialize<ExportViewImageRequest>(json, options);
+
+            Assert.NotNull(req);
+            Assert.NotNull(req!.CropUvMm);
+            Assert.Equal(-1000.5, req.CropUvMm!.MinU);
+            Assert.Equal(200, req.CropUvMm.MinV);
+            Assert.Equal(3000.25, req.CropUvMm.MaxU);
+            Assert.Equal(4200, req.CropUvMm.MaxV);
+            Assert.Equal(new List<long> { 111, 222 }, req.CropElementIds);
+            Assert.Equal(750, req.CropMarginMm);
+        }
+
+        [Fact]
+        public void ExportViewImageRequest_CropMargin_DefaultsTo500()
+        {
+            var req = JsonSerializer.Deserialize<ExportViewImageRequest>("{}");
+            Assert.NotNull(req);
+            Assert.Equal(500, req!.CropMarginMm);
+            Assert.Null(req.CropUvMm);
+            Assert.Null(req.CropElementIds);
+        }
+
+        [Fact]
         public void ExportViewImageResult_Serialization_Roundtrip()
         {
             var res = new ExportViewImageResult
@@ -69,7 +110,9 @@ namespace RevitMCP.Tests
                 Height = 1080,
                 FileSizeBytes = 512000,
                 Base64Data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-                MimeType = "image/png"
+                MimeType = "image/png",
+                Cropped = true,
+                CropUvMm = new UvBoxMm { MinU = -100, MinV = 0, MaxU = 2500, MaxV = 1800 }
             };
 
             string json = JsonSerializer.Serialize(res);
@@ -80,6 +123,84 @@ namespace RevitMCP.Tests
             Assert.Equal(1001, deserialized.ViewId);
             Assert.Equal("image/png", deserialized.MimeType);
             Assert.StartsWith("iVBORw", deserialized.Base64Data);
+            Assert.True(deserialized.Cropped);
+            Assert.NotNull(deserialized.CropUvMm);
+            Assert.Equal(-100, deserialized.CropUvMm!.MinU);
+            Assert.Equal(1800, deserialized.CropUvMm.MaxV);
+        }
+
+        [Fact]
+        public void ExportViewDxfRequest_CamelCaseRoundtrip_AndDefaults()
+        {
+            // Mirrors how the MCP server deserializes tool arguments (camelCase, case-insensitive).
+            var options = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                PropertyNameCaseInsensitive = true
+            };
+
+            const string json = """
+            {
+                "viewId": 123456,
+                "viewName": "Level 1",
+                "outputPath": "C:\\Temp\\view.dxf",
+                "cropUvMm": { "minU": -1000.5, "minV": 200, "maxU": 3000.25, "maxV": 4200 },
+                "cropElementIds": [111, 222],
+                "cropMarginMm": 750
+            }
+            """;
+
+            var req = JsonSerializer.Deserialize<ExportViewDxfRequest>(json, options);
+
+            Assert.NotNull(req);
+            Assert.Equal(123456, req!.ViewId);
+            Assert.Equal("Level 1", req.ViewName);
+            Assert.Equal(@"C:\Temp\view.dxf", req.OutputFilePath);
+            Assert.NotNull(req.CropUvMm);
+            Assert.Equal(-1000.5, req.CropUvMm!.MinU);
+            Assert.Equal(200, req.CropUvMm.MinV);
+            Assert.Equal(3000.25, req.CropUvMm.MaxU);
+            Assert.Equal(4200, req.CropUvMm.MaxV);
+            Assert.Equal(new List<long> { 111, 222 }, req.CropElementIds);
+            Assert.Equal(750, req.CropMarginMm);
+
+            var empty = JsonSerializer.Deserialize<ExportViewDxfRequest>("{}");
+            Assert.NotNull(empty);
+            Assert.Equal(500, empty!.CropMarginMm);
+            Assert.Null(empty.CropUvMm);
+            Assert.Null(empty.CropElementIds);
+        }
+
+        [Fact]
+        public void ExportViewDxfResult_Serialization_Roundtrip()
+        {
+            var res = new ExportViewDxfResult
+            {
+                Success = true,
+                ViewId = 1001,
+                ViewName = "Level 1",
+                SavedPath = @"C:\Temp\view.dxf",
+                FileSizeBytes = 2048000,
+                Cropped = true,
+                CropUvMm = new UvBoxMm { MinU = -100, MinV = 0, MaxU = 2500, MaxV = 1800 },
+                DxfOriginUvMm = new UvPointMm(2000, 500)
+            };
+
+            string json = JsonSerializer.Serialize(res);
+            var deserialized = JsonSerializer.Deserialize<ExportViewDxfResult>(json);
+
+            Assert.NotNull(deserialized);
+            Assert.True(deserialized!.Success);
+            Assert.Equal(1001, deserialized.ViewId);
+            Assert.Equal(@"C:\Temp\view.dxf", deserialized.SavedPath);
+            Assert.Equal(2048000, deserialized.FileSizeBytes);
+            Assert.True(deserialized.Cropped);
+            Assert.NotNull(deserialized.CropUvMm);
+            Assert.Equal(-100, deserialized.CropUvMm!.MinU);
+            Assert.Equal(1800, deserialized.CropUvMm.MaxV);
+            Assert.NotNull(deserialized.DxfOriginUvMm);
+            Assert.Equal(2000, deserialized.DxfOriginUvMm!.U);
+            Assert.Equal(500, deserialized.DxfOriginUvMm.V);
         }
 
         [Fact]

@@ -74,7 +74,6 @@ Restart the client after editing the configuration: the tool list is cached at s
 | **Free-form code** | **Full `IRevitScriptContext`**: `Doc`, `App`, `UIDoc`, opening/closing documents, `WithTransaction`, `WithTransactionGroup` |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
 | **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
-| **BIM-Map** | **SQLite WAL + FTS5** with LRU auto-cleanup |
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
 | **Dimensioning** | **`manage_dimensions`**: linear and chain dimensions, batch dimensioning, spot elevations, 2D overlap detection and `autoStagger` |
 | **Agent memory** | Self-improving Markdown knowledge base with automatic recall in `execute_csharp`, duplicate/conflict gates, outcome feedback and consolidation |
@@ -84,7 +83,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 ---
 
-## MCP tools (32)
+## MCP tools (28)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -101,18 +100,14 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `family_parameters` | Batch add/update/rename/remove/copy of family parameters and formulas: shared parameters, per-type values, unit conversion, `dryRun`, all-or-nothing rollback |
 | `query_elements` | Select elements by category and AABB (mm) |
 | `record_lesson` | Store a rule or lesson in the knowledge base |
-| `query_knowledge` | Search the knowledge base |
-| `recall_knowledge` | Retrieve the rules that apply to a task or an error |
+| `recall_knowledge` | Retrieve the rules that apply to a task or an error; `rawSearch=true` does an unranked audit search over all lessons (including archived) |
 | `knowledge_health` | Duplicates, conflicts, stale and project-bound entries, uncovered errors |
 | `consolidate_knowledge` | Merge duplicates, confirm proven rules, archive dead drafts (dry run by default) |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
 | `manage_documents` | list / open / new_project / new_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; create the first document when none is open; `open` refuses a version upgrade unless `allowUpgrade=true` |
-| `get_bim_map` | Topological model snapshot from the SQLite cache |
-| `search_bim_map` | Full-text FTS5 search over elements and parameters |
-| `rebuild_bim_map` | Background re-index of the model |
-| `manage_cache` | SQLite disk budget: status, cleanup |
-| `export_view_image` | Export a view to Base64 PNG/JPEG for vision models |
+| `export_view_image` | Export a view (or a crop window / element-framed region) to Base64 PNG/JPEG for vision models |
+| `export_view_dxf` | Export a view or sheet (optionally cropped) to an ASCII DXF file in mm for lossless 2D analysis; returns the file path plus an element-map sidecar (`<dxfName>.elements.json`) linking each DXF entity to its Revit `elementId`/`typeId`/`categoryId` |
 | `transform_elements` | move / rotate / copy / delete with offsets in mm and degrees |
 | `create_elements` | Walls, levels, grids, families, rooms, lines; slabs with openings, beams, columns, `area_reinforcement`, `rebar` |
 | `manage_dimensions` | Linear/chain dimensions, batch dimensioning, spot elevations, overlap detection and auto-stagger |
@@ -121,7 +116,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `inspect_element_geometry` | Analytical geometry in mm: contours, openings, thicknesses, centroid |
 | `visual_override` | Transparency, colours, isolate/hide, 3D Solid mode for rebar |
 
-Resources: `revit://sessions`, `revit://knowledge/rules`, `revit://model/bim_map`.
+Resources: `revit://sessions`, `revit://knowledge/rules`.
 
 ### Revit versions: opening without upgrading the model
 
@@ -147,7 +142,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 1.5.1
+.\build-installer.ps1 -AppVersion 1.6.0
 ```
 
 ### Supported Revit versions
@@ -179,7 +174,7 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 ├── scripts/                   # Release manifest generator
 ├── docs/
 └── src/
-    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine, SQLite
+    ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine
     ├── RevitMCP.Plugin/       # Revit add-in: pane, Named Pipe server, model operations
     ├── RevitMCP.Cli/          # MCP stdio server
     └── RevitMCP.Updater/      # Standalone thin client for auto-updates (net48 WPF)
@@ -193,7 +188,6 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%LocalAppData%\RevitMCP\bin\<year>\` | plugin assemblies |
 | `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
 | `%LocalAppData%\RevitMCP\bin\updater\` | `RevitMCP.Updater.exe` and `update-config.json` |
-| `%LocalAppData%\RevitMCP\models\` | SQLite BIM-Map (WAL) |
 | `%LocalAppData%\RevitMCP\knowledge\` | agent knowledge base (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | files of active Revit sessions |
 | `%LocalAppData%\RevitMCP\update-state.json` | update check cache and applied release history |

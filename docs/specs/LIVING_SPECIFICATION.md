@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 1.5.1
+> **Version:** 1.6.0
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
@@ -244,14 +244,7 @@ Maximum freedom of action for complex scenarios and automations not covered by t
 - **Document lifecycle is separate:** Revit forbids opening, closing, saving or synchronizing documents while a transaction or transaction group is open. Use `manage_documents` for those actions (its handler runs without a transaction); creating a document is allowed in `execute_csharp` only outside a transaction, so `dryRun` cannot create one.
 - **Security and audit:** all executed scripts are recorded with a timestamp and agent name in `%LocalAppData%/RevitMCP/logs/audit.log`, and the DockablePane highlights the status in amber as `[Script Execution]`.
 
-### 4.8. `manage_cache` — Cache management and space reclamation
-Lets the AI and the user control the project's disk and in-memory cache.
-- **Actions (`action`):**
-  - `status`: the active project's cache size and the total size of the folder for all models.
-  - `vacuum`: physical compaction of the current project's database (`VACUUM` / `incremental_vacuum`).
-  - `prune`: removal of model databases not opened for more than `olderThanDays` days.
-
-### 4.9. `record_lesson` — Recording technical rules and Revit API experience
+### 4.8. `record_lesson` — Recording technical rules and Revit API experience
 An AI self-learning tool for saving discovered solutions to technical pitfalls.
 - **Input parameters:**
   - `category`: `RevitAPI` | `CSharp` | `Parameters` | `Geometry` | `Transactions`
@@ -260,116 +253,20 @@ An AI self-learning tool for saving discovered solutions to technical pitfalls.
   - `solution`: a specific verified solution or code rule.
   - `codeSnippet`: optional reference C# code example.
 
-### 4.10. `query_knowledge` — Searching verified patterns and rules before acting
-- **Input parameters:** `query` (a search query, e.g. *"creating floors 2024"* or *"changing parameters in a group"*).
-- **Output data:** a list of relevant rules, warnings, and code examples from the knowledge base.
+### 4.9. `recall_knowledge` — Retrieving verified patterns and rules before acting
+One tool with two modes (the former `query_knowledge` audit search is folded in here as `rawSearch`).
+- **Default (ranked recall):** `task` (required, plain-words description of what you are about to do), optional `errorText` (exact error so symptom matches rank first), `categories` (exact-match filter), `limit` (default 5), `maxChars` (default 6000), `includeBody`. Returns canonical rules plus the lessons ranked by scope/symptom/status match, filtered by the running Revit version; archived/superseded/conflicted entries are withheld and a character budget caps the answer.
+- **Audit search (`rawSearch=true`):** `task` becomes the substring search text over topic/category/content (empty lists every lesson), `categories` becomes a substring filter. Returns the full matching lesson bodies unranked and unfiltered by version/status (including archived/superseded/conflicted) — for inspecting the knowledge base.
 
 ---
 
-## 5. BIM-Map: semantic project map and model graph for AI (a CodeMap analogue for BIM)
-
-Real Revit projects contain anywhere from tens of thousands to millions of elements. Loading them all into the LLM's context is impossible and inefficient.
-By analogy with **CodeMap** (the codebase map in an IDE), the **BIM-Map** subsystem builds a compact hierarchical representation of the model, letting the AI instantly understand the project's architecture, composition, spatial layout, and engineering relationships without blindly scanning the Revit database.
-
-### 5.1. Map levels of detail (map LOD)
-
-BIM-Map is built as a graph and provided to the model at different levels of abstraction:
-
-```mermaid
-flowchart TD
-    L0["Level 0: Project Topology (levels, grids, links, worksets)"]
-    L1["Level 1: Spatial Hierarchy (floors -> rooms -> contents)"]
-    L2["Level 2: Typology & Materials (structural type catalog, wall assemblies, families)"]
-    L3["Level 3: Systems & Connectivity (relationship graph: host/hosted, MEP routes, structural framing)"]
-    L4["Level 4: Documentation (view, sheet and schedule tree)"]
-
-    L0 --> L1
-    L0 --> L2
-    L1 --> L3
-    L2 --> L3
-    L0 --> L4
-```
-
-1. **Topology (model topology):**
-   - Levels (`Levels`) with elevation marks (`Elevation`).
-   - Grids (`Grids`) with plan coordinates.
-   - Linked files (`RevitLinkInstance`): architectural, structural, and MEP underlays.
-   - Worksets (`Worksets`), phases (`Phases`), design options (`Design Options`).
-   - Aggregate statistics by category (how many walls, windows, doors, ducts are in the model).
-
-2. **Spatial (spatial-functional hierarchy):**
-   - Hierarchy: `Level` -> `Rooms (Rooms / Spaces / Areas)` -> `Equipment and elements`.
-   - Names, numbers, areas, volumes, and functional purpose of rooms.
-   - A registry of elements bound to a specific room (via `element.Room`).
-
-3. **Typology (type and material registry):**
-   - A catalog of all loaded families and types, grouped by category.
-   - The structure of compound constructions (layer stacks of walls, floors, roofs: materials and thicknesses).
-   - Type characteristics (fire resistance, acoustics, typical dimensions).
-
-4. **Systems & Connectivity (building systems and relationship graphs):**
-   - **Host-Hosted relationships:** which door/window is cut into which wall, which light fixtures are placed on which ceiling.
-   - **MEP systems:** the topology of ventilation, heating, water supply, sewerage, and electrical systems. From the source (air handling unit/panel) through mains to endpoints (diffusers/sockets).
-   - **Structural frame:** how beams bear on columns and foundations.
-
-5. **Documentation (documentation and issue):**
-   - A map of plans, elevations, sections, and 3D views.
-   - A registry of issue sheets (`ViewSheet`) and schedules (`ViewSchedule`).
-
-### 5.2. BIM-Map tools
-
-1. **`get_bim_map`**:
-   - `scope`: `overview` | `spatial` | `typology` | `systems` | `documentation`
-   - `levelId` / `phaseId`: optional filtering by a specific level or phase.
-   - `forceRefresh`: force-refresh the requested branch from the live Revit document (default `false`).
-   - Output: compact structured Markdown or a JSON graph, optimized for LLM context.
-2. **`search_bim_map`**:
-   - Fast full-text search (SQLite FTS5) over marks, comments, room names, and project properties in 1-2 ms without calling the Revit API.
-3. **`rebuild_bim_map`**:
-   - Forced full rebuild of the model map.
-   - Clears the project's local SQLite cache and triggers full re-indexing of all model entities.
-   - Called exclusively as an MCP tool by the model (on a direct user request or upon detecting critical data desynchronization).
-
-### 5.3. SQLite storage, concurrent access, and race protection
-
-- **Guaranteed project identification via `ExtensibleStorage`:**
-  - Following the `Reinforcement` architecture, a hidden `DataStorage` element with an `ExtensibleStorage.Schema` schema is written into the Revit document on first open (schema GUID: constant).
-  - An immutable `ProjectGuid` is stored in the schema.
-  - **Advantage:** the GUID is stored directly inside the `.rvt` file and survives any renaming, disk moves, or detaching from central (`Detach from Central`). For read-only files a deterministic fallback hash is used (MD5 of the path/header).
-- **Database isolation (1 project = 1 DB file):**
-  - The database is stored strictly by a stable ID: `%LocalAppData%/RevitMCP/models/{ProjectGuid}.db`.
-  - Different documents and parallel agents write to isolated files, eliminating the `database is locked` error.
-  - **SQLite WAL (Write-Ahead Logging)** mode + `busy_timeout = 5000`: reads and writes do not block each other.
-- **Queue and Revit thread synchronization:**
-  - The plugin uses a thread-safe `ConcurrentQueue<RevitTask>` with dispatch through a single `ExternalEvent`.
-  - All Revit API operations run strictly sequentially and safely for the main thread.
-- **Optimistic locking (protection against overwriting stale data):**
-  - On write operations, the elements' revision timestamp (`ChangeStamp` / `VersionGuid`) is verified. On conflict, an `STALE_DATA_RETRY` error is returned.
-
-### 5.4. Disk space management and automatic cache cleanup (Cache Lifecycle & Auto-Pruning)
-
-- **Recoverable nature of the data:** the BIM-Map database is a secondary cache (derived index) that can be rebuilt from the open `.rvt` file at any time. Deleting old databases is completely safe.
-- **LRU disk-space quota (Disk Budget):**
-  - Default cache folder limit: `MaxCacheSizeMb = 2048` (2 GB) and `RetentionDays = 30` (configurable).
-  - A background garbage collector, on CLI startup or Revit session close, scans `%LocalAppData%/RevitMCP/models/*.db`.
-  - If the total size exceeds the limit or files have not been opened for more than 30 days, the oldest databases (including their paired `.db-wal` and `.db-shm` files) are **automatically deleted**.
-- **SQLite compaction without bloat:**
-  - `PRAGMA auto_vacuum = INCREMENTAL;` + periodic `PRAGMA incremental_vacuum(500);` returns freed pages to the file system.
-  - `PRAGMA wal_checkpoint(TRUNCATE);` on document close forces the WAL journal into the main file, truncating `.db-wal` to 0 bytes.
-  - `PRAGMA cache_size = -8192;` pins RAM usage at 8 MB per process.
-- **RAM protection:**
-  - An inactivity timeout (15 minutes without requests) calls `SqliteConnection.ClearPool()` and frees memory.
-  - Streamed chunking (1000 elements at a time) during BIM-Map collection eliminates RAM usage spikes in `revit.exe`.
-
----
-
-## 6. Knowledge base and AI self-learning (Agent Knowledge & Lessons Learned Engine)
+## 5. Knowledge base and AI self-learning (Agent Knowledge & Lessons Learned Engine)
 
 In real work, the AI regularly encounters specific Revit API subtleties (version differences, type limitations, quirks of parameters inside groups, geometry nuances).
 The user can explain the cause of a failure to the AI, or the AI itself finds a workaround during reasoning.
 So that this knowledge is **not lost between sessions**, the architecture includes long-term technical memory.
 
-### 6.1. Knowledge isolation principles
+### 5.1. Knowledge isolation principles
 - **What is recorded in the knowledge base:**
   - Revit API technical rules (e.g. *"In Revit 2024, floors are created via Floor.Create with CurveLoop; the NewFloor method is obsolete"*).
   - Version specifics (Revit 2020 vs 2027: `DisplayUnitType` vs `ForgeTypeId`, `IntegerValue` vs `Value` in `ElementId`).
@@ -378,22 +275,22 @@ So that this knowledge is **not lost between sessions**, the architecture includ
 - **What is categorically NOT recorded:**
   - The user's personal preferences, corporate design standards, or project data (these are managed by the user). The knowledge base is devoted exclusively to the **engineering and technical operation of the Revit API and C#**.
 
-### 6.2. Storage format and transparency
+### 5.2. Storage format and transparency
 - Location: `%LocalAppData%/RevitMCP/knowledge/`.
 - Format: one **Markdown** file per lesson with YAML front matter (`topic`, `category`, `status`, `appliesWhen`, `symptoms`, `rule`, `hits`/`successes`/`failures`, `updatedAt`).
 - Statuses: `Draft`, `Confirmed`, `Canonical`, `Conflicted`, `Archived`. A rule is promoted to `Canonical` after proven successes and demoted when it repeatedly fails; conflicting rules are both withheld from recall until resolved.
 - **Advantage:** any engineer or BIM manager can open the knowledge base files at any time in plain Notepad, VS Code, or Rider, read the accumulated experience, correct the wording, remove inaccuracies, or manually write in their own verified rules.
 
-### 6.3. Integration into the AI workflow
+### 5.3. Integration into the AI workflow
 - **Scoped recording (`record_lesson`):** requires `appliesWhen` or `symptoms`; a near-duplicate topic returns `needs_resolution` and must be merged or superseded instead of silently overwriting.
-- **Recall (`recall_knowledge`, `query_knowledge`):** ranks entries by scope match, symptoms and status; used before writing unfamiliar API code and after a failure.
+- **Recall (`recall_knowledge`):** ranks entries by scope match, symptoms and status; used before writing unfamiliar API code and after a failure. `rawSearch=true` switches to an unranked substring audit search over all entries (including archived).
 - **Health and consolidation (`knowledge_health`, `consolidate_knowledge`):** report duplicates, conflicts and stale drafts; consolidation is a dry run by default.
 - **Outcome feedback:** a rule that helped or misled is marked so the lifecycle counters stay honest.
 - **MCP Resource (`revit://knowledge/rules`):** accumulated rules are published as a standard MCP resource, allowing clients to automatically enrich prompt context.
 
 ---
 
-## 7. Agent activity pane in Revit (Agent Live Activity Pane)
+## 6. Agent activity pane in Revit (Agent Live Activity Pane)
 
 For transparency of the AI's work and user control, a native pane (**WPF `DockablePane`**) is embedded into the Revit UI, placed next to the "Properties" or "Project Browser" window.
 
@@ -417,7 +314,7 @@ For transparency of the AI's work and user control, a native pane (**WPF `Dockab
 
 ---
 
-## 8. Units of measurement system (Unit Pipeline)
+## 7. Units of measurement system (Unit Pipeline)
 
 The Revit API always works in internal units (imperial feet, square feet, radians).
 All public `RevitMCP` interfaces work **exclusively in the International System of Units (SI)**:
@@ -432,9 +329,9 @@ The bidirectional `RevitUnitConverter` gateway:
 
 ---
 
-## 9. Communication protocol and Zero-Modal Error Handling
+## 8. Communication protocol and Zero-Modal Error Handling
 
-### 9.1. Named Pipes IPC and session registry
+### 8.1. Named Pipes IPC and session registry
 - Format: Newline-Delimited JSON (NDJSON) over Windows Named Pipes.
 - **Pipe naming:** `\\.\pipe\RevitMCP-{RevitYear}-{ProcessId}` (e.g. `RevitMCP-2024-14280`). No port conflicts.
 - **Atomic session registry (`sessions/{RevitYear}-{PID}.json`):**
@@ -443,7 +340,7 @@ The bidirectional `RevitUnitConverter` gateway:
   - When Revit closes, the plugin deletes its file. On CLI startup, it scans the `sessions/` directory, pings the pipes, and automatically cleans up "orphaned" files from terminated processes.
 - Buffer: a continuous asynchronous stream (`PipeStream`) with no limits on the size of transferred data.
 
-### 9.2. Smart interception and handling of modal dialogs and warnings (Smart Failure & Dialog Engine)
+### 8.2. Smart interception and handling of modal dialogs and warnings (Smart Failure & Dialog Engine)
 
 A strict ban on invoking `TaskDialog.Show` modal dialogs inside plugin handlers and full automation of intercepting Revit's internal dialogs. The system divides modal dialogs into two independent flows:
 
@@ -497,20 +394,22 @@ Thanks to this scheme:
 2. Transactions are **not rolled back** due to routine warnings.
 3. The AI **sees everything that happened** and can make an informed decision: leave it as is or perform a corrective action (e.g. renumber duplicate marks).
 
-### 9.3. Revit UI state diagnostics (Modal & Sketch State)
-- In the Revit API architecture, dispatch via `ExternalEvent` is blocked if the user is currently editing a sketch (floor outline, stair, form) or has a modal dialog open.
-- The plugin checks the readiness status: `Ready` | `InSketchMode` | `ModalActive`.
-- When a command is invoked in a non-ready state, the CLI returns an explicit response, avoiding LLM timeout:
+### 8.3. Revit UI state diagnostics (edit modes & modal dialogs)
+- Revit does not dispatch `ExternalEvent` while an edit mode is active (sketch, in-place family, group, path of travel, ...). Modifying tools cannot run there by API design; only the user can finish or cancel the mode.
+- The plugin checks the readiness status: `Ready` | `InSketchMode` | `ModalActive`, and reports the precise `editMode` when Revit 2026+ exposes it (older versions report `EditMode`).
+- Read-only handlers marked `IEditModeReadOnlyHandler` are serviced from the `Idling` event during an edit mode, so inspection continues to work: `query_elements`, `inspect_element_geometry`, `check_intersections`, `inspect_schema`, `inspect_family`, `export_view_image`, `export_schedule`.
+- Modifying commands still return an explicit response, avoiding LLM timeout:
   ```json
   {
     "success": false,
     "errorCode": "REVIT_UI_BUSY",
-    "message": "The Revit UI is busy: a modal dialog is open or sketch edit mode is active. Finish the operation in Revit first.",
+    "message": "Revit UI is busy (state: InSketchMode, edit mode: Sketch). Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (...) still work.",
     "uiState": "InSketchMode"
   }
   ```
+- `execute_csharp` remains blocked in edit modes because scripts may start transactions; it is not a read-only channel.
 
-### 9.4. Universal FamilyInstance dispatcher with all NewFamilyInstance overloads
+### 8.4. Universal FamilyInstance dispatcher with all NewFamilyInstance overloads
 In the Revit API, creating a family instance via `doc.Create.NewFamilyInstance` has over 10 different signatures, depending on the family's category and placement type (`FamilyPlacementType`):
 1. **Point-based without a host (`OneLevelBased` / `Unhosted`):**
    - `NewFamilyInstance(XYZ location, FamilySymbol symbol, StructuralType structuralType)`
@@ -539,7 +438,7 @@ The `FamilyInstanceDispatcher` inspects `symbol.Family.FamilyPlacementType` and 
 
 ---
 
-## 10. Implementation history
+## 9. Implementation history
 
 ```mermaid
 flowchart LR
@@ -564,7 +463,7 @@ flowchart LR
 - [x] Smart modal dialog and warning handler `SmartFailureAndDialogManager` (`IFailuresPreprocessor` auto-accepting non-critical Warnings such as duplicate marks + `UIApplication.DialogBoxShowing` with a log of intercepted dialogs in the agent response).
 - [x] Introspection module `inspect_schema` (categories, families, types).
 - [x] Universal query module `query_elements` with filters, pagination, and mm coordinate conversion.
-- [x] Long-term knowledge memory subsystem `AgentKnowledgeManager` (tools `record_lesson`, `query_knowledge`, and the `revit://knowledge/rules` resource).
+- [x] Long-term knowledge memory subsystem `AgentKnowledgeManager` (tools `record_lesson`, `recall_knowledge` (ranked recall + `rawSearch` audit), and the `revit://knowledge/rules` resource).
 
 ### Stage 3: Parameter and document manager (Completed [x])
 - [x] Bidirectional SI/Revit unit converter via `RevitUnitConverter` (length mm/m/cm/in/ft, area m2/mm2, volume m3, angles rad/deg with support for Russian and English aliases).
@@ -572,7 +471,7 @@ flowchart LR
 - [x] Module `manage_documents` (full lifecycle: `list`, `open`, `activate`, `save`, `save_as`, `close`, `sync_with_central` with comments and rights transfer; opening an already-open document activates it, `documentTitle` targets a non-active document).
 - [x] Unit tests for the unit converter and DTOs (`Stage3Tests.cs`).
 
-### Stage 4: BIM-Map subsystem and disk control (Completed [x])
+### Stage 4: BIM-Map subsystem and disk control (Completed [x], removed in Stage 18)
 - [x] SQLite database (`Microsoft.Data.Sqlite`) at `%LocalAppData%/RevitMCP/models/{ProjectGuid}.db` with WAL mode, indexes, and FTS5 full-text search.
 - [x] Versioning by `(ProjectGuid, DocumentVersionGuid)` with automatic invalidation when the model changes in Revit.
 - [x] Model topology generator (L0: levels, grid axes with mm coordinates, aggregated summary by categories and types).
@@ -610,7 +509,6 @@ flowchart LR
   - All binaries, dependencies, resources, caches, knowledge bases, and sessions are centralized in a single store `%LocalAppData%/RevitMCP/`:
     - `%LocalAppData%/RevitMCP/bin/{Year}/` — plugin binaries.
     - `%LocalAppData%/RevitMCP/bin/cli/` — standalone CLI server.
-    - `%LocalAppData%/RevitMCP/models/` — BIM-Map SQLite databases.
     - `%LocalAppData%/RevitMCP/knowledge/` — agent knowledge base in Markdown.
     - `%LocalAppData%/RevitMCP/sessions/` — Named Pipes connection session files.
 - [x] Automatic deployment script `deploy-addin.ps1` with cleanup of outdated subfolders and CLI build.
@@ -635,7 +533,7 @@ flowchart LR
 
 ### Stage 9: Architecture refactoring and tool expansion pack (Completed [x])
 - [x] Deep refactoring of monoliths:
-  - The CLI `McpServer.cs` was decomposed into modular `IMcpTool` classes in the `Mcp/Tools/` directory (`CoreTools`, `KnowledgeTools`, `DocumentAndParamTools`, `QueryAndBimMapTools`, `ModelingTools`, `AnalysisTools`, `McpToolRegistry`).
+  - The CLI `McpServer.cs` was decomposed into modular `IMcpTool` classes in the `Mcp/Tools/` directory (`CoreTools`, `KnowledgeTools`, `DocumentAndParamTools`, `QueryTools` (then `QueryAndBimMapTools`), `ModelingTools`, `AnalysisTools`, `McpToolRegistry`).
   - `CreateElementsHandler.cs` was decomposed into modular sub-creators in the `Creation/` directory (`DatumAndAnnotationCreator`, `WallCreator`, `SlabCreator`, `StructuralFramingCreator`, `ReinforcementCreator`, `FamilyInstanceCreator`).
   - Documentation was reorganized into a hierarchical `docs/` directory (`specs/`, `architecture/`, `guides/`).
 - [x] Implementation of 4 new expansion-pack tools:
@@ -650,7 +548,7 @@ flowchart LR
 - [x] Full refactoring of the monolithic `NamedPipeIpcServer` (1100+ lines) into a modular architecture:
   - `IIpcHandler` + `IpcContext` (execution context, document, UI, a single activity-time reference point).
   - `JsonRpcDispatcher` (a high-performance handler dictionary instead of a giant `switch`).
-  - Dedicated handler classes in `src/RevitMCP.Plugin/Ipc/Handlers/` (`CoreIpcHandlers`, `KnowledgeIpcHandlers`, `DocumentAndParamIpcHandlers`, `QueryAndBimMapIpcHandlers`, `ModelingIpcHandlers`, `AnalysisIpcHandlers`).
+  - Dedicated handler classes in `src/RevitMCP.Plugin/Ipc/Handlers/` (`CoreIpcHandlers`, `KnowledgeIpcHandlers`, `DocumentAndParamIpcHandlers`, `ModelingIpcHandlers`, `AnalysisIpcHandlers`; a `BimMapIpcHandlers` group existed until Stage 18).
 - [x] Unified middleware: centralized Revit UI busy check (`InSketchMode`, `ModalActive`), execution time measurement, and event dispatch to `AgentActivityDockablePane`.
 - [x] Multilingual human-readable transaction telemetry:
   - Interfaces `IAgentAction` and `IAgentTransactionAction` for passing semantic metadata in the user's language (`Russian`, `English`, `German`, etc.).
@@ -710,5 +608,11 @@ flowchart LR
 - [x] `pending-install.json` is written before the installer starts and cleared only after `InstalledVersionProbe` confirms the target version; otherwise the next background check re-verifies the cached installer and repairs the installation silently, or asks to download it again.
 - [x] The plugin no longer launches update checks on Revit startup; it only renders `update-state.json`. CLI `--update` also understands an interrupted install and can finish it from the cache.
 - [x] Tests: `UpdateTaskDefinitionTests`, `InstalledVersionProbeTests`, `PendingInstallStoreTests`, `UpdateProgressTextTests`; 317/317.
+
+### Stage 18: BIM-Map removal, focus on live model analysis (Completed [x])
+- [x] Removed the BIM-Map subsystem entirely: MCP tools `get_bim_map`, `search_bim_map`, `rebuild_bim_map`, `manage_cache`; the plugin indexer/handlers (`BimMapIndexer`, `BimMapHandlers`, `BimMapIpcHandlers`); the Shared SQLite layer (`BimMapDatabase`, `BimMapModels`, `CacheCleaner`); `McpStorageContext.ModelsDirectory`; `Stage4Tests.cs`. Roster: 32 → 28 native tools.
+- [x] Rationale: real-project usage showed the cached map was never the agent's analysis path — zero `get_bim_map`/`search_bim_map` calls across the OpenCode history, a stale `links: []` result on a live 5-link project, no `DocumentChanged` invalidation, empty parameter index, and only L0/L1 of the promised five LODs. Live `execute_csharp` + `query_elements`/`inspect_schema` strictly dominated the stale cache, so the subsystem was deleted instead of repaired.
+- [x] `QueryAndBimMapTools.cs` renamed to `QueryTools.cs` (`inspect_schema`, `query_elements` stay). Model analysis now relies exclusively on live tools: `query_elements`, `inspect_schema`, `inspect_element_geometry`, `check_intersections`, `export_schedule`, `execute_csharp`.
+- [x] Existing `%LocalAppData%/RevitMCP/models/*.db` cache files are orphaned and can be deleted manually; nothing reads or writes them anymore.
 
 

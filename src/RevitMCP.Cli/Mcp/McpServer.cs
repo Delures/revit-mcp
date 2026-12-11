@@ -24,7 +24,8 @@ namespace RevitMCP.Cli.Mcp
             "Record rules for a class of tasks, never one-off project data (element ids, coordinates, GUIDs). " +
             "Similar entries are rejected with 'needs_resolution': then pass mergeInto to update the existing entry, " +
             "or distinctReason explaining why both are needed.\n" +
-            "Before a non-trivial task, recall_knowledge with the task text returns the same ranked view on demand.\n" +
+            "Before a non-trivial task, recall_knowledge with the task text returns the same ranked view on demand; " +
+            "set rawSearch=true for an unranked audit search over all lessons (including archived) by substring.\n" +
             "Do not guess the Revit API. Before writing code that uses a type, member or overload you are not certain " +
             "about, call revit_api_lookup with the API name (for example 'Wall.Create'). It reflects the assemblies " +
             "loaded in the running Revit version and returns real signatures, [Obsolete] flags and documented exceptions.\n" +

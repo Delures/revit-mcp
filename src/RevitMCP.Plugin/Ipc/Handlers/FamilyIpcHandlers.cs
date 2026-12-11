@@ -12,7 +12,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
     /// <summary>
     /// Read-only family snapshot. Requires an idle UI because it touches document views and geometry.
     /// </summary>
-    public class InspectFamilyIpcHandler : IIpcHandler
+    public class InspectFamilyIpcHandler : IIpcHandler, IEditModeReadOnlyHandler
     {
         private readonly IpcContext _context;
 
@@ -46,7 +46,8 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     }
                     return InspectFamilyHandler.Execute(app, doc, familyReq);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                readOnly: true).ConfigureAwait(false);
         }
     }
 

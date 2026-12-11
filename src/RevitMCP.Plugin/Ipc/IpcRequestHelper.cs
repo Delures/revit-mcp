@@ -59,7 +59,8 @@ namespace RevitMCP.Plugin.Ipc
             object? requestId,
             string operationName,
             Func<UIApplication, TResult> work,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool readOnly = false)
         {
             try
             {
@@ -67,7 +68,8 @@ namespace RevitMCP.Plugin.Ipc
                     app => (object?)work(app),
                     operationName,
                     "MCP",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    readOnly).ConfigureAwait(false);
 
                 return JsonRpcResponse.Success(requestId, result);
             }
@@ -84,7 +86,8 @@ namespace RevitMCP.Plugin.Ipc
             string summary,
             Func<UIApplication, TResult> work,
             Func<TResult, (bool success, List<long>? affectedIds, string? errorMessage)> outcomeExtractor,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool readOnly = false)
         {
             string activityId = context.DockablePane?.BeginActivity(agentName, summary) ?? string.Empty;
             var sw = Stopwatch.StartNew();
@@ -95,7 +98,8 @@ namespace RevitMCP.Plugin.Ipc
                     app => (object?)work(app),
                     summary,
                     agentName,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    readOnly).ConfigureAwait(false);
 
                 sw.Stop();
 

@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using RevitMCP.Shared;
-using RevitMCP.Shared.BimMap;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Knowledge;
 using RevitMCP.Shared.Session;
@@ -33,7 +32,6 @@ namespace RevitMCP.Tests
                 "RevitMCP");
 
             Assert.Equal(expectedRoot, McpStorageContext.RootDirectory);
-            Assert.Equal(Path.Combine(expectedRoot, "models"), McpStorageContext.ModelsDirectory);
             Assert.Equal(Path.Combine(expectedRoot, "sessions"), McpStorageContext.SessionsDirectory);
             Assert.Equal(Path.Combine(expectedRoot, "knowledge"), McpStorageContext.KnowledgeDirectory);
             Assert.Equal(Path.Combine(expectedRoot, "logs"), McpStorageContext.LogsDirectory);
@@ -53,7 +51,6 @@ namespace RevitMCP.Tests
                 "BimCore");
 
             Assert.Equal(expectedRoot, McpStorageContext.RootDirectory);
-            Assert.Equal(Path.Combine(expectedRoot, "models"), McpStorageContext.ModelsDirectory);
             Assert.Equal(Path.Combine(expectedRoot, "sessions"), McpStorageContext.SessionsDirectory);
 
             // NamedPipeUtils should automatically reflect new prefix
@@ -61,8 +58,6 @@ namespace RevitMCP.Tests
             Assert.Equal("BimCore-2022-12345", pipeName);
 
             // Subsystem directory helpers should reflect the change
-            Assert.Equal(McpStorageContext.ModelsDirectory, BimMapDatabase.GetDefaultCacheDirectory());
-            Assert.Equal(McpStorageContext.ModelsDirectory, CacheCleaner.GetDefaultCacheDirectory());
             Assert.Equal(McpStorageContext.SessionsDirectory, SessionRegistry.GetSessionsDirectory());
 
             var km = new AgentKnowledgeManager();

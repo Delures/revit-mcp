@@ -46,16 +46,28 @@ namespace RevitMCP.Shared.Ipc
                     $"Unknown method '{request.Method}'");
             }
 
-            // Middleware: Revit UI Busy Check
+            // Middleware: Revit UI Busy Check.
+            // Read-only handlers are allowed through in an edit mode because they are serviced
+            // from Idling (ExternalEvent cannot fire there). Modal dialogs still block everything.
             if (handler.RequiresIdleUi)
             {
                 var session = _sessionInfoProvider();
-                if (session.UiState == RevitUiStates.InSketchMode || session.UiState == RevitUiStates.ModalActive)
+                bool readOnlyEditMode = handler is IEditModeReadOnlyHandler;
+
+                if (session.UiState == RevitUiStates.ModalActive ||
+                    (session.UiState == RevitUiStates.InSketchMode && !readOnlyEditMode))
                 {
+                    string detail = session.UiState == RevitUiStates.InSketchMode
+                        ? $"edit mode: {(string.IsNullOrWhiteSpace(session.EditMode) ? "unknown" : session.EditMode)}"
+                        : "a modal dialog is open";
+                    string hint = session.UiState == RevitUiStates.InSketchMode
+                        ? "Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (query_elements, inspect_element_geometry, check_intersections, inspect_schema, inspect_family, export_view_image, export_schedule) still work."
+                        : "Close the open dialog in Revit before executing.";
+
                     return JsonRpcResponse.CreateError(
                         request.Id,
                         JsonRpcErrorCodes.RevitUiBusy,
-                        $"Revit UI is busy (state: {session.UiState}). Exit sketch mode or close open dialogs in Revit before executing.");
+                        $"Revit UI is busy ({detail}). {hint}");
                 }
             }
 

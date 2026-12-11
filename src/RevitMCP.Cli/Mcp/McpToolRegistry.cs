@@ -17,7 +17,6 @@ namespace RevitMCP.Cli.Mcp
             "launch_revit",
             "describe_tool",
             "record_lesson",
-            "query_knowledge",
             "recall_knowledge",
             "knowledge_health",
             "consolidate_knowledge",
@@ -103,7 +102,6 @@ namespace RevitMCP.Cli.Mcp
 
             // Knowledge tools
             registry.Register(new RecordLessonTool());
-            registry.Register(new QueryKnowledgeTool());
             registry.Register(new RecallKnowledgeTool());
             registry.Register(new KnowledgeHealthTool());
             registry.Register(new ConsolidateKnowledgeTool());
@@ -121,12 +119,8 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new InspectFamilyTool());
             registry.Register(new FamilyParametersTool());
 
-            // Query & BIM-Map tools
+            // Query tools
             registry.Register(new QueryElementsTool());
-            registry.Register(new GetBimMapTool());
-            registry.Register(new SearchBimMapTool());
-            registry.Register(new RebuildBimMapTool());
-            registry.Register(new ManageCacheTool());
 
             // Modeling tools
             registry.Register(new TransformElementsTool());
@@ -135,6 +129,7 @@ namespace RevitMCP.Cli.Mcp
 
             // Analysis, UI & Vision tools
             registry.Register(new ExportViewImageTool());
+            registry.Register(new ExportViewDxfTool());
             registry.Register(new CheckIntersectionsTool());
             registry.Register(new ManageSelectionTool());
             registry.Register(new InspectElementGeometryTool());

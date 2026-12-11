@@ -12,7 +12,7 @@ body:
     attributes:
       label: Server version
       description: Output of `RevitMCP.Cli.exe --version`
-      placeholder: Revit MCP Server v1.5.1
+      placeholder: Revit MCP Server v1.6.0
     validations:
       required: true
   - type: input
