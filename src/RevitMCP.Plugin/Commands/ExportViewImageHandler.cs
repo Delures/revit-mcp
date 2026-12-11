@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using RevitMCP.Plugin.Commands.Dimensions;
 using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared.Commands;
+using RevitMCP.Shared.Dimensions;
 
 namespace RevitMCP.Plugin.Commands
 {
@@ -75,6 +77,56 @@ namespace RevitMCP.Plugin.Commands
             result.ViewId = targetView.Id.ToLongId();
             result.ViewName = targetView.Name;
 
+            bool wantsCrop = request.CropUvMm != null ||
+                             (request.CropElementIds != null && request.CropElementIds.Count > 0);
+            UvBoxMm? cropWindow = null;
+            ViewCoordinateFrame? frame = null;
+
+            if (wantsCrop)
+            {
+                if (request.CropUvMm != null && request.CropElementIds != null && request.CropElementIds.Count > 0)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "Specify either cropUvMm or cropElementIds, not both.";
+                    return result;
+                }
+
+                string? cropError = ViewCropExporter.ValidateCropSupport(targetView);
+                if (cropError != null)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = cropError;
+                    return result;
+                }
+
+                frame = DimensionReferenceResolver.BuildViewFrame(targetView);
+
+                if (request.CropUvMm != null)
+                {
+                    cropWindow = request.CropUvMm;
+                }
+                else
+                {
+                    try
+                    {
+                        cropWindow = ViewCropExporter.ComputeElementsCropWindow(doc, targetView, frame, request.CropElementIds!, request.CropMarginMm);
+                    }
+                    catch (Exception ex)
+                    {
+                        result.Success = false;
+                        result.ErrorMessage = ex.Message;
+                        return result;
+                    }
+                }
+
+                if (cropWindow!.MaxU - cropWindow.MinU < 1.0 || cropWindow.MaxV - cropWindow.MinV < 1.0)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = $"Crop window is degenerate (U=[{cropWindow.MinU:F1}..{cropWindow.MaxU:F1}], V=[{cropWindow.MinV:F1}..{cropWindow.MaxV:F1}] mm); both sides must be at least 1 mm.";
+                    return result;
+                }
+            }
+
             var tempDir = Path.Combine(Path.GetTempPath(), "RevitMCP_View_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             var filePathPrefix = Path.Combine(tempDir, "view_export");
@@ -94,8 +146,21 @@ namespace RevitMCP.Plugin.Commands
                     ZoomType = ZoomFitType.FitToPage
                 };
 
-                imgOpt.SetViewsAndSheets(new List<ElementId> { targetView.Id });
-                doc.ExportImage(imgOpt);
+                if (wantsCrop)
+                {
+                    ViewCropExporter.ExportCropped(doc, targetView, frame!, cropWindow!, duplicate =>
+                    {
+                        imgOpt.SetViewsAndSheets(new List<ElementId> { duplicate.Id });
+                        doc.ExportImage(imgOpt);
+                    });
+                    result.Cropped = true;
+                    result.CropUvMm = cropWindow;
+                }
+                else
+                {
+                    imgOpt.SetViewsAndSheets(new List<ElementId> { targetView.Id });
+                    doc.ExportImage(imgOpt);
+                }
 
                 var generatedFiles = Directory.GetFiles(tempDir);
                 if (generatedFiles.Length == 0)

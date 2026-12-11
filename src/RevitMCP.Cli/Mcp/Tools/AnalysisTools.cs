@@ -10,7 +10,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ExportViewImageTool : IMcpTool
     {
         public string Name => "export_view_image";
-        public string Description => "Export an image (PNG or JPEG) of the active Revit view or a specified view. Returns Base64-encoded image data in standard MCP image format for multimodal LLM vision analysis.";
+        public string Description => "Export an image (PNG or JPEG) of the active Revit view or a specified view, optionally cropped to a region for zoomed-in inspection. Returns Base64-encoded image data in standard MCP image format for multimodal LLM vision analysis. Crop by explicit window (cropUvMm, view UV coordinates in mm — same frame as manage_dimensions ViewFrameInfo) or by elements (cropElementIds + cropMarginMm). The result echoes the applied cropUvMm so you can zoom further into sub-regions. The model is not modified (temporary view is rolled back). Cropping is not supported on sheets or perspective 3D views. Image size is controlled solely by pixelSize (longest dimension, FitToPage); there is no separate DPI control.";
         public object InputSchema => new
         {
             type = "object",
@@ -56,6 +56,30 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     type = "string",
                     description = "Optional custom destination file path if saveToDisk is true."
+                },
+                cropUvMm = new
+                {
+                    type = "object",
+                    description = "Optional crop window in view UV coordinates (mm): U = view right, V = view up, origin = view origin. Same frame as manage_dimensions ViewFrameInfo. Mutually exclusive with cropElementIds. Not supported on sheets or perspective 3D views.",
+                    properties = new
+                    {
+                        minU = new { type = "number" },
+                        minV = new { type = "number" },
+                        maxU = new { type = "number" },
+                        maxV = new { type = "number" }
+                    },
+                    required = new[] { "minU", "minV", "maxU", "maxV" }
+                },
+                cropElementIds = new
+                {
+                    type = "array",
+                    items = new { type = "integer" },
+                    description = "Optional element IDs to frame: the crop window is the union of their bounding boxes projected into the view, expanded by cropMarginMm. Mutually exclusive with cropUvMm."
+                },
+                cropMarginMm = new
+                {
+                    type = "number",
+                    description = "Margin (mm) added on every side of the cropElementIds window. Default 500."
                 }
             }
         };
@@ -96,7 +120,9 @@ namespace RevitMCP.Cli.Mcp.Tools
                                 width = result.Width,
                                 height = result.Height,
                                 fileSizeBytes = result.FileSizeBytes,
-                                savedPath = result.SavedPath
+                                savedPath = result.SavedPath,
+                                cropped = result.Cropped,
+                                cropUvMm = result.CropUvMm
                             }, context.JsonOptions)
                         }
                     },

@@ -5,6 +5,7 @@ using RevitMCP.Plugin.Commands;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
+using RevitMCP.Shared.Session;
 using RevitMCP.Shared.Utils;
 
 namespace RevitMCP.Plugin.Ipc.Handlers
@@ -64,6 +65,25 @@ namespace RevitMCP.Plugin.Ipc.Handlers
 
             string summary = HumanFriendlyNaming.ResolveActivitySummary(exportReq.ActionSummary, null, "export_view_image");
 
+            bool wantsCrop = exportReq.CropUvMm != null ||
+                             (exportReq.CropElementIds != null && exportReq.CropElementIds.Count > 0);
+
+            if (wantsCrop)
+            {
+                // Crop export duplicates the view inside a rolled-back transaction group:
+                // it needs a real transaction, which the idle-mode pump does not run while
+                // Revit is editing a sketch or showing a modal dialog. Reject instead of hanging.
+                var session = _context.SessionInfoProvider();
+                if (session.UiState == RevitUiStates.InSketchMode || session.UiState == RevitUiStates.ModalActive)
+                {
+                    return JsonRpcResponse.CreateError(
+                        request.Id,
+                        JsonRpcErrorCodes.RevitUiBusy,
+                        "Crop export requires an idle Revit UI (it creates and rolls back a temporary view).",
+                        new { hint = "Finish the current edit mode / close the dialog and retry, or export the whole view without cropUvMm/cropElementIds." });
+                }
+            }
+
             return await IpcRequestHelper.DispatchSimpleAsync(
                 _context,
                 request.Id,
@@ -74,7 +94,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     return handler.Execute(app, exportReq);
                 },
                 cancellationToken,
-                readOnly: true).ConfigureAwait(false);
+                readOnly: !wantsCrop).ConfigureAwait(false);
         }
     }
 
