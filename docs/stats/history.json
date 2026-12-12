@@ -222,6 +222,62 @@
           "installers": 63
         }
       ]
+    },
+    "2026-12-12": {
+      "total": 1652,
+      "installers": 724,
+      "releases": [
+        {
+          "tag": "v1.6.0",
+          "total": 278,
+          "installers": 101
+        },
+        {
+          "tag": "v1.5.1",
+          "total": 273,
+          "installers": 118
+        },
+        {
+          "tag": "v1.5.0",
+          "total": 267,
+          "installers": 128
+        },
+        {
+          "tag": "v1.4.1",
+          "total": 31,
+          "installers": 23
+        },
+        {
+          "tag": "v1.4.0",
+          "total": 26,
+          "installers": 12
+        },
+        {
+          "tag": "v1.3.0",
+          "total": 191,
+          "installers": 81
+        },
+        {
+          "tag": "v1.2.2",
+          "total": 360,
+          "installers": 168
+        },
+        {
+          "tag": "v1.2.1",
+          "total": 25,
+          "installers": 16
+        },
+        {
+          "tag": "v1.2.0",
+          "total": 43,
+          "installers": 14
+        },
+        {
+          "tag": "v1.0.0",
+          "total": 158,
+          "installers": 63
+        }
+      ]
     }
   }
 }
