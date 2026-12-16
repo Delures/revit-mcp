@@ -10,6 +10,7 @@ namespace RevitMCP.Plugin.Failures
     public class SmartFailuresPreprocessor : IFailuresPreprocessor
     {
         private readonly IScriptExecutionContext? _context;
+        private int _resolveAttempts;
 
         public SmartFailuresPreprocessor(IScriptExecutionContext? context = null)
         {
@@ -25,6 +26,7 @@ namespace RevitMCP.Plugin.Failures
             }
 
             bool hasUnresolvedErrors = false;
+            bool resolvedAnyError = false;
 
             foreach (var failure in failureMessages)
             {
@@ -54,15 +56,31 @@ namespace RevitMCP.Plugin.Failures
                 {
                     if (failure.HasResolutions())
                     {
-                        failuresAccessor.ResolveFailure(failure);
-                        _context?.AddWarning(new WarningRecord
+                        if (_resolveAttempts >= 3)
                         {
-                            Severity = "Error",
-                            DefinitionId = defId,
-                            Message = message,
-                            ElementIds = failingIds,
-                            ActionTaken = "Resolved"
-                        });
+                            _context?.AddWarning(new WarningRecord
+                            {
+                                Severity = "Error",
+                                DefinitionId = defId,
+                                Message = message,
+                                ElementIds = failingIds,
+                                ActionTaken = "Rollback (max resolve attempts reached)"
+                            });
+                            hasUnresolvedErrors = true;
+                        }
+                        else
+                        {
+                            failuresAccessor.ResolveFailure(failure);
+                            _context?.AddWarning(new WarningRecord
+                            {
+                                Severity = "Error",
+                                DefinitionId = defId,
+                                Message = message,
+                                ElementIds = failingIds,
+                                ActionTaken = "Resolved"
+                            });
+                            resolvedAnyError = true;
+                        }
                     }
                     else
                     {
@@ -82,6 +100,12 @@ namespace RevitMCP.Plugin.Failures
             if (hasUnresolvedErrors)
             {
                 return FailureProcessingResult.ProceedWithRollBack;
+            }
+
+            if (resolvedAnyError)
+            {
+                _resolveAttempts++;
+                return FailureProcessingResult.ProceedWithCommit;
             }
 
             return FailureProcessingResult.Continue;

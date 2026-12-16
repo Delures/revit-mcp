@@ -35,6 +35,9 @@ namespace RevitMCP.Plugin.Commands.Dimensions
         }
 
         public ManageDimensionsResult Execute(UIApplication app, ManageDimensionsRequest request)
+            => Execute(app, request, null);
+
+        public ManageDimensionsResult Execute(UIApplication app, ManageDimensionsRequest request, Document? docOverride)
         {
             if (app == null) throw new ArgumentNullException(nameof(app));
             if (request == null) throw new ArgumentNullException(nameof(request));
@@ -42,7 +45,7 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             string action = (request.Action ?? "inspect").Trim().ToLowerInvariant();
             var result = new ManageDimensionsResult { Action = action };
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;
@@ -67,13 +70,10 @@ namespace RevitMCP.Plugin.Commands.Dimensions
 
                 var scriptContext = new WarningCollectorContext();
                 string txName = HumanFriendlyNaming.ResolveTransactionName(request.TransactionName, action, "dimensions");
+                TransactionStatus commitStatus;
 
-                using (var tx = new Transaction(doc, txName))
+                using (var tx = RevitTransactionHandle.Start(doc, txName, scriptContext))
                 {
-                    var failOpt = tx.GetFailureHandlingOptions();
-                    failOpt.SetFailuresPreprocessor(new SmartFailuresPreprocessor(scriptContext));
-                    tx.SetFailureHandlingOptions(failOpt);
-                    tx.Start();
 
                     switch (action)
                     {
@@ -105,10 +105,81 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                             return result;
                     }
 
-                    tx.Commit();
+                    commitStatus = tx.Commit();
                 }
 
                 result.Warnings = scriptContext.GetWarnings().ToList();
+
+                if (commitStatus != TransactionStatus.Committed)
+                {
+                    string commitError = RevitTransactionHandle.FormatCommitFailure(commitStatus, scriptContext);
+                    result.Success = false;
+                    result.ErrorMessage = commitError;
+                    result.DimensionId = null;
+                    result.TextOverlaps = null;
+                    result.TotalOverlapCount = 0;
+
+                    if (result.BatchResults != null)
+                    {
+                        foreach (var item in result.BatchResults)
+                        {
+                            if (item != null && item.Success)
+                            {
+                                item.Success = false;
+                                item.DimensionId = null;
+                                item.ErrorMessage = commitError;
+                            }
+                        }
+
+                        result.SucceededCount = 0;
+                        result.FailedCount = result.BatchResults.Count;
+                    }
+
+                    return result;
+                }
+
+                if (result.DimensionId.HasValue &&
+                    doc.GetElement(ElementIdExtensions.FromLongId(result.DimensionId.Value)) == null)
+                {
+                    long deletedId = result.DimensionId.Value;
+                    string reason = FindWarningReason(result.Warnings, deletedId);
+                    result.DimensionId = null;
+                    result.Success = false;
+                    result.ErrorMessage = $"Dimension {deletedId} was deleted by Revit failure resolution during commit.{reason}";
+                    return result;
+                }
+
+                if (result.BatchResults != null)
+                {
+                    bool anyDeleted = false;
+                    foreach (var item in result.BatchResults)
+                    {
+                        if (item != null &&
+                            item.Success &&
+                            item.DimensionId.HasValue &&
+                            doc.GetElement(ElementIdExtensions.FromLongId(item.DimensionId.Value)) == null)
+                        {
+                            long deletedId = item.DimensionId.Value;
+                            string reason = FindWarningReason(result.Warnings, deletedId);
+                            item.Success = false;
+                            item.DimensionId = null;
+                            item.ErrorMessage = $"Dimension {deletedId} was deleted by Revit failure resolution during commit.{reason}";
+                            anyDeleted = true;
+                        }
+                    }
+
+                    if (anyDeleted)
+                    {
+                        result.SucceededCount = result.BatchResults.Count(b => b != null && b.Success);
+                        result.FailedCount = result.BatchResults.Count(b => b == null || !b.Success);
+                        if (result.SucceededCount == 0 && result.BatchResults.Count > 0)
+                        {
+                            result.Success = false;
+                            result.ErrorMessage = "All created dimensions were deleted by Revit failure resolution during commit.";
+                        }
+                    }
+                }
+
                 if (string.IsNullOrEmpty(result.ErrorMessage))
                 {
                     result.Success = true;
@@ -541,6 +612,12 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             string dirStr = (direction ?? "horizontal").Trim().ToLowerInvariant();
             bool hasExplicitLine = (lineStartUvMm != null && lineEndUvMm != null) ||
                                    (lineStartMm != null && lineEndMm != null);
+
+            if (dirStr == "aligned" && !hasExplicitLine)
+            {
+                throw new InvalidOperationException(
+                    "direction='aligned' requires explicit 'lineStartUvMm'+'lineEndUvMm' or 'lineStartMm'+'lineEndMm' defining the dimension line direction and position.");
+            }
 
             XYZ measureDir;
             XYZ? explicitStart = null;
@@ -1829,6 +1906,25 @@ namespace RevitMCP.Plugin.Commands.Dimensions
         {
             try { return seg.ValueString; }
             catch { return null; }
+        }
+
+        private static string FindWarningReason(List<WarningRecord>? warnings, long elementId)
+        {
+            if (warnings == null || warnings.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            WarningRecord? match = warnings.FirstOrDefault(w =>
+                w.ElementIds != null &&
+                w.ElementIds.Contains(elementId) &&
+                !string.IsNullOrWhiteSpace(w.Message));
+
+            match ??= warnings.FirstOrDefault(w =>
+                string.Equals(w.Severity, "Error", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(w.Message));
+
+            return match != null ? " " + match.Message : string.Empty;
         }
     }
 }

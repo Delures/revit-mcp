@@ -146,5 +146,63 @@ namespace RevitMCP.Shared.Scripting
         [JsonPropertyName("diagnosis")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ExecutionDiagnosis? Diagnosis { get; set; }
+
+        /// <summary>
+        /// Compact trace of calls made through context.Tools / Tools inside the script.
+        /// Populated both on success and when a later step fails.
+        /// </summary>
+        [JsonPropertyName("toolCalls")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ScriptToolCallRecord>? ToolCalls { get; set; }
+
+        /// <summary>
+        /// Images captured by Tools.ExportViewImage calls during script execution.
+        /// Emitted by the CLI as native MCP image content blocks, with Base64Data stripped from text JSON.
+        /// </summary>
+        [JsonPropertyName("images")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ScriptImageRecord>? Images { get; set; }
+    }
+
+    public class ScriptToolCallRecord
+    {
+        [JsonPropertyName("tool")]
+        public string Tool { get; set; } = string.Empty;
+
+        [JsonPropertyName("success")]
+        public bool Success { get; set; }
+
+        [JsonPropertyName("durationMs")]
+        public long DurationMs { get; set; }
+
+        [JsonPropertyName("affectedCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? AffectedCount { get; set; }
+
+        [JsonPropertyName("errorMessage")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ErrorMessage { get; set; }
+    }
+
+    public class ScriptImageRecord
+    {
+        [JsonPropertyName("mimeType")]
+        public string MimeType { get; set; } = "image/png";
+
+        [JsonPropertyName("base64Data")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Base64Data { get; set; }
+
+        [JsonPropertyName("viewName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ViewName { get; set; }
+
+        [JsonPropertyName("width")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Width { get; set; }
+
+        [JsonPropertyName("height")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Height { get; set; }
     }
 }

@@ -61,6 +61,26 @@ Most clients expand `%LOCALAPPDATA%` in the `command` field. If yours does not, 
 
 Restart the client after editing the configuration: the tool list is cached at startup. Revit must be running — without it the server still answers, but model tools report "no active session".
 
+### Tool profiles: Code Mode (default in 2.0.0) vs Full
+
+Starting with **2.0.0**, `RevitMCP.Cli` defaults to **Code Mode (`code`)**:
+- **`code` (default):** exposes **14 tools** in `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
+- **`full` (classic mode):** advertises all **28 tools** individually in `tools/list`.
+
+```powershell
+# Switch permanently (%LocalAppData%\RevitMCP\settings.json)
+RevitMCP.Cli.exe --set-profile full
+RevitMCP.Cli.exe --set-profile code
+
+# Inspect current profile & source
+RevitMCP.Cli.exe --show-profile
+
+# Per-run override (takes priority over env & settings.json)
+RevitMCP.Cli.exe --profile full
+```
+
+You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`. Restart your MCP client after changing the profile.
+
 ---
 
 ## What you get
@@ -71,7 +91,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 | **IPC transport** | **Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON, no size limit |
 | **Several Revit instances** | **Yes**, routed by PID; `processId` overrides the choice for a single call |
 | **Model versions** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release without Revit; **`launch_revit`** starts the required release. A model newer than the host cannot be opened, and upgrading needs explicit consent |
-| **Free-form code** | **Full `IRevitScriptContext`**: `Doc`, `App`, `UIDoc`, opening/closing documents, `WithTransaction`, `WithTransactionGroup` |
+| **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: batch all 16 model tools (`Tools.QueryElements`, `Tools.Call<T>(...)`) inside `execute_csharp` with `WithTransaction` / `WithTransactionGroup` and `toolCalls[]` tracing |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
 | **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
@@ -83,7 +103,7 @@ Restart the client after editing the configuration: the tool list is cached at s
 
 ---
 
-## MCP tools (28)
+## MCP tools (28 registered; 14 shown in default `code` profile, all 28 in `full`)
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -92,8 +112,8 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `select_revit_instance` | Switch the active process (or pass `processId` per call) |
 | `inspect_model_file` | Revit release a .rvt/.rfa/.rte/.rft was saved in (read from the header, no Revit needed), plus installed and running releases and a recommendation: open in a running instance, launch the matching release, ask for upgrade permission, or refuse |
 | `launch_revit` | Start an installed Revit release and wait for its MCP session; returns the processId to open the model in the right version |
-| `describe_tool` | Full description and input schema of one or more tools |
-| `execute_csharp` | Compile and run C# through Roslyn with Revit API access; `dryRun` applies the code and rolls it back, reporting `changes[]` and before/after `measurements[]` |
+| `describe_tool` | Full description, input schema, and `csharpFacade` (`Tools.*` signature, examples, reflected request/result DTO shapes) of one or more tools |
+| `execute_csharp` | Compile and run C# through Roslyn with Revit API and `Tools.*` facade access; `dryRun` applies the code and rolls it back, reporting `changes[]` and before/after `measurements[]`; returns `toolCalls[]` trace and MCP `image` blocks |
 | `revit_api_lookup` | Reflect the running Revit API: real signatures, overloads, `[Obsolete]`, enum values and XML-documented exceptions |
 | `inspect_schema` | Categories, families, types, document parameters |
 | `inspect_family` | Family Editor snapshot: parameters (reporting, formula, shared GUID), types, dimensions with resolved references, adaptive points, reference lines, forms |
@@ -105,12 +125,12 @@ Restart the client after editing the configuration: the tool list is cached at s
 | `consolidate_knowledge` | Merge duplicates, confirm proven rules, archive dead drafts (dry run by default) |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
-| `manage_documents` | list / open / new_project / new_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; create the first document when none is open; `open` refuses a version upgrade unless `allowUpgrade=true` |
+| `manage_documents` | list / open / new_project / new_family / edit_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; open loadable families from a project (`edit_family`); `open` refuses a version upgrade unless `allowUpgrade=true` |
 | `export_view_image` | Export a view (or a crop window / element-framed region) to Base64 PNG/JPEG for vision models |
 | `export_view_dxf` | Export a view or sheet (optionally cropped) to an ASCII DXF file in mm for lossless 2D analysis; returns the file path plus an element-map sidecar (`<dxfName>.elements.json`) linking each DXF entity to its Revit `elementId`/`typeId`/`categoryId` |
 | `transform_elements` | move / rotate / copy / delete with offsets in mm and degrees |
 | `create_elements` | Walls, levels, grids, families, rooms, lines; slabs with openings, beams, columns, `area_reinforcement`, `rebar` |
-| `manage_dimensions` | Linear/chain dimensions, batch dimensioning, spot elevations, overlap detection and auto-stagger |
+| `manage_dimensions` | Linear/chain/aligned dimensions, batch dimensioning, spot elevations, CurtainWall mullions & vertical corner edges (`source: "edge"`), overlap detection and auto-stagger |
 | `check_intersections` | 3D solid clashes via `ElementIntersectsElementFilter` with AABB fallback, intersection volume |
 | `manage_selection` | Read and set the Revit UI selection |
 | `inspect_element_geometry` | Analytical geometry in mm: contours, openings, thicknesses, centroid |
@@ -142,7 +162,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 1.6.0
+.\build-installer.ps1 -AppVersion 2.0.0
 ```
 
 ### Supported Revit versions

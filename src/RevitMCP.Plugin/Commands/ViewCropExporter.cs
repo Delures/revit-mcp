@@ -121,6 +121,13 @@ namespace RevitMCP.Plugin.Commands
                 DimensionReferenceResolver.ToXyzFeet(frame.UvToWorldMm(window.MaxU, window.MaxV))
             };
 
+            if (doc.IsModifiable)
+            {
+                throw new InvalidOperationException(
+                    "Cropped export opens a temporary TransactionGroup and cannot run inside an open Transaction. " +
+                    "Call export_view_image/export_view_dxf outside WithTransaction and omit execute_csharp transactionName.");
+            }
+
             using (var tg = new TransactionGroup(doc, "MCP crop export"))
             {
                 tg.Start();

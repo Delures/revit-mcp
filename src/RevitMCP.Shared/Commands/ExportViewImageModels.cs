@@ -10,6 +10,7 @@ namespace RevitMCP.Shared.Commands
         public string Format { get; set; } = "png"; // "png" or "jpeg"
         public int PixelSize { get; set; } = 1024;
         public bool ReturnBase64 { get; set; } = true;
+        public bool SaveToDisk { get; set; } = false;
 
         [JsonPropertyName("outputPath")]
         public string? OutputFilePath { get; set; }

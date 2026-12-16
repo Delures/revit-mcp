@@ -38,15 +38,8 @@ namespace RevitMCP.Shared.Scripting
                 sw.Stop();
                 result.Success = true;
                 result.ReturnValue = returnValue;
-                result.ConsoleOutput = string.Join(Environment.NewLine, context.GetLogs());
                 result.ExecutionTimeMs = sw.ElapsedMilliseconds;
-                result.AffectedElementIds = new List<long>(context.GetAffectedElementIds());
-
-                var warnings = context.GetWarnings();
-                if (warnings.Count > 0) result.Warnings = new List<WarningRecord>(warnings);
-
-                var dialogs = context.GetCapturedDialogs();
-                if (dialogs.Count > 0) result.CapturedDialogs = new List<CapturedDialogRecord>(dialogs);
+                AttachContextDiagnostics(result, context, includeAffectedElements: true);
             }
             catch (TargetInvocationException ex)
             {
@@ -55,8 +48,8 @@ namespace RevitMCP.Shared.Scripting
                 result.Success = false;
                 result.ErrorCode = "SCRIPT_EXECUTION_ERROR";
                 result.ErrorMessage = $"{inner.GetType().Name}: {inner.Message}\n{inner.StackTrace}";
-                result.ConsoleOutput = string.Join(Environment.NewLine, context.GetLogs());
                 result.ExecutionTimeMs = sw.ElapsedMilliseconds;
+                AttachContextDiagnostics(result, context, includeAffectedElements: false);
             }
             catch (RoslynCompilationException ex)
             {
@@ -78,6 +71,40 @@ namespace RevitMCP.Shared.Scripting
             return result;
         }
 
+        private static void AttachContextDiagnostics(
+            ExecuteScriptResult result,
+            IScriptExecutionContext context,
+            bool includeAffectedElements)
+        {
+            result.ConsoleOutput = string.Join(Environment.NewLine, context.GetLogs());
+
+            if (includeAffectedElements)
+            {
+                result.AffectedElementIds = new List<long>(context.GetAffectedElementIds());
+            }
+
+            var warnings = context.GetWarnings();
+            if (warnings.Count > 0) result.Warnings = new List<WarningRecord>(warnings);
+
+            var dialogs = context.GetCapturedDialogs();
+            if (dialogs.Count > 0) result.CapturedDialogs = new List<CapturedDialogRecord>(dialogs);
+
+            if (context is IScriptToolAwareContext toolAware)
+            {
+                var toolCalls = toolAware.GetToolCalls();
+                if (toolCalls.Count > 0)
+                {
+                    result.ToolCalls = new List<ScriptToolCallRecord>(toolCalls);
+                }
+
+                var images = toolAware.GetImages();
+                if (images.Count > 0)
+                {
+                    result.Images = new List<ScriptImageRecord>(images);
+                }
+            }
+        }
+
         private static string PrepareSourceCode(string rawCode)
         {
             if (rawCode.Contains("class ") && rawCode.Contains("Run("))
@@ -85,7 +112,10 @@ namespace RevitMCP.Shared.Scripting
                 return rawCode;
             }
 
-            bool hasRevitApi = AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "RevitAPI");
+            var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
+            bool hasRevitApi = loadedAssemblies.Any(a => string.Equals(a.GetName().Name, "RevitAPI", StringComparison.OrdinalIgnoreCase));
+            bool hasPluginContext = hasRevitApi && loadedAssemblies.Any(a => string.Equals(a.GetName().Name, "RevitMCP.Plugin", StringComparison.OrdinalIgnoreCase));
+            string contextTypeName = hasPluginContext ? "IRevitScriptContext" : "IScriptExecutionContext";
 
             var rawLines = rawCode.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
             var customUsings = new List<string>();
@@ -113,6 +143,7 @@ namespace RevitMCP.Shared.Scripting
             sb.AppendLine("using System.Text;");
             sb.AppendLine("using System.Diagnostics;");
             sb.AppendLine("using System.Text.Json;");
+            sb.AppendLine("using RevitMCP.Shared.Commands;");
             sb.AppendLine("using RevitMCP.Shared.Scripting;");
 
             if (hasRevitApi)
@@ -125,6 +156,10 @@ namespace RevitMCP.Shared.Scripting
                 sb.AppendLine("using Autodesk.Revit.DB.Mechanical;");
                 sb.AppendLine("using Autodesk.Revit.DB.Plumbing;");
                 sb.AppendLine("using Autodesk.Revit.DB.Electrical;");
+                if (hasPluginContext)
+                {
+                    sb.AppendLine("using RevitMCP.Plugin.Scripting;");
+                }
             }
 
             foreach (var u in customUsings)
@@ -137,12 +172,14 @@ namespace RevitMCP.Shared.Scripting
             sb.AppendLine("{");
             sb.AppendLine("    public class ScriptHost");
             sb.AppendLine("    {");
-            sb.AppendLine("        public dynamic Context { get; set; } = null!;");
+            sb.AppendLine($"        public {contextTypeName} Context {{ get; set; }} = null!;");
             sb.AppendLine("        public Dictionary<string, object>? Args { get; set; }");
-            sb.AppendLine("        public dynamic context => Context;");
+            sb.AppendLine($"        public {contextTypeName} context => Context;");
             sb.AppendLine("        public Dictionary<string, object>? args => Args;");
+            sb.AppendLine("        public IRevitToolsFacade Tools => (Context as IScriptToolAwareContext)?.Tools");
+            sb.AppendLine("            ?? throw new InvalidOperationException(\"Tools facade is not available in this script context.\");");
             sb.AppendLine();
-            if (hasRevitApi)
+            if (hasPluginContext)
             {
                 sb.AppendLine("        public UIApplication App => Context.App;");
                 sb.AppendLine("        public UIApplication UIApplication => Context.App;");
@@ -155,6 +192,10 @@ namespace RevitMCP.Shared.Scripting
                 sb.AppendLine("        public void AddAffectedElements(IEnumerable<ElementId> elementIds) => Context.AddAffectedElements(elementIds);");
                 sb.AppendLine("        public T WithTransaction<T>(string name, Func<T> action) => Context.WithTransaction(name, action);");
                 sb.AppendLine("        public void WithTransaction(string name, Action action) => Context.WithTransaction(name, action);");
+                sb.AppendLine("        public T WithTransaction<T>(Func<T> action) => Context.WithTransaction(action);");
+                sb.AppendLine("        public void WithTransaction(Action action) => Context.WithTransaction(action);");
+                sb.AppendLine("        public T WithTransactionGroup<T>(string name, Func<T> action) => Context.WithTransactionGroup(name, action);");
+                sb.AppendLine("        public void WithTransactionGroup(string name, Action action) => Context.WithTransactionGroup(name, action);");
             }
             sb.AppendLine("        public void Print(object? msg) => Context.Print(msg?.ToString() ?? \"\");");
             sb.AppendLine("        public void Log(object? msg) => Context.Print(msg?.ToString() ?? \"\");");
@@ -168,7 +209,7 @@ namespace RevitMCP.Shared.Scripting
             sb.AppendLine();
             sb.AppendLine("    public static class DynamicScript");
             sb.AppendLine("    {");
-            sb.AppendLine("        public static object? Run(dynamic context, Dictionary<string, object>? args)");
+            sb.AppendLine($"        public static object? Run({contextTypeName} context, Dictionary<string, object>? args)");
             sb.AppendLine("        {");
             sb.AppendLine("            var host = new ScriptHost { Context = context, Args = args };");
             sb.AppendLine("            return host.Execute();");
@@ -193,6 +234,8 @@ namespace RevitMCP.Shared.Scripting
             string assemblyName = $"RevitMCP_Script_{Guid.NewGuid():N}";
 
             var references = new List<MetadataReference>();
+            var addedAssemblyNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var addedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             // Ensure fundamental runtime references are always present
             var coreAssemblies = new[]
@@ -207,29 +250,12 @@ namespace RevitMCP.Shared.Scripting
 
             foreach (var asm in coreAssemblies)
             {
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(asm.Location))
-                    {
-                        references.Add(MetadataReference.CreateFromFile(asm.Location));
-                    }
-                }
-                catch { }
+                TryAddReference(asm, references, addedAssemblyNames, addedPaths, requireAllowlist: false);
             }
 
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                try
-                {
-                    if (!assembly.IsDynamic && !string.IsNullOrWhiteSpace(assembly.Location))
-                    {
-                        references.Add(MetadataReference.CreateFromFile(assembly.Location));
-                    }
-                }
-                catch
-                {
-                    // Ignore inaccessible assemblies
-                }
+                TryAddReference(assembly, references, addedAssemblyNames, addedPaths, requireAllowlist: true);
             }
 
             var specificDiagnostics = new Dictionary<string, ReportDiagnostic>
@@ -295,6 +321,72 @@ namespace RevitMCP.Shared.Scripting
 
                 return runMethod;
             }
+        }
+
+        private static void TryAddReference(
+            Assembly assembly,
+            List<MetadataReference> references,
+            HashSet<string> addedAssemblyNames,
+            HashSet<string> addedPaths,
+            bool requireAllowlist)
+        {
+            try
+            {
+                if (assembly.IsDynamic || string.IsNullOrWhiteSpace(assembly.Location))
+                {
+                    return;
+                }
+
+                string? simpleName = assembly.GetName().Name;
+                if (string.IsNullOrWhiteSpace(simpleName))
+                {
+                    return;
+                }
+
+                if (requireAllowlist && !IsAllowedScriptReference(simpleName))
+                {
+                    return;
+                }
+
+                if (!addedAssemblyNames.Add(simpleName!) || !addedPaths.Add(assembly.Location))
+                {
+                    return;
+                }
+
+                references.Add(MetadataReference.CreateFromFile(assembly.Location));
+            }
+            catch
+            {
+                // Ignore inaccessible assemblies
+            }
+        }
+
+        public static bool IsAllowedScriptReference(string? simpleAssemblyName)
+        {
+            if (string.IsNullOrWhiteSpace(simpleAssemblyName))
+            {
+                return false;
+            }
+
+            string name = simpleAssemblyName!.Trim();
+
+            if (name.Equals("mscorlib", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("netstandard", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("System", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("Microsoft.CSharp", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("WindowsBase", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("PresentationCore", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("PresentationFramework", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("AdWindows", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("RevitAPI", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("RevitMCP.", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("Newtonsoft.Json", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private static string ComputeSha256(string input)

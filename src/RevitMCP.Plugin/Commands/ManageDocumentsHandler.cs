@@ -43,6 +43,10 @@ namespace RevitMCP.Plugin.Commands
                         ExecuteNewFamily(app, request, result);
                         break;
 
+                    case "edit_family":
+                        ExecuteEditFamily(app, request, result);
+                        break;
+
                     case "activate":
                         ExecuteActivate(app, request, result);
                         break;
@@ -66,7 +70,7 @@ namespace RevitMCP.Plugin.Commands
                     default:
                         result.Success = false;
                         result.ErrorCode = "INVALID_ACTION";
-                        result.Message = $"Unknown action '{request.Action}'. Supported actions: list, open, new_project, new_family, activate, save, save_as, close, sync_with_central.";
+                        result.Message = $"Unknown action '{request.Action}'. Supported actions: list, open, new_project, new_family, edit_family, activate, save, save_as, close, sync_with_central.";
                         break;
                 }
             }
@@ -503,6 +507,190 @@ namespace RevitMCP.Plugin.Commands
             return path;
         }
 
+        private static void ExecuteEditFamily(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
+        {
+            Document? sourceDoc = !string.IsNullOrWhiteSpace(request.DocumentTitle)
+                ? FindTargetDocument(app, request, allowFilePath: false)
+                : app.ActiveUIDocument?.Document;
+
+            if (sourceDoc == null)
+            {
+                result.Success = false;
+                result.ErrorCode = "NO_ACTIVE_DOCUMENT";
+                result.Message = "No open project document to edit a family from.";
+                return;
+            }
+
+            if (sourceDoc.IsFamilyDocument)
+            {
+                result.Success = false;
+                result.ErrorCode = "NOT_A_PROJECT";
+                result.Message = $"Document '{sourceDoc.Title}' is already a family document; edit_family requires a project document.";
+                return;
+            }
+
+            Family? family = null;
+            if (request.FamilyId.HasValue && request.FamilyId.Value > 0)
+            {
+                Element? elem = sourceDoc.GetElement(ElementIdExtensions.FromLongId(request.FamilyId.Value));
+                family = elem as Family
+                    ?? (elem as FamilySymbol)?.Family
+                    ?? (elem as FamilyInstance)?.Symbol?.Family;
+
+                if (family == null)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "FAMILY_NOT_FOUND";
+                    result.Message = $"No loadable Family, FamilySymbol, or FamilyInstance with ID {request.FamilyId.Value} found in '{sourceDoc.Title}'.";
+                    return;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(request.FamilyName))
+            {
+                string query = request.FamilyName!.Trim();
+                List<Family> allFamilies = new FilteredElementCollector(sourceDoc)
+                    .OfClass(typeof(Family))
+                    .Cast<Family>()
+                    .ToList();
+
+                family = allFamilies.FirstOrDefault(f =>
+                    string.Equals(f.Name, query, StringComparison.OrdinalIgnoreCase));
+
+                if (family == null)
+                {
+                    List<Family> partial = allFamilies
+                        .Where(f => !string.IsNullOrEmpty(f.Name) &&
+                                    f.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                        .ToList();
+
+                    if (partial.Count == 1)
+                    {
+                        family = partial[0];
+                    }
+                    else if (partial.Count > 1)
+                    {
+                        string sample = string.Join(", ", partial.Take(5).Select(f => $"'{f.Name}'"));
+                        result.Success = false;
+                        result.ErrorCode = "AMBIGUOUS_FAMILY_NAME";
+                        result.Message = $"Multiple families match '{query}' in '{sourceDoc.Title}': {sample}. Specify exact familyName or familyId.";
+                        return;
+                    }
+                }
+
+                if (family == null)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "FAMILY_NOT_FOUND";
+                    result.Message = $"Family '{query}' was not found in '{sourceDoc.Title}'.";
+                    return;
+                }
+            }
+            else
+            {
+                result.Success = false;
+                result.ErrorCode = "MISSING_FAMILY_TARGET";
+                result.Message = "Provide 'familyId' or 'familyName' for action 'edit_family'.";
+                return;
+            }
+
+            if (!family.IsEditable)
+            {
+                result.Success = false;
+                result.ErrorCode = "FAMILY_NOT_EDITABLE";
+                result.Message = $"Family '{family.Name}' is not editable (built-in or system family).";
+                return;
+            }
+
+            Document? famDoc = sourceDoc.EditFamily(family);
+            if (famDoc == null)
+            {
+                result.Success = false;
+                result.ErrorCode = "EDIT_FAMILY_FAILED";
+                result.Message = $"Revit returned null from EditFamily for '{family.Name}'.";
+                return;
+            }
+
+            bool activate = request.Activate ?? request.ShowUi;
+            if (!activate)
+            {
+                result.CreatedDocument = ToDocumentInfo(famDoc, false);
+                Document? currentActive = app.ActiveUIDocument?.Document;
+                result.ActiveDocument = currentActive != null ? ToDocumentInfo(currentActive, true) : null;
+                result.Success = true;
+                result.Message =
+                    $"Opened family '{family.Name}' ('{famDoc.Title}') in memory without UI activation. " +
+                    "Inside execute_csharp, call context.UseDocument(famDoc) to use Tools.InspectFamily / Tools.FamilyParameters directly.";
+                return;
+            }
+
+            string path;
+            if (!string.IsNullOrWhiteSpace(request.SavePath))
+            {
+                path = SaveNewDocument(famDoc, request.SavePath, "family");
+            }
+            else
+            {
+                Directory.CreateDirectory(McpStorageContext.ScratchDirectory);
+                PruneScratchDocuments();
+                string safeName = string.Concat((family.Name ?? "family").Split(Path.GetInvalidFileNameChars())).Trim();
+                if (string.IsNullOrWhiteSpace(safeName)) safeName = "family";
+                string shortGuid = Guid.NewGuid().ToString("N").Substring(0, 6);
+                path = Path.Combine(
+                    McpStorageContext.ScratchDirectory,
+                    $"{safeName}_{DateTime.Now:yyyyMMdd_HHmmss}_{shortGuid}.rfa");
+                famDoc.SaveAs(path, new SaveAsOptions { OverwriteExistingFile = true });
+            }
+
+            string title = famDoc.Title;
+            try
+            {
+                famDoc.Close(false);
+                UIDocument uiDoc = app.OpenAndActivateDocument(
+                    ModelPathUtils.ConvertUserVisiblePathToModelPath(path),
+                    new OpenOptions(),
+                    false);
+
+                Document activeDoc = uiDoc.Document;
+                result.CreatedDocument = ToDocumentInfo(activeDoc, true, path);
+                result.ActiveDocument = ToDocumentInfo(activeDoc, true);
+                result.Success = true;
+                result.Message =
+                    $"Opened family '{family.Name}' in the Revit Family Editor UI (scratch copy saved at '{path}'). " +
+                    "Closing without saving or loading back leaves the source project untouched.";
+            }
+            catch (Exception ex)
+            {
+                Document? reopened = null;
+                try
+                {
+                    reopened = app.Application.OpenDocumentFile(
+                        ModelPathUtils.ConvertUserVisiblePathToModelPath(path),
+                        new OpenOptions());
+                }
+                catch
+                {
+                    // The file exists on disk; the caller can still open it by path.
+                }
+
+                result.CreatedDocument = reopened != null
+                    ? ToDocumentInfo(reopened, false, path)
+                    : new DocumentInfo
+                    {
+                        Title = title,
+                        PathName = path,
+                        IsActive = false,
+                        IsFamilyDocument = true
+                    };
+
+                Document? currentActive = app.ActiveUIDocument?.Document;
+                result.ActiveDocument = currentActive != null ? ToDocumentInfo(currentActive, true) : null;
+                result.Success = true;
+                result.Message =
+                    $"Opened family '{family.Name}' and saved scratch copy to '{path}', but activation failed: {ex.Message}. " +
+                    $"Call action 'activate' with documentTitle '{title}'.";
+            }
+        }
+
         private static void PruneScratchDocuments()
         {
             try
@@ -890,7 +1078,9 @@ namespace RevitMCP.Plugin.Commands
             ModelPath? modelPath = GetDocumentModelPath(target);
             if (modelPath == null)
             {
-                error = "the document has no saved file path or cloud path (it has never been saved). Save it first with save_as.";
+                error = "the document has no saved file path or cloud path (it has never been saved). " +
+                        "Save it first with save_as to activate it in the Revit UI, or inside execute_csharp call context.UseDocument(doc) " +
+                        "to run Tools.* (inspect_family, family_parameters, etc.) directly against the in-memory document without UI activation.";
                 return false;
             }
 

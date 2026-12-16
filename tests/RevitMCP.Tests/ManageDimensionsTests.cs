@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using RevitMCP.Cli.Mcp;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Dimensions;
 using RevitMCP.Shared.Scripting;
@@ -955,6 +958,97 @@ namespace RevitMCP.Tests
             // includeUnused == true: returns all 8.
             var all = DimensionTextMetrics.FilterDimensionTypesForInspect(types, includeUnused: true);
             Assert.Equal(8, all.Count);
+        }
+
+        [Fact]
+        public void AlignedDirection_AndEdgeWitness_RoundTripSerialization()
+        {
+            var witness = new DimensionWitnessSpec
+            {
+                Source = "edge",
+                ElementId = 627729,
+                Side = "max",
+                Label = "east-corner"
+            };
+
+            var singleReq = new ManageDimensionsRequest
+            {
+                Action = "create_linear",
+                Direction = "aligned",
+                LineStartUvMm = new UvPointMm(9500, 6200),
+                LineEndUvMm = new UvPointMm(22100, -3200),
+                Witnesses = new List<DimensionWitnessSpec>
+                {
+                    new DimensionWitnessSpec { Source = "edge", ElementId = 627729, Side = "min" },
+                    witness
+                }
+            };
+
+            var dSingle = JsonSerializer.Deserialize<ManageDimensionsRequest>(
+                JsonSerializer.Serialize(singleReq, CamelOpts), CamelOpts);
+            Assert.NotNull(dSingle);
+            Assert.Equal("aligned", dSingle!.Direction);
+            Assert.Equal(2, dSingle.Witnesses!.Count);
+            Assert.Equal("edge", dSingle.Witnesses[1].Source);
+            Assert.Equal(627729, dSingle.Witnesses[1].ElementId);
+            Assert.Equal("max", dSingle.Witnesses[1].Side);
+            Assert.Equal("east-corner", dSingle.Witnesses[1].Label);
+
+            var batchReq = new ManageDimensionsRequest
+            {
+                Action = "create_linear_batch",
+                Items = new List<LinearDimensionBatchItemSpec>
+                {
+                    new LinearDimensionBatchItemSpec
+                    {
+                        Label = "angled-facade",
+                        Direction = "aligned",
+                        LineStartMm = new TransformPoint3D(9500, 6200, 0),
+                        LineEndMm = new TransformPoint3D(22100, -3200, 0),
+                        Witnesses = new List<DimensionWitnessSpec>
+                        {
+                            new DimensionWitnessSpec { Source = "edge", ElementId = 627729, Side = "min" },
+                            witness
+                        }
+                    }
+                }
+            };
+
+            var dBatch = JsonSerializer.Deserialize<ManageDimensionsRequest>(
+                JsonSerializer.Serialize(batchReq, CamelOpts), CamelOpts);
+            Assert.NotNull(dBatch);
+            Assert.Single(dBatch!.Items!);
+            Assert.Equal("aligned", dBatch.Items![0].Direction);
+            Assert.Equal("edge", dBatch.Items[0].Witnesses![1].Source);
+            Assert.Equal(627729, dBatch.Items[0].Witnesses![1].ElementId);
+            Assert.Equal("max", dBatch.Items[0].Witnesses![1].Side);
+        }
+
+        [Fact]
+        public void ManageDimensionsTool_SchemaAdvertisesAlignedDirectionAndEdgeWitness()
+        {
+            var registry = McpToolRegistry.CreateDefault();
+            JsonObject? schema = registry.GetToolSchema("manage_dimensions");
+            Assert.NotNull(schema);
+
+            JsonObject props = schema!["inputSchema"]!["properties"]!.AsObject();
+
+            string[] topDirs = props["direction"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("horizontal", topDirs);
+            Assert.Contains("vertical", topDirs);
+            Assert.Contains("aligned", topDirs);
+
+            string[] itemDirs = props["items"]!["items"]!["properties"]!["direction"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("aligned", itemDirs);
+
+            string[] witnessSources = props["witnesses"]!["items"]!["properties"]!["source"]!["enum"]!.AsArray()
+                .Select(n => n!.GetValue<string>())
+                .ToArray();
+            Assert.Contains("edge", witnessSources);
         }
     }
 }

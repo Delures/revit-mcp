@@ -53,7 +53,7 @@ namespace RevitMCP.Shared.Commands
     public class DimensionWitnessSpec
     {
         /// <summary>
-        /// 'grid', 'reference_plane', 'face', or 'family_ref'.
+        /// 'grid', 'level', 'reference_plane', 'face', 'edge', or 'family_ref'.
         /// </summary>
         public string Source { get; set; } = "face";
 
@@ -61,17 +61,17 @@ namespace RevitMCP.Shared.Commands
         public long? LinkInstanceId { get; set; }
 
         /// <summary>
-        /// For source='face': 'min', 'max', or 'both'.
+        /// For source='face' or 'edge': 'min', 'max', or 'both'.
         /// </summary>
         public string? Side { get; set; }
 
         /// <summary>
-        /// Position along measurement axis in view UV coordinates (mm) to pick nearest face.
+        /// Position along measurement axis in view UV coordinates (mm) to pick nearest face/edge.
         /// </summary>
         public double? NearUvMm { get; set; }
 
         /// <summary>
-        /// World point in mm to pick nearest face.
+        /// World point in mm to pick nearest face/edge.
         /// </summary>
         public TransformPoint3D? NearPointMm { get; set; }
 
@@ -110,6 +110,9 @@ namespace RevitMCP.Shared.Commands
     public class LinearDimensionBatchItemSpec
     {
         public string? Label { get; set; }
+        /// <summary>
+        /// 'horizontal', 'vertical', or 'aligned'.
+        /// </summary>
         public string Direction { get; set; } = "horizontal";
         public double? LineOffsetMm { get; set; }
         public UvPointMm? LineStartUvMm { get; set; }

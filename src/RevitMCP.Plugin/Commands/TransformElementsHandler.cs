@@ -34,13 +34,16 @@ namespace RevitMCP.Plugin.Commands
         }
 
         public TransformElementsResult Execute(UIApplication app, TransformElementsRequest request)
+            => Execute(app, request, null);
+
+        public TransformElementsResult Execute(UIApplication app, TransformElementsRequest request, Document? docOverride)
         {
             var result = new TransformElementsResult
             {
                 Action = request.Action?.ToLowerInvariant() ?? "move"
             };
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;
@@ -78,20 +81,20 @@ namespace RevitMCP.Plugin.Commands
             try
             {
                 string txName = HumanFriendlyNaming.ResolveTransactionName(request.TransactionName, result.Action, "transform");
-                using (var tx = new Transaction(doc, txName))
+                TransactionStatus commitStatus;
+                using (var tx = RevitTransactionHandle.Start(doc, txName, scriptContext))
                 {
-                    var failOpt = tx.GetFailureHandlingOptions();
-                    failOpt.SetFailuresPreprocessor(new SmartFailuresPreprocessor(scriptContext));
-                    tx.SetFailureHandlingOptions(failOpt);
-                    tx.Start();
 
                     switch (result.Action)
                     {
                         case "move":
                         {
-                            var dxFeet = RevitUnitConverter.MmToFeet(request.Dx);
-                            var dyFeet = RevitUnitConverter.MmToFeet(request.Dy);
-                            var dzFeet = RevitUnitConverter.MmToFeet(request.Dz);
+                            double dxMm = request.Translation != null ? request.Translation.X : request.Dx;
+                            double dyMm = request.Translation != null ? request.Translation.Y : request.Dy;
+                            double dzMm = request.Translation != null ? request.Translation.Z : request.Dz;
+                            var dxFeet = RevitUnitConverter.MmToFeet(dxMm);
+                            var dyFeet = RevitUnitConverter.MmToFeet(dyMm);
+                            var dzFeet = RevitUnitConverter.MmToFeet(dzMm);
                             var vec = new XYZ(dxFeet, dyFeet, dzFeet);
 
                             ElementTransformUtils.MoveElements(doc, validElementIds, vec);
@@ -103,14 +106,16 @@ namespace RevitMCP.Plugin.Commands
                         case "rotate":
                         {
                             var angleRad = RevitUnitConverter.DegreesToRadians(request.AngleDegrees);
+                            var axisOrigin = request.AxisOrigin ?? request.RotationAxisOrigin;
+                            var axisDirection = request.AxisDirection ?? request.RotationAxisDirection;
 
                             XYZ origin;
-                            if (request.AxisOrigin != null)
+                            if (axisOrigin != null)
                             {
                                 origin = new XYZ(
-                                    RevitUnitConverter.MmToFeet(request.AxisOrigin.X),
-                                    RevitUnitConverter.MmToFeet(request.AxisOrigin.Y),
-                                    RevitUnitConverter.MmToFeet(request.AxisOrigin.Z));
+                                    RevitUnitConverter.MmToFeet(axisOrigin.X),
+                                    RevitUnitConverter.MmToFeet(axisOrigin.Y),
+                                    RevitUnitConverter.MmToFeet(axisOrigin.Z));
                             }
                             else
                             {
@@ -128,9 +133,9 @@ namespace RevitMCP.Plugin.Commands
                             }
 
                             XYZ dir;
-                            if (request.AxisDirection != null)
+                            if (axisDirection != null)
                             {
-                                dir = new XYZ(request.AxisDirection.X, request.AxisDirection.Y, request.AxisDirection.Z);
+                                dir = new XYZ(axisDirection.X, axisDirection.Y, axisDirection.Z);
                                 if (dir.IsAlmostEqualTo(XYZ.Zero))
                                 {
                                     dir = XYZ.BasisZ;
@@ -150,9 +155,12 @@ namespace RevitMCP.Plugin.Commands
 
                         case "copy":
                         {
-                            var dxFeet = RevitUnitConverter.MmToFeet(request.Dx);
-                            var dyFeet = RevitUnitConverter.MmToFeet(request.Dy);
-                            var dzFeet = RevitUnitConverter.MmToFeet(request.Dz);
+                            double dxMm = request.Translation != null ? request.Translation.X : request.Dx;
+                            double dyMm = request.Translation != null ? request.Translation.Y : request.Dy;
+                            double dzMm = request.Translation != null ? request.Translation.Z : request.Dz;
+                            var dxFeet = RevitUnitConverter.MmToFeet(dxMm);
+                            var dyFeet = RevitUnitConverter.MmToFeet(dyMm);
+                            var dzFeet = RevitUnitConverter.MmToFeet(dzMm);
                             var vec = new XYZ(dxFeet, dyFeet, dzFeet);
 
                             var newIds = ElementTransformUtils.CopyElements(doc, validElementIds, vec);
@@ -177,10 +185,20 @@ namespace RevitMCP.Plugin.Commands
                             return result;
                     }
 
-                    tx.Commit();
+                    commitStatus = tx.Commit();
                 }
 
                 result.Warnings = scriptContext.GetWarnings().ToList();
+                if (commitStatus != TransactionStatus.Committed)
+                {
+                    result.AffectedElementIds.Clear();
+                    result.NewElementIds.Clear();
+                    result.Count = 0;
+                    result.Success = false;
+                    result.ErrorMessage = RevitTransactionHandle.FormatCommitFailure(commitStatus, scriptContext);
+                    return result;
+                }
+
                 result.Success = true;
                 return result;
             }

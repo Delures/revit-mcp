@@ -30,11 +30,14 @@ namespace RevitMCP.Shared.Commands
         public double Dx { get; set; }
         public double Dy { get; set; }
         public double Dz { get; set; }
+        public TransformPoint3D? Translation { get; set; }
 
         // Rotation in degrees
         public double AngleDegrees { get; set; }
         public TransformPoint3D? AxisOrigin { get; set; } // default: center or (0, 0, 0)
         public TransformPoint3D? AxisDirection { get; set; } // default: (0, 0, 1) vertical Z axis
+        public TransformPoint3D? RotationAxisOrigin { get; set; }
+        public TransformPoint3D? RotationAxisDirection { get; set; }
     }
 
     public class TransformElementsResult

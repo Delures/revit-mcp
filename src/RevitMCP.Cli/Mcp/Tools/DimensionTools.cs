@@ -18,7 +18,7 @@ namespace RevitMCP.Cli.Mcp.Tools
             "deterministic autoStagger of tight labels, inter-dimension text overlap detection, and single-transaction Undo. " +
             "Actions: 'inspect' (view UV frame, category visibility, view template & plan view range, DimensionTypes with project usage counts, " +
             "visible datums [grids/levels/reference planes], links, existing dimensions & text overlaps), " +
-            "'create_linear' (single dimension or chain from grids, levels, reference_planes, faces, or family_refs across host or linked models), " +
+            "'create_linear' (single dimension or chain from grids, levels, reference_planes, faces, view-perpendicular edges, or family_refs across host or linked models; automatically resolves CurtainWall mullions/panels for face/edge; supports 'horizontal', 'vertical', or 'aligned' direction), " +
             "'create_linear_batch' (create many linear dimensions/chains in ONE Undo transaction with autoStagger & overlap report), " +
             "'create_spot_elevation' (spot elevation snapped onto a planar face), " +
             "'adjust_text' (move/reset text position or set prefix/suffix/above/below on a single dimension), and " +
@@ -99,8 +99,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 direction = new
                 {
                     type = "string",
-                    description = "For 'create_linear': measurement direction in view UV coordinates: 'horizontal' (RightDirection) or 'vertical' (UpDirection). Default 'horizontal'.",
-                    @enum = new[] { "horizontal", "vertical" }
+                    description = "For 'create_linear': measurement direction in view UV coordinates: 'horizontal' (RightDirection), 'vertical' (UpDirection), or 'aligned' (arbitrary angle in view plane; requires lineStartUvMm+lineEndUvMm or lineStartMm+lineEndMm). Default 'horizontal'.",
+                    @enum = new[] { "horizontal", "vertical", "aligned" }
                 },
                 lineOffsetMm = new
                 {
@@ -167,8 +167,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                             direction = new
                             {
                                 type = "string",
-                                description = "'horizontal' (RightDirection) or 'vertical' (UpDirection). Default 'horizontal'.",
-                                @enum = new[] { "horizontal", "vertical" }
+                                description = "'horizontal' (RightDirection), 'vertical' (UpDirection), or 'aligned' (arbitrary angle in view plane; requires lineStartUvMm+lineEndUvMm or lineStartMm+lineEndMm). Default 'horizontal'.",
+                                @enum = new[] { "horizontal", "vertical", "aligned" }
                             },
                             lineOffsetMm = new { type = "number", description = "Coordinate of dimension line along perpendicular view axis in mm from view.Origin." },
                             lineStartUvMm = new { type = "object", properties = new { u = new { type = "number" }, v = new { type = "number" } }, required = new[] { "u", "v" } },
@@ -281,23 +281,23 @@ namespace RevitMCP.Cli.Mcp.Tools
                 source = new
                 {
                     type = "string",
-                    description = "Witness reference source: 'grid', 'level', 'reference_plane', 'face', or 'family_ref'.",
-                    @enum = new[] { "grid", "level", "reference_plane", "face", "family_ref" }
+                    description = "Witness reference source: 'grid', 'level', 'reference_plane', 'face' (auto-inspects mullions/panels on CurtainWalls), 'edge' (view-perpendicular linear edges such as vertical wall corners on plans — ideal for angled facades and miter-joined walls without helper ReferencePlanes), or 'family_ref'.",
+                    @enum = new[] { "grid", "level", "reference_plane", "face", "edge", "family_ref" }
                 },
                 elementId = new { type = "integer", description = "Element ID in host document (or linked document when linkInstanceId is set)." },
                 linkInstanceId = new { type = "integer", description = "Optional RevitLinkInstance ID when element lives in a linked model." },
                 side = new
                 {
                     type = "string",
-                    description = "For source='face': 'min', 'max', or 'both' (picks extreme faces along measurement axis).",
+                    description = "For source='face' or 'edge': 'min', 'max', or 'both' (picks extreme faces/edges along measurement axis).",
                     @enum = new[] { "min", "max", "both" }
                 },
-                nearUvMm = new { type = "number", description = "For source='face': axis position in view UV mm to pick the nearest face." },
+                nearUvMm = new { type = "number", description = "For source='face' or 'edge': axis position in view UV mm to pick the nearest face/edge." },
                 nearPointMm = new
                 {
                     type = "object",
                     properties = new { x = new { type = "number" }, y = new { type = "number" }, z = new { type = "number" } },
-                    description = "For source='face': world point in mm to pick the nearest face."
+                    description = "For source='face' or 'edge': world point in mm to pick the nearest face/edge."
                 },
                 faceIndex = new { type = "integer", description = "For source='face': exact face index." },
                 familyRefType = new

@@ -24,7 +24,12 @@ namespace RevitMCP.Cli.Mcp.Tools
                 viewId = new
                 {
                     type = "integer",
-                    description = "Optional View ID. If omitted or null, exports the current active view."
+                    description = "Optional View ID. If omitted or null, exports the current active view. viewName is used when viewId is absent."
+                },
+                viewName = new
+                {
+                    type = "string",
+                    description = "Optional view name (case-insensitive, non-template views). Used when viewId is absent."
                 },
                 format = new
                 {
@@ -45,12 +50,12 @@ namespace RevitMCP.Cli.Mcp.Tools
                 saveToDisk = new
                 {
                     type = "boolean",
-                    description = "Whether to save the image to disk. Default false."
+                    description = "Whether to save the image to disk (default %TEMP%\\RevitMCP_Images\\<viewId>_<viewName>.<ext> when outputPath is omitted). Default false."
                 },
                 outputPath = new
                 {
                     type = "string",
-                    description = "Optional custom destination file path if saveToDisk is true."
+                    description = "Optional custom destination file path. Providing outputPath saves the image to disk at that path."
                 },
                 cropUvMm = new
                 {

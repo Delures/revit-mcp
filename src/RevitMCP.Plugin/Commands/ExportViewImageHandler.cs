@@ -14,6 +14,9 @@ namespace RevitMCP.Plugin.Commands
     public class ExportViewImageHandler
     {
         public ExportViewImageResult Execute(UIApplication app, ExportViewImageRequest request)
+            => Execute(app, request, null);
+
+        public ExportViewImageResult Execute(UIApplication app, ExportViewImageRequest request, Document? docOverride)
         {
             var result = new ExportViewImageResult
             {
@@ -23,7 +26,7 @@ namespace RevitMCP.Plugin.Commands
                            string.Equals(request.Format, "jpg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg" : "image/png"
             };
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;
@@ -189,7 +192,18 @@ namespace RevitMCP.Plugin.Commands
                         Directory.CreateDirectory(destDir);
                     }
                     File.Copy(imageFile, request.OutputFilePath, true);
-                    result.SavedPath = request.OutputFilePath;
+                    result.SavedPath = Path.GetFullPath(request.OutputFilePath!);
+                }
+                else if (request.SaveToDisk)
+                {
+                    var defaultDir = Path.Combine(Path.GetTempPath(), "RevitMCP_Images");
+                    Directory.CreateDirectory(defaultDir);
+                    string safeName = string.Concat(targetView.Name.Split(Path.GetInvalidFileNameChars()));
+                    if (string.IsNullOrWhiteSpace(safeName)) safeName = "view";
+                    string ext = result.Format == "jpeg" ? "jpg" : "png";
+                    string destPath = Path.Combine(defaultDir, $"{targetView.Id.ToLongId()}_{safeName}.{ext}");
+                    File.Copy(imageFile, destPath, true);
+                    result.SavedPath = Path.GetFullPath(destPath);
                 }
 
                 if (request.ReturnBase64)

@@ -2,6 +2,13 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [2.0.0] - 2026-12-16
+
+- **Code Mode is now the default:** AI clients receive a lean 14-tool surface and chain multi-step Revit workflows (query → inspect → edit → override → export) inside a single `execute_csharp` script via the in-script `Tools.*` facade. This cuts token overhead and round-trips dramatically while preserving full `ToolCalls`, `Warnings`, and Undo transaction grouping. Prefer the classic 28-tool list? Switch back anytime with `RevitMCP.Cli.exe --set-profile full`.
+- **Dimensioning for angled walls, mitered corners, and CurtainWalls (`manage_dimensions`):** added `source: "edge"` for vertical corner edges, `direction: "aligned"` for arbitrary-angle dimensions, automatic CurtainWall mullion/panel inspection, and pre-commit reference-plane checks.
+- **Open loadable families straight from a project (`manage_documents` → `edit_family`):** open a project family either as a tab in the Family Editor UI or in memory without touching disk (`context.UseDocument` now routes `inspect_family` and `family_parameters` straight to background families).
+- **Safer transactions & third-party add-in isolation:** fixed `SmartFailuresPreprocessor` and mutating handlers silently dropping dimensions/elements on resolved errors, aligned `transform_elements` (`translation`) and `export_view_image` (`saveToDisk`) parameters with their MCP schemas, and isolated Roslyn script references from conflicting third-party add-in assemblies (e.g. ModPlus).
+
 ## [1.6.0] - 2026-12-11
 
 - **Zoom into a region before exporting an image:** `export_view_image` can now export just a window of a view — an explicit rectangle in view coordinates, or the area around selected elements plus a margin (default 500 mm). The model and undo stack are untouched, and the result reports the exact window so the AI can iteratively zoom into sub-regions.

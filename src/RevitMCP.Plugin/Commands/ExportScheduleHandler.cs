@@ -11,11 +11,14 @@ namespace RevitMCP.Plugin.Commands
     public class ExportScheduleHandler
     {
         public ExportScheduleResult Execute(UIApplication app, ExportScheduleRequest request)
+            => Execute(app, request, null);
+
+        public ExportScheduleResult Execute(UIApplication app, ExportScheduleRequest request, Document? docOverride)
         {
             if (app == null) throw new ArgumentNullException(nameof(app));
             if (request == null) throw new ArgumentNullException(nameof(request));
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 return new ExportScheduleResult

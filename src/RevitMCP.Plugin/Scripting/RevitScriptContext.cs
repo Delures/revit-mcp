@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Failures;
 using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared.Scripting;
@@ -15,35 +16,47 @@ namespace RevitMCP.Plugin.Scripting
         private readonly bool _dryRun;
         private readonly List<string> _logs = new List<string>();
         private readonly List<long> _affectedElementIds = new List<long>();
+        private readonly HashSet<long> _affectedElementIdSet = new HashSet<long>();
         private readonly List<WarningRecord> _warnings = new List<WarningRecord>();
         private readonly List<CapturedDialogRecord> _capturedDialogs = new List<CapturedDialogRecord>();
         private readonly List<ScriptChangeRecord> _dryRunChanges = new List<ScriptChangeRecord>();
         private readonly List<ScriptMeasurement> _dryRunMeasurements = new List<ScriptMeasurement>();
+        private readonly List<ScriptToolCallRecord> _toolCalls = new List<ScriptToolCallRecord>();
+        private readonly List<ScriptImageRecord> _images = new List<ScriptImageRecord>();
+        private readonly IRevitToolsFacade _tools;
         private int _dryRunChangesTruncated;
         private bool _dryRunRolledBack;
         private int _transactionDepth;
         private Document? _preferredDocument;
 
-        public RevitScriptContext(UIApplication app, bool dryRun = false)
+        public RevitScriptContext(UIApplication app, bool dryRun = false, PluginCommandRegistry? commandRegistry = null)
         {
             _app = app ?? throw new ArgumentNullException(nameof(app));
             _dryRun = dryRun;
+            _tools = new RevitToolsFacade(this, commandRegistry ?? PluginCommandRegistry.CreateDefault());
         }
+
+        public IRevitToolsFacade Tools => _tools;
+        public bool IsInTransactionOrGroup => _transactionDepth > 0;
 
         public UIApplication App => _app;
         public Application Application => _app.Application;
         public UIDocument? UIDoc => _app.ActiveUIDocument;
 
         /// <summary>
-        /// Document the script works on: the active UI document, or an explicitly selected
-        /// document, or any open document when Revit has no active UI document.
+        /// Document the script works on: an explicitly selected document via <see cref="UseDocument"/>,
+        /// otherwise the active UI document, or any open non-linked document when Revit has no active UI document.
         /// </summary>
-        public Document? Doc => _app.ActiveUIDocument?.Document ?? ResolveFallbackDocument();
+        public Document? Doc =>
+            (_preferredDocument != null && _preferredDocument.IsValidObject)
+                ? _preferredDocument
+                : (_app.ActiveUIDocument?.Document ?? ResolveFallbackDocument());
 
         /// <summary>
         /// Select the document the script works on, e.g. one created inside the script with
-        /// <c>App.Application.NewProjectDocument(...)</c>. Needed when Revit has no active
-        /// document, because a created document is not necessarily activated in the UI.
+        /// <c>App.Application.NewProjectDocument(...)</c> or opened via <c>EditFamily(...)</c>.
+        /// Overrides <see cref="Doc"/> for <c>Tools.*</c> and <c>WithTransaction*</c> even while
+        /// another document remains active in the UI; pass <c>null</c> to restore the active UI document.
         /// </summary>
         public void UseDocument(Document? doc)
         {
@@ -87,15 +100,8 @@ namespace RevitMCP.Plugin.Scripting
             bool outermost = _dryRun && _transactionDepth == 0;
             ScriptDryRunSnapshot? before = outermost ? ScriptDryRunRecorder.Capture(Doc) : null;
 
-            using (var trans = new Transaction(Doc, transactionName))
+            using (var trans = RevitTransactionHandle.Start(Doc, transactionName, this))
             {
-                // Attach SmartFailuresPreprocessor to automatically suppress benign warnings (e.g. Duplicate Mark)
-                var failureOptions = trans.GetFailureHandlingOptions();
-                failureOptions.SetFailuresPreprocessor(new SmartFailuresPreprocessor(this));
-                failureOptions.SetClearAfterRollback(true);
-                trans.SetFailureHandlingOptions(failureOptions);
-
-                trans.Start();
                 _transactionDepth++;
                 try
                 {
@@ -109,7 +115,11 @@ namespace RevitMCP.Plugin.Scripting
                     }
                     else
                     {
-                        trans.Commit();
+                        TransactionStatus commitStatus = trans.Commit();
+                        if (commitStatus != TransactionStatus.Committed)
+                        {
+                            throw new InvalidOperationException(RevitTransactionHandle.FormatCommitFailure(commitStatus, this));
+                        }
                     }
 
                     return result;
@@ -140,12 +150,27 @@ namespace RevitMCP.Plugin.Scripting
             });
         }
 
+        public T WithTransaction<T>(Func<T> action)
+        {
+            return WithTransaction("Revit MCP Script", action);
+        }
+
+        public void WithTransaction(Action action)
+        {
+            WithTransaction("Revit MCP Script", action);
+        }
+
         public T WithTransactionGroup<T>(string groupName, Func<T> action)
         {
             if (Doc == null)
             {
                 throw new InvalidOperationException(
                     "No document to group transactions in (dryRun needs one). Create one with manage_documents action 'new_project' or 'new_family', or call App.Application.NewProjectDocument(...) inside the script and then context.UseDocument(doc).");
+            }
+
+            if (Doc.IsModifiable)
+            {
+                return WithTransaction(groupName, action);
             }
 
             bool outermost = _dryRun && _transactionDepth == 0;
@@ -167,7 +192,11 @@ namespace RevitMCP.Plugin.Scripting
                     }
                     else
                     {
-                        group.Assimilate();
+                        TransactionStatus groupStatus = group.Assimilate();
+                        if (groupStatus != TransactionStatus.Committed)
+                        {
+                            throw new InvalidOperationException(RevitTransactionHandle.FormatCommitFailure(groupStatus, this));
+                        }
                     }
 
                     return result;
@@ -260,14 +289,24 @@ namespace RevitMCP.Plugin.Scripting
             if (elementIds == null) return;
             foreach (var id in elementIds)
             {
-                _affectedElementIds.Add(id.ToLongId());
+                long longId = id.ToLongId();
+                if (_affectedElementIdSet.Add(longId))
+                {
+                    _affectedElementIds.Add(longId);
+                }
             }
         }
 
         public void AddAffectedElements(IEnumerable<long> elementIds)
         {
             if (elementIds == null) return;
-            _affectedElementIds.AddRange(elementIds);
+            foreach (long id in elementIds)
+            {
+                if (_affectedElementIdSet.Add(id))
+                {
+                    _affectedElementIds.Add(id);
+                }
+            }
         }
 
         public IReadOnlyList<long> GetAffectedElementIds()
@@ -293,6 +332,26 @@ namespace RevitMCP.Plugin.Scripting
         public IReadOnlyList<CapturedDialogRecord> GetCapturedDialogs()
         {
             return _capturedDialogs.AsReadOnly();
+        }
+
+        public void RecordToolCall(ScriptToolCallRecord record)
+        {
+            if (record != null) _toolCalls.Add(record);
+        }
+
+        public IReadOnlyList<ScriptToolCallRecord> GetToolCalls()
+        {
+            return _toolCalls.AsReadOnly();
+        }
+
+        public void AddImage(ScriptImageRecord image)
+        {
+            if (image != null) _images.Add(image);
+        }
+
+        public IReadOnlyList<ScriptImageRecord> GetImages()
+        {
+            return _images.AsReadOnly();
         }
     }
 }

@@ -12,11 +12,14 @@ namespace RevitMCP.Plugin.Commands
     public class InspectElementGeometryHandler
     {
         public InspectElementGeometryResult Execute(UIApplication app, InspectElementGeometryRequest request)
+            => Execute(app, request, null);
+
+        public InspectElementGeometryResult Execute(UIApplication app, InspectElementGeometryRequest request, Document? docOverride)
         {
             if (app == null) throw new ArgumentNullException(nameof(app));
             if (request == null) throw new ArgumentNullException(nameof(request));
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 return new InspectElementGeometryResult

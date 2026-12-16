@@ -4,6 +4,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RevitMCP.Cli.Mcp.Tools;
+using RevitMCP.Shared;
+using RevitMCP.Shared.Scripting;
 
 namespace RevitMCP.Cli.Mcp
 {
@@ -38,10 +40,24 @@ namespace RevitMCP.Cli.Mcp
 
         public IReadOnlyCollection<IMcpTool> GetAllTools() => _tools.Values;
 
-        public object[] GetToolsListSchema()
+        public static bool IsHiddenInCodeProfile(string toolName)
         {
-            return _tools.Values
-                .Select(t => (object)BuildToolSchema(t))
+            return ScriptToolCatalog.TryGet(toolName, out _) &&
+                   !string.Equals(toolName, "manage_documents", StringComparison.OrdinalIgnoreCase) &&
+                   !string.Equals(toolName, "export_view_image", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public object[] GetToolsListSchema(McpToolProfile profile = McpToolProfile.Full)
+        {
+            bool includeMultiStepHint = profile == McpToolProfile.Full;
+            IEnumerable<IMcpTool> tools = _tools.Values;
+            if (profile == McpToolProfile.Code)
+            {
+                tools = tools.Where(t => !IsHiddenInCodeProfile(t.Name));
+            }
+
+            return tools
+                .Select(t => (object)BuildToolSchema(t, includeMultiStepHint))
                 .ToArray();
         }
 
@@ -52,11 +68,11 @@ namespace RevitMCP.Cli.Mcp
         public JsonObject? GetToolSchema(string name)
         {
             return _tools.TryGetValue(name, out IMcpTool? tool) && tool != null
-                ? BuildToolSchema(tool)
+                ? BuildToolSchema(tool, includeMultiStepHint: false)
                 : null;
         }
 
-        private static JsonObject BuildToolSchema(IMcpTool tool)
+        private static JsonObject BuildToolSchema(IMcpTool tool, bool includeMultiStepHint)
         {
             JsonObject schema = JsonSerializer.SerializeToNode(tool.InputSchema) as JsonObject ?? new JsonObject();
 
@@ -80,10 +96,20 @@ namespace RevitMCP.Cli.Mcp
                 }
             }
 
+            string description = tool.Description;
+            if (includeMultiStepHint &&
+                IsHiddenInCodeProfile(tool.Name) &&
+                ScriptToolCatalog.TryGet(tool.Name, out ScriptToolDescriptor? descriptor) &&
+                descriptor != null)
+            {
+                description +=
+                    $" [Multi-step tip: when chaining 2+ model actions or looping over elements, call Tools.{descriptor.FacadeMethodName}(...) inside a single execute_csharp call instead of separate tool calls.]";
+            }
+
             return new JsonObject
             {
                 ["name"] = tool.Name,
-                ["description"] = tool.Description,
+                ["description"] = description,
                 ["inputSchema"] = schema
             };
         }
