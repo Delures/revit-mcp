@@ -23,8 +23,8 @@ namespace RevitMCP.Shared.Commands
         public string? ActionSummary { get; set; }
         public string? AgentName { get; set; }
         public string? TransactionName { get; set; }
-        public List<int> ElementIds { get; set; } = new List<int>();
-        public int? ViewId { get; set; }
+        public List<long> ElementIds { get; set; } = new List<long>();
+        public long? ViewId { get; set; }
         public int? Transparency { get; set; } // 0..100
         public ColorRgb? Color { get; set; }
         public bool? Halftone { get; set; }
@@ -36,8 +36,8 @@ namespace RevitMCP.Shared.Commands
     {
         public bool Success { get; set; }
         public string Action { get; set; } = "override_graphics";
-        public List<int> AffectedElementIds { get; set; } = new List<int>();
-        public int ViewId { get; set; }
+        public List<long> AffectedElementIds { get; set; } = new List<long>();
+        public long ViewId { get; set; }
         public string? ViewName { get; set; }
         public string? ErrorMessage { get; set; }
     }

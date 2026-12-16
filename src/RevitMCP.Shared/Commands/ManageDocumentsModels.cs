@@ -5,12 +5,18 @@ namespace RevitMCP.Shared.Commands
 {
     public class ManageDocumentsRequest : IAgentAction
     {
-        // "list", "open", "activate", "new_project", "new_family", "save", "save_as", "close", "sync_with_central"
+        // "list", "open", "activate", "new_project", "new_family", "edit_family", "save", "save_as", "close", "sync_with_central"
         public string Action { get; set; } = "list";
         public string? FilePath { get; set; }
 
-        /// <summary>Target open document by title for activate/save/save_as/close/sync_with_central. Default: active document.</summary>
+        /// <summary>Target open document by title for activate/save/save_as/close/sync_with_central, or source project for edit_family. Default: active document.</summary>
         public string? DocumentTitle { get; set; }
+
+        /// <summary>For 'edit_family': loadable family name in the source project (case-insensitive).</summary>
+        public string? FamilyName { get; set; }
+
+        /// <summary>For 'edit_family': optional Family, FamilySymbol, or FamilyInstance element ID in the source project.</summary>
+        public long? FamilyId { get; set; }
 
         /// <summary>Template file for new_project (.rte) or new_family (.rft). Optional.</summary>
         public string? TemplatePath { get; set; }

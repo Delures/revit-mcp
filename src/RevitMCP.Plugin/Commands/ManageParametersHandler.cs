@@ -34,13 +34,16 @@ namespace RevitMCP.Plugin.Commands
         }
 
         public ManageParametersResult Execute(UIApplication app, ManageParametersRequest request)
+            => Execute(app, request, null);
+
+        public ManageParametersResult Execute(UIApplication app, ManageParametersRequest request, Document? docOverride)
         {
             var result = new ManageParametersResult
             {
                 Action = request.Action?.ToLowerInvariant() ?? "get"
             };
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;
@@ -137,17 +140,12 @@ namespace RevitMCP.Plugin.Commands
 
             var warningContext = new WarningCollectorContext();
             int updatedCount = 0;
+            string? firstOverallError = null;
 
             string txName = HumanFriendlyNaming.ResolveTransactionName(request.TransactionName, request.Action, "parameters");
-            using (var trans = new Transaction(doc, txName))
+            TransactionStatus commitStatus;
+            using (var trans = RevitTransactionHandle.Start(doc, txName, warningContext))
             {
-                var failureOptions = trans.GetFailureHandlingOptions();
-                failureOptions.SetFailuresPreprocessor(new SmartFailuresPreprocessor(warningContext));
-                failureOptions.SetClearAfterRollback(true);
-                trans.SetFailureHandlingOptions(failureOptions);
-
-                trans.Start();
-
                 foreach (long elemId in request.ElementIds)
                 {
                     var elemResult = new ElementParametersResult { ElementId = elemId };
@@ -157,9 +155,13 @@ namespace RevitMCP.Plugin.Commands
                     {
                         elemResult.Success = false;
                         elemResult.ErrorMessage = $"Element with ID {elemId} not found.";
+                        firstOverallError ??= elemResult.ErrorMessage;
                         result.Elements.Add(elemResult);
                         continue;
                     }
+
+                    int elemUpdated = 0;
+                    string? firstElemError = null;
 
                     foreach (var spec in request.Parameters)
                     {
@@ -169,12 +171,14 @@ namespace RevitMCP.Plugin.Commands
                         var param = FindParameter(elem, spec);
                         if (param == null)
                         {
+                            string msg = $"Parameter '{key}' not found on element.";
                             elemResult.Parameters[key] = new ParameterValueResult
                             {
                                 Name = key,
                                 Updated = false,
-                                ErrorMessage = "Parameter not found on element."
+                                ErrorMessage = msg
                             };
+                            firstElemError ??= msg;
                             continue;
                         }
 
@@ -182,6 +186,7 @@ namespace RevitMCP.Plugin.Commands
 
                         if (param.IsReadOnly)
                         {
+                            string msg = $"Parameter '{actualName}' is read-only.";
                             elemResult.Parameters[actualName] = new ParameterValueResult
                             {
                                 Name = actualName,
@@ -189,6 +194,7 @@ namespace RevitMCP.Plugin.Commands
                                 IsReadOnly = true,
                                 ErrorMessage = "Parameter is read-only."
                             };
+                            firstElemError ??= msg;
                             continue;
                         }
 
@@ -196,6 +202,7 @@ namespace RevitMCP.Plugin.Commands
                         {
                             SetParameterValue(param, spec.Value, spec.Unit);
                             updatedCount++;
+                            elemUpdated++;
 
                             var updatedValue = ExtractParamValue(param, spec.Unit);
                             updatedValue.Updated = true;
@@ -203,27 +210,56 @@ namespace RevitMCP.Plugin.Commands
                         }
                         catch (Exception ex)
                         {
+                            string msg = $"Failed to set '{actualName}': {ex.Message}";
                             elemResult.Parameters[actualName] = new ParameterValueResult
                             {
                                 Name = actualName,
                                 Updated = false,
                                 ErrorMessage = $"Failed to set value: {ex.Message}"
                             };
+                            firstElemError ??= msg;
                         }
+                    }
+
+                    if (elemUpdated == 0 || firstElemError != null)
+                    {
+                        elemResult.Success = false;
+                        elemResult.ErrorMessage = firstElemError ?? "No parameters were updated on element.";
+                        firstOverallError ??= elemResult.ErrorMessage;
                     }
 
                     result.Elements.Add(elemResult);
                 }
 
-                trans.Commit();
+                commitStatus = trans.Commit();
             }
 
-            result.TotalUpdated = updatedCount;
-            result.Success = true;
             var warnings = warningContext.GetWarnings();
             if (warnings.Count > 0)
             {
                 result.Warnings = new List<WarningRecord>(warnings);
+            }
+
+            if (commitStatus != TransactionStatus.Committed)
+            {
+                result.TotalUpdated = 0;
+                result.Success = false;
+                result.ErrorMessage = RevitTransactionHandle.FormatCommitFailure(commitStatus, warningContext);
+                return;
+            }
+
+            result.TotalUpdated = updatedCount;
+            if (updatedCount == 0)
+            {
+                result.Success = false;
+                string detail = string.IsNullOrEmpty(firstOverallError) ? string.Empty : $" {firstOverallError}";
+                result.ErrorMessage =
+                    $"No parameters were updated across {request.ElementIds.Count} element(s).{detail} " +
+                    "In localized Revit, pass the localized parameter name or builtInName (e.g. 'ALL_MODEL_INSTANCE_COMMENTS').";
+            }
+            else
+            {
+                result.Success = true;
             }
         }
 

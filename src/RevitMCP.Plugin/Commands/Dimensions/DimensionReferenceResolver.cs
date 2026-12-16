@@ -33,6 +33,16 @@ namespace RevitMCP.Plugin.Commands.Dimensions
         public Transform? LinkTransform { get; set; }
     }
 
+    public sealed class ExtractedViewEdge
+    {
+        public int Index { get; set; }
+        public Edge Edge { get; set; } = null!;
+        public Reference Reference { get; set; } = null!;
+        public XYZ WorldPoint { get; set; } = XYZ.Zero;
+        public XYZ WorldDirection { get; set; } = XYZ.BasisZ;
+        public Transform? LinkTransform { get; set; }
+    }
+
     public static class DimensionReferenceResolver
     {
         public static void ValidateDimensionableView(View view)
@@ -172,6 +182,28 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                     {
                         var rp = hostDoc.GetElement(ElementIdExtensions.FromLongId(spec.ElementId)) as ReferencePlane
                             ?? throw new InvalidOperationException($"ReferencePlane element {spec.ElementId} not found.");
+                        if (rp.IsHidden(view))
+                        {
+                            throw new InvalidOperationException(
+                                $"ReferencePlane {spec.ElementId} ('{rp.Name}') is hidden in view '{view.Name}' and cannot be used as a dimension witness. " +
+                                "Unhide it before dimensioning, or use source='edge' on the target wall/element instead of a helper ReferencePlane.");
+                        }
+
+                        XYZ rpNormal = rp.Normal;
+                        double normalDot = rpNormal != null && rpNormal.GetLength() > 1e-6
+                            ? Math.Abs(rpNormal.Normalize().DotProduct(measureDir))
+                            : 0.0;
+                        if (normalDot < 0.98)
+                        {
+                            string normText = rpNormal != null
+                                ? $"({rpNormal.X:F2}, {rpNormal.Y:F2}, {rpNormal.Z:F2})"
+                                : "(null)";
+                            throw new InvalidOperationException(
+                                $"ReferencePlane {spec.ElementId} ('{rp.Name}') is not perpendicular to the measurement axis " +
+                                $"(|Normal·measureDir| = {normalDot:F3}, Normal={normText}). " +
+                                "On a floor plan, a vertical ReferencePlane must be created with cutVec = (0, 0, 1).");
+                        }
+
                         var r = rp.GetReference()
                             ?? throw new InvalidOperationException($"ReferencePlane {spec.ElementId} returned null Reference.");
                         XYZ mid = 0.5 * (rp.BubbleEnd + rp.FreeEnd);
@@ -241,7 +273,9 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                         if (matching.Count == 0)
                         {
                             throw new InvalidOperationException(
-                                $"Element {spec.ElementId} has no planar faces perpendicular to the measurement axis (total planar faces inspected: {allFaces.Count}).");
+                                $"Element {spec.ElementId} has no planar faces perpendicular to the measurement axis (total planar faces inspected: {allFaces.Count}). " +
+                                "Tip: For miter-joined walls, use the outer side faces of perpendicular adjacent walls or source='edge' (side='min'/'max'/'both') to snap to vertical corner edges. " +
+                                "For angled walls, use direction='aligned' with lineStartUvMm+lineEndUvMm or source='edge'.");
                         }
 
                         var picked = SelectFacesFromCandidates(spec, allFaces, matching, origin, measureDir, frame);
@@ -261,8 +295,40 @@ namespace RevitMCP.Plugin.Commands.Dimensions
                         break;
                     }
 
+                    case "edge":
+                    {
+                        var elem = ResolveElement(hostDoc, spec.ElementId, spec.LinkInstanceId, out var targetDoc, out var linkInst, out var linkTf);
+                        var allEdges = ExtractViewPerpendicularEdges(hostDoc, targetDoc, elem, linkInst, linkTf, view);
+                        var matching = allEdges
+                            .Select(e => (edge: e, coordFeet: (e.WorldPoint - origin).DotProduct(measureDir)))
+                            .OrderBy(x => x.coordFeet)
+                            .ToList();
+
+                        if (matching.Count == 0)
+                        {
+                            throw new InvalidOperationException(
+                                $"Element {spec.ElementId} has no linear edges perpendicular to the view plane (suitable for source='edge').");
+                        }
+
+                        var picked = SelectEdgesFromCandidates(spec, matching, origin, measureDir, view.ViewDirection.Normalize());
+                        foreach (var item in picked)
+                        {
+                            resolved.Add(new ResolvedWitness
+                            {
+                                Reference = item.edge.Reference,
+                                Label = spec.Label,
+                                Source = "edge",
+                                ElementId = spec.ElementId,
+                                LinkInstanceId = spec.LinkInstanceId,
+                                AxisCoordFeet = item.coordFeet,
+                                StableRepresentation = SafeStable(hostDoc, item.edge.Reference)
+                            });
+                        }
+                        break;
+                    }
+
                     default:
-                        throw new InvalidOperationException($"Unsupported witness source '{spec.Source}'. Use 'grid', 'level', 'reference_plane', 'face', or 'family_ref'.");
+                        throw new InvalidOperationException($"Unsupported witness source '{spec.Source}'. Use 'grid', 'level', 'reference_plane', 'face', 'edge', or 'family_ref'.");
                 }
             }
 
@@ -298,7 +364,8 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             if (resolved.Count < 2)
             {
                 throw new InvalidOperationException(
-                    $"Need at least 2 distinct witness planes along the measurement axis, but resolved only {resolved.Count} after deduplication.");
+                    $"Need at least 2 distinct witness planes along the measurement axis, but resolved only {resolved.Count} after deduplication. " +
+                    "Tip: For a single wall whose ends are miter-joined with adjacent walls, dimension between the outer side faces of the two perpendicular adjacent walls, or use source='edge' with side='both'.");
             }
 
             return resolved;
@@ -385,6 +452,32 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             // Empirical Revit 2023 rule: ALWAYS prefer DetailLevel.Fine without Options.View!
             var fineOpt = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
             var faces = ExtractPlanarFacesWithOptions(hostDoc, targetDoc, elem, linkInst, linkTf, fineOpt, normalizeHostRefs: false);
+
+            // Curtain walls hold their solid geometry in mullions and panels rather than the host Wall element.
+            if (faces.Count == 0 && elem is Wall curtainWall && curtainWall.CurtainGrid != null)
+            {
+                Options? viewOpt = linkInst == null ? new Options { ComputeReferences = true, View = view } : null;
+                foreach (Element subElem in CollectCurtainGridSubElements(targetDoc, curtainWall))
+                {
+                    var subFaces = ExtractPlanarFacesWithOptions(hostDoc, targetDoc, subElem, linkInst, linkTf, fineOpt, normalizeHostRefs: false);
+                    if (subFaces.Count == 0 && viewOpt != null)
+                    {
+                        subFaces = ExtractPlanarFacesWithOptions(hostDoc, targetDoc, subElem, null, null, viewOpt, normalizeHostRefs: true);
+                    }
+                    faces.AddRange(subFaces);
+                }
+
+                for (int i = 0; i < faces.Count; i++)
+                {
+                    faces[i].Index = i;
+                }
+
+                if (faces.Count > 0)
+                {
+                    return faces;
+                }
+            }
+
             if (faces.Count > 0)
             {
                 return faces;
@@ -398,6 +491,189 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             }
 
             return faces;
+        }
+
+        private static List<Element> CollectCurtainGridSubElements(Document targetDoc, Wall curtainWall)
+        {
+            var grid = curtainWall.CurtainGrid;
+            if (grid == null)
+            {
+                return new List<Element>();
+            }
+
+            var subIds = new List<ElementId>();
+            var seen = new HashSet<long>();
+            foreach (ElementId id in grid.GetMullionIds())
+            {
+                if (seen.Add(id.ToLongId())) subIds.Add(id);
+            }
+            foreach (ElementId id in grid.GetPanelIds())
+            {
+                if (seen.Add(id.ToLongId())) subIds.Add(id);
+            }
+
+            var elements = new List<Element>(subIds.Count);
+            foreach (ElementId id in subIds)
+            {
+                Element? subElem = targetDoc.GetElement(id);
+                if (subElem != null)
+                {
+                    elements.Add(subElem);
+                }
+            }
+            return elements;
+        }
+
+        public static List<ExtractedViewEdge> ExtractViewPerpendicularEdges(
+            Document hostDoc,
+            Document targetDoc,
+            Element elem,
+            RevitLinkInstance? linkInst,
+            Transform? linkTf,
+            View view)
+        {
+            XYZ viewDir = view.ViewDirection.Normalize();
+            var fineOpt = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+            var edges = ExtractViewPerpendicularEdgesWithOptions(hostDoc, targetDoc, elem, linkInst, linkTf, fineOpt, viewDir, normalizeHostRefs: false);
+
+            if (edges.Count == 0 && elem is Wall curtainWall && curtainWall.CurtainGrid != null)
+            {
+                Options? viewOpt = linkInst == null ? new Options { ComputeReferences = true, View = view } : null;
+                foreach (Element subElem in CollectCurtainGridSubElements(targetDoc, curtainWall))
+                {
+                    var subEdges = ExtractViewPerpendicularEdgesWithOptions(hostDoc, targetDoc, subElem, linkInst, linkTf, fineOpt, viewDir, normalizeHostRefs: false);
+                    if (subEdges.Count == 0 && viewOpt != null)
+                    {
+                        subEdges = ExtractViewPerpendicularEdgesWithOptions(hostDoc, targetDoc, subElem, null, null, viewOpt, viewDir, normalizeHostRefs: true);
+                    }
+                    edges.AddRange(subEdges);
+                }
+
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    edges[i].Index = i;
+                }
+
+                if (edges.Count > 0)
+                {
+                    return edges;
+                }
+            }
+
+            if (edges.Count > 0)
+            {
+                return edges;
+            }
+
+            if (linkInst == null)
+            {
+                var viewOpt = new Options { ComputeReferences = true, View = view };
+                edges = ExtractViewPerpendicularEdgesWithOptions(hostDoc, targetDoc, elem, null, null, viewOpt, viewDir, normalizeHostRefs: true);
+            }
+
+            return edges;
+        }
+
+        private static List<ExtractedViewEdge> ExtractViewPerpendicularEdgesWithOptions(
+            Document hostDoc,
+            Document targetDoc,
+            Element elem,
+            RevitLinkInstance? linkInst,
+            Transform? linkTf,
+            Options opt,
+            XYZ viewDir,
+            bool normalizeHostRefs)
+        {
+            var result = new List<ExtractedViewEdge>();
+            GeometryElement? geom = elem.get_Geometry(opt);
+            if (geom == null) return result;
+
+            int idx = 0;
+
+            void AddSolidEdges(Solid solid, Transform? extraTf)
+            {
+                if (solid == null || solid.Edges.Size == 0) return;
+                foreach (Edge e in solid.Edges)
+                {
+                    if (e.Reference == null) continue;
+
+                    Curve? curve = null;
+                    try { curve = e.AsCurve(); } catch { }
+                    if (curve is not Line line) continue;
+
+                    XYZ localDir = extraTf != null ? extraTf.OfVector(line.Direction) : line.Direction;
+                    XYZ worldDir = linkTf != null ? linkTf.OfVector(localDir) : localDir;
+                    if (worldDir.GetLength() < 1e-6) continue;
+                    worldDir = worldDir.Normalize();
+
+                    if (Math.Abs(Math.Abs(worldDir.DotProduct(viewDir)) - 1.0) >= 0.02)
+                    {
+                        continue;
+                    }
+
+                    XYZ localMid = 0.5 * (line.GetEndPoint(0) + line.GetEndPoint(1));
+                    XYZ extraMid = extraTf != null ? extraTf.OfPoint(localMid) : localMid;
+                    XYZ worldMid = linkTf != null ? linkTf.OfPoint(extraMid) : extraMid;
+
+                    Reference r = e.Reference;
+                    if (linkInst != null)
+                    {
+                        r = NormalizeLinkReference(hostDoc, targetDoc, r, linkInst);
+                    }
+                    else if (normalizeHostRefs)
+                    {
+                        string st = SafeStable(hostDoc, r);
+                        if (!string.IsNullOrEmpty(st))
+                        {
+                            try { r = Reference.ParseFromStableRepresentation(hostDoc, st); } catch { }
+                        }
+                    }
+
+                    result.Add(new ExtractedViewEdge
+                    {
+                        Index = idx++,
+                        Edge = e,
+                        Reference = r,
+                        WorldPoint = worldMid,
+                        WorldDirection = worldDir,
+                        LinkTransform = linkTf
+                    });
+                }
+            }
+
+            foreach (GeometryObject obj in geom)
+            {
+                if (obj is Solid solid)
+                {
+                    AddSolidEdges(solid, null);
+                }
+                else if (obj is GeometryInstance gi)
+                {
+                    int before = result.Count;
+                    var instGeom = gi.GetInstanceGeometry();
+                    if (instGeom != null)
+                    {
+                        foreach (GeometryObject iObj in instGeom)
+                        {
+                            if (iObj is Solid iSolid) AddSolidEdges(iSolid, null);
+                        }
+                    }
+
+                    if (result.Count == before)
+                    {
+                        var symGeom = gi.GetSymbolGeometry();
+                        if (symGeom != null)
+                        {
+                            foreach (GeometryObject sObj in symGeom)
+                            {
+                                if (sObj is Solid sSolid) AddSolidEdges(sSolid, gi.Transform);
+                            }
+                        }
+                    }
+                }
+            }
+
+            return result;
         }
 
         private static List<ExtractedPlanarFace> ExtractPlanarFacesWithOptions(
@@ -571,6 +847,84 @@ namespace RevitMCP.Plugin.Commands.Dimensions
             throw new InvalidOperationException(
                 $"Witness for element {spec.ElementId} with source='face' must specify 'side' ('min'|'max'|'both'), 'nearUvMm', 'nearPointMm', or 'faceIndex'. " +
                 $"Available face positions along axis (mm): [{positions}].");
+        }
+
+        private static List<(ExtractedViewEdge edge, double coordFeet)> SelectEdgesFromCandidates(
+            DimensionWitnessSpec spec,
+            List<(ExtractedViewEdge edge, double coordFeet)> matching,
+            XYZ origin,
+            XYZ measureDir,
+            XYZ viewDir)
+        {
+            if (!string.IsNullOrWhiteSpace(spec.Side))
+            {
+                string side = spec.Side!.Trim().ToLowerInvariant();
+                if (side == "min")
+                {
+                    return new List<(ExtractedViewEdge, double)> { matching.First() };
+                }
+                if (side == "max")
+                {
+                    return new List<(ExtractedViewEdge, double)> { matching.Last() };
+                }
+                if (side == "both")
+                {
+                    var first = matching.First();
+                    var last = matching.Last();
+                    if (Math.Abs(last.coordFeet - first.coordFeet) < RevitUnitConverter.MmToFeet(0.5))
+                    {
+                        return new List<(ExtractedViewEdge, double)> { first };
+                    }
+                    return new List<(ExtractedViewEdge, double)> { first, last };
+                }
+                throw new InvalidOperationException($"Unsupported edge side '{spec.Side}'. Use 'min', 'max', or 'both'.");
+            }
+
+            if (spec.NearPointMm != null)
+            {
+                XYZ nearPt = ToXyzFeet(spec.NearPointMm);
+                double DistanceInViewPlane(XYZ worldPoint)
+                {
+                    XYZ delta = worldPoint - nearPt;
+                    XYZ planarDelta = delta - delta.DotProduct(viewDir) * viewDir;
+                    return planarDelta.GetLength();
+                }
+
+                var best = matching.OrderBy(m => DistanceInViewPlane(m.edge.WorldPoint)).First();
+                double diffMm = RevitUnitConverter.FeetToMm(DistanceInViewPlane(best.edge.WorldPoint));
+                double tolMm = spec.ToleranceMm > 0 ? spec.ToleranceMm : 60.0;
+                if (diffMm > tolMm)
+                {
+                    string available = string.Join(", ", matching.Select(m => $"{RevitUnitConverter.FeetToMm(m.coordFeet):F1}"));
+                    throw new InvalidOperationException(
+                        $"No edge found on element {spec.ElementId} within {tolMm:F1} mm of nearPointMm in view plane. " +
+                        $"Nearest edge is {diffMm:F1} mm away (axis coord {RevitUnitConverter.FeetToMm(best.coordFeet):F1} mm). Available axis positions (mm): [{available}].");
+                }
+
+                return new List<(ExtractedViewEdge, double)> { best };
+            }
+
+            if (spec.NearUvMm.HasValue)
+            {
+                double targetCoordFeet = RevitUnitConverter.MmToFeet(spec.NearUvMm.Value);
+                var best = matching.OrderBy(m => Math.Abs(m.coordFeet - targetCoordFeet)).First();
+                double diffMm = RevitUnitConverter.FeetToMm(Math.Abs(best.coordFeet - targetCoordFeet));
+                double tolMm = spec.ToleranceMm > 0 ? spec.ToleranceMm : 60.0;
+                if (diffMm > tolMm)
+                {
+                    string available = string.Join(", ", matching.Select(m => $"{RevitUnitConverter.FeetToMm(m.coordFeet):F1}"));
+                    throw new InvalidOperationException(
+                        $"No edge found on element {spec.ElementId} within {tolMm:F1} mm of {RevitUnitConverter.FeetToMm(targetCoordFeet):F1} mm. " +
+                        $"Nearest edge is at {RevitUnitConverter.FeetToMm(best.coordFeet):F1} mm (delta {diffMm:F1} mm). Available axis positions (mm): [{available}].");
+                }
+
+                return new List<(ExtractedViewEdge, double)> { best };
+            }
+
+            string availablePositions = string.Join(", ", matching.Select(m => $"{RevitUnitConverter.FeetToMm(m.coordFeet):F1}"));
+            throw new InvalidOperationException(
+                $"Witness for element {spec.ElementId} with source='edge' must specify 'side' ('min'|'max'|'both'), 'nearUvMm', or 'nearPointMm'. " +
+                $"Available edge positions along axis (mm): [{availablePositions}].");
         }
 
         private static XYZ FindValidPointOnFace(

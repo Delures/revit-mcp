@@ -113,7 +113,7 @@ namespace RevitMCP.Shared.Updates
             }
         }
 
-        private static void WriteJsonAtomic(string filePath, string json)
+        internal static void WriteJsonAtomic(string filePath, string json)
         {
             string? dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))

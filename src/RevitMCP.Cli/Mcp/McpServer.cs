@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Cli.Mcp.Tools;
 using RevitMCP.Cli.Routing;
+using RevitMCP.Shared;
 using RevitMCP.Shared.Knowledge;
 using RevitMCP.Shared.Protocol;
 
@@ -13,8 +14,46 @@ namespace RevitMCP.Cli.Mcp
 {
     public class McpServer
     {
-        /// <summary>Protocol sent in initialize: the agent learns that memory is enforced, not optional.</summary>
-        private const string MemoryInstructions =
+        private const string CodeModeLead =
+            "CODE MODE ACTIVE: Individual model tools are hidden to save context and eliminate round-trips. " +
+            "ALWAYS prefer the built-in 'Tools' facade inside ONE execute_csharp call over writing raw Revit API " +
+            "(FilteredElementCollector, OverrideGraphicSettings, Parameter.Set, doc.ExportImage, etc.) whenever one of the 16 Tools covers the step — " +
+            "Tools.* already handles mm/feet unit conversion, Revit 2019-2027 API differences, and nested transactions without compilation errors. " +
+            "Write raw Revit API ONLY for operations not covered by the 16 Tools. " +
+            "The 16 model tools ONLY: inspect_schema, query_elements, manage_parameters, create_elements, transform_elements, " +
+            "manage_dimensions, visual_override, check_intersections, inspect_element_geometry, manage_selection, inspect_family, " +
+            "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
+            "If parameter names are unclear, call describe_tool(names: [...]) ONCE first instead of guessing raw Revit API or writing reflection scripts. " +
+            "Example:\n" +
+            "var q = Tools.Call<QueryElementsResult>(\"query_elements\", new { category = \"Walls\", level = \"Level 1\" });\n" +
+            "var ids = q.Elements.Select(e => e.Id).ToList();\n" +
+            "Tools.CallOrThrow(\"manage_parameters\", new { action = \"set\", elementIds = ids, parameters = new[] { new { builtInName = \"ALL_MODEL_INSTANCE_COMMENTS\", value = \"Done\" } } });\n" +
+            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, " +
+            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) " +
+            "are NOT inside Tools — call them directly as MCP tools.\n";
+
+        private const string FullModeLead =
+            "MULTI-STEP BATCHING RULE: Whenever a task needs 2+ model actions (e.g. query -> filter -> update parameters -> " +
+            "visual override -> select/export) or loops over elements, DO NOT call individual model tools one by one. " +
+            "Batch the entire chain into ONE execute_csharp call and ALWAYS prefer the built-in 'Tools' facade over writing raw Revit API " +
+            "(FilteredElementCollector, OverrideGraphicSettings, Parameter.Set, doc.ExportImage, etc.) whenever one of the 16 Tools covers a step — " +
+            "Tools.* handles mm/feet unit conversion, Revit 2019-2027 API differences, and nested transactions automatically. " +
+            "Write raw Revit API ONLY for operations not covered by the 16 Tools. " +
+            "The 16 model tools ONLY: inspect_schema, query_elements, manage_parameters, create_elements, transform_elements, " +
+            "manage_dimensions, visual_override, check_intersections, inspect_element_geometry, manage_selection, inspect_family, " +
+            "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
+            "Use individual model tools only for isolated single-step requests. " +
+            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, " +
+            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) " +
+            "are NOT inside Tools — call them directly as MCP tools.\n";
+
+        private const string ToolsBehaviorNote =
+            "Inside execute_csharp, omit transactionName when calling Tools.* (they manage their own transactions; wrap multiple Tools.* calls in WithTransactionGroup(\"name\", () => { ... }) for a single Undo entry). " +
+            "Return an anonymous object directly (return new { ... };) or use System.Text.Json.JsonSerializer.Serialize(...) instead of Newtonsoft.Json/JsonConvert. " +
+            "Every Tools call is traced in toolCalls[], Tools.ThrowOnError=true or Tools.CallOrThrow(...) enforces fail-fast behavior, and Tools.ExportViewImage automatically emits MCP image blocks.\n";
+
+        /// <summary>Protocol sent in initialize: the agent learns batching and memory rules.</summary>
+        private const string SharedMemoryInstructions =
             "You have long-term memory in Revit MCP. Every execute_csharp response carries a 'knowledge' object: " +
             "'canon' (rules that always apply) and 'lessons' (entries that matched your code or the error text). " +
             "Read them before improvising - they encode failures of this exact API.\n" +
@@ -62,10 +101,17 @@ namespace RevitMCP.Cli.Mcp
             "transaction or transaction group: Revit forbids them there. Creating a document is allowed in manage_documents " +
             "and, without an open transaction, in execute_csharp.";
 
+        public static string BuildInstructions(McpToolProfile profile)
+        {
+            string lead = profile == McpToolProfile.Code ? CodeModeLead : FullModeLead;
+            return lead + ToolsBehaviorNote + SharedMemoryInstructions;
+        }
+
         private readonly RevitSessionRouter _router = new();
         private readonly AgentKnowledgeManager _knowledgeManager = new();
         private readonly McpToolRegistry _toolRegistry;
         private readonly McpToolContext _toolContext;
+        private readonly McpToolProfile _toolProfile;
         private readonly JsonSerializerOptions _jsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -73,8 +119,9 @@ namespace RevitMCP.Cli.Mcp
             WriteIndented = false
         };
 
-        public McpServer()
+        public McpServer(McpToolProfile toolProfile = McpToolProfile.Code)
         {
+            _toolProfile = toolProfile;
             _toolRegistry = McpToolRegistry.CreateDefault();
             _toolContext = new McpToolContext(_router, _knowledgeManager, _jsonOptions);
         }
@@ -148,7 +195,7 @@ namespace RevitMCP.Cli.Mcp
                             name = "revit-mcp",
                             version = VersionInfo.Current
                         },
-                        instructions = MemoryInstructions
+                        instructions = BuildInstructions(_toolProfile)
                     });
 
                 case "ping":
@@ -157,7 +204,7 @@ namespace RevitMCP.Cli.Mcp
                 case "tools/list":
                     return JsonRpcResponse.Success(idValue, new
                     {
-                        tools = _toolRegistry.GetToolsListSchema()
+                        tools = _toolRegistry.GetToolsListSchema(_toolProfile)
                     });
 
                 case "tools/call":

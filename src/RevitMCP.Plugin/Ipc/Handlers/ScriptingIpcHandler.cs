@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Failures;
 using RevitMCP.Plugin.Logging;
 using RevitMCP.Plugin.Scripting;
@@ -16,12 +17,14 @@ namespace RevitMCP.Plugin.Ipc.Handlers
     public class ScriptingIpcHandler : IIpcHandler, IDisposable
     {
         private readonly IpcContext _context;
+        private readonly PluginCommandRegistry _commandRegistry;
         private readonly RoslynScriptEngine _scriptEngine = new();
         private SmartDialogManager? _dialogManager;
 
-        public ScriptingIpcHandler(IpcContext context)
+        public ScriptingIpcHandler(IpcContext context, PluginCommandRegistry? commandRegistry = null)
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
+            _commandRegistry = commandRegistry ?? PluginCommandRegistry.CreateDefault();
         }
 
         public string Method => "execute_csharp";
@@ -54,7 +57,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         _dialogManager = new SmartDialogManager(app);
                     }
 
-                    var scriptContext = new RevitScriptContext(app, scriptReq.DryRun);
+                    var scriptContext = new RevitScriptContext(app, scriptReq.DryRun, _commandRegistry);
                     _dialogManager.SetActiveContext(scriptContext);
 
                     try

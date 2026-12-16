@@ -2,6 +2,7 @@ using System;
 using System.IO.Pipes;
 using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Ipc.Handlers;
 using RevitMCP.Plugin.Logging;
@@ -40,13 +41,14 @@ namespace RevitMCP.Plugin.Ipc
         private static JsonRpcDispatcher CreateDefaultDispatcher(IpcContext context)
         {
             var dispatcher = new JsonRpcDispatcher(context.SessionInfoProvider);
+            var commandRegistry = PluginCommandRegistry.CreateDefault();
 
             // Session
             dispatcher.Register(new PingIpcHandler(context));
             dispatcher.Register(new GetSessionInfoIpcHandler(context));
 
             // Scripting
-            dispatcher.Register(new ScriptingIpcHandler(context));
+            dispatcher.Register(new ScriptingIpcHandler(context, commandRegistry));
 
             // API introspection
             dispatcher.Register(new RevitApiLookupIpcHandler(context));

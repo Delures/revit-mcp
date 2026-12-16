@@ -14,12 +14,15 @@ namespace RevitMCP.Plugin.Commands
     public class VisualOverrideHandler
     {
         public VisualOverrideResult Execute(UIApplication app, VisualOverrideRequest request)
+            => Execute(app, request, null);
+
+        public VisualOverrideResult Execute(UIApplication app, VisualOverrideRequest request, Document? docOverride)
         {
             if (app == null) throw new ArgumentNullException(nameof(app));
             if (request == null) throw new ArgumentNullException(nameof(request));
 
-            var uidoc = app.ActiveUIDocument;
-            if (uidoc == null)
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
+            if (doc == null)
             {
                 return new VisualOverrideResult
                 {
@@ -27,8 +30,6 @@ namespace RevitMCP.Plugin.Commands
                     ErrorMessage = "No active document found in Revit."
                 };
             }
-
-            var doc = uidoc.Document;
 
             // Resolve target view
             View view;
@@ -78,7 +79,7 @@ namespace RevitMCP.Plugin.Commands
             var result = new VisualOverrideResult
             {
                 Action = action,
-                ViewId = (int)view.Id.ToLongId(),
+                ViewId = view.Id.ToLongId(),
                 ViewName = view.Name
             };
 
@@ -91,7 +92,7 @@ namespace RevitMCP.Plugin.Commands
                 }
                 view.IsolateElementsTemporary(targetIds);
                 result.Success = true;
-                result.AffectedElementIds = targetIds.Select(x => (int)x.ToLongId()).ToList();
+                result.AffectedElementIds = targetIds.Select(x => x.ToLongId()).ToList();
                 return result;
             }
 
@@ -107,12 +108,7 @@ namespace RevitMCP.Plugin.Commands
 
             // Other actions modify document view graphics and require transaction
             string txName = HumanFriendlyNaming.ResolveTransactionName(request.TransactionName, action, "visual_override");
-            using var tx = new Transaction(doc, txName);
-            var failureOptions = tx.GetFailureHandlingOptions();
-            failureOptions.SetFailuresPreprocessor(new SmartFailuresPreprocessor());
-            tx.SetFailureHandlingOptions(failureOptions);
-
-            tx.Start();
+            using var tx = RevitTransactionHandle.Start(doc, txName);
 
             try
             {
@@ -159,7 +155,7 @@ namespace RevitMCP.Plugin.Commands
                             view.SetElementOverrides(id, ogs);
                         }
 
-                        result.AffectedElementIds = targetIds.Select(x => (int)x.ToLongId()).ToList();
+                        result.AffectedElementIds = targetIds.Select(x => x.ToLongId()).ToList();
                         break;
                     }
 
@@ -170,7 +166,7 @@ namespace RevitMCP.Plugin.Commands
                         {
                             view.SetElementOverrides(id, defaultOgs);
                         }
-                        result.AffectedElementIds = targetIds.Select(x => (int)x.ToLongId()).ToList();
+                        result.AffectedElementIds = targetIds.Select(x => x.ToLongId()).ToList();
                         break;
                     }
 
@@ -186,7 +182,7 @@ namespace RevitMCP.Plugin.Commands
                         {
                             view.HideElements(validToHide);
                         }
-                        result.AffectedElementIds = validToHide.Select(x => (int)x.ToLongId()).ToList();
+                        result.AffectedElementIds = validToHide.Select(x => x.ToLongId()).ToList();
                         break;
                     }
 
@@ -196,13 +192,13 @@ namespace RevitMCP.Plugin.Commands
                         {
                             view.UnhideElements(targetIds);
                         }
-                        result.AffectedElementIds = targetIds.Select(x => (int)x.ToLongId()).ToList();
+                        result.AffectedElementIds = targetIds.Select(x => x.ToLongId()).ToList();
                         break;
                     }
 
                     case "set_rebar_presentation":
                     {
-                        var affected = new List<int>();
+                        var affected = new List<long>();
                         View3D? view3D = view as View3D;
 
                         foreach (var id in targetIds)
@@ -230,7 +226,7 @@ namespace RevitMCP.Plugin.Commands
                                     catch { }
                                 }
 
-                                affected.Add((int)rebar.Id.ToLongId());
+                                affected.Add(rebar.Id.ToLongId());
                             }
                             else if (elem is AreaReinforcement areaRebar)
                             {
@@ -253,7 +249,7 @@ namespace RevitMCP.Plugin.Commands
                                     catch { }
                                 }
 
-                                affected.Add((int)areaRebar.Id.ToLongId());
+                                affected.Add(areaRebar.Id.ToLongId());
                             }
                         }
 
@@ -266,7 +262,15 @@ namespace RevitMCP.Plugin.Commands
                         return new VisualOverrideResult { Success = false, ErrorMessage = $"Unknown action '{action}'." };
                 }
 
-                tx.Commit();
+                TransactionStatus commitStatus = tx.Commit();
+                if (commitStatus != TransactionStatus.Committed)
+                {
+                    result.AffectedElementIds.Clear();
+                    result.Success = false;
+                    result.ErrorMessage = RevitTransactionHandle.FormatCommitFailure(commitStatus, null);
+                    return result;
+                }
+
                 result.Success = true;
                 return result;
             }

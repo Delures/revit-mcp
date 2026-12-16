@@ -16,7 +16,7 @@ namespace RevitMCP.Tests
             var request = new ManageSelectionRequest
             {
                 Action = "set",
-                ElementIds = new List<int> { 101, 102, 103 }
+                ElementIds = new List<long> { 101, 102, 103 }
             };
 
             string json = JsonSerializer.Serialize(request);
@@ -25,13 +25,13 @@ namespace RevitMCP.Tests
             Assert.NotNull(deserialized);
             Assert.Equal("set", deserialized.Action);
             Assert.Equal(3, deserialized.ElementIds?.Count);
-            Assert.Contains(102, deserialized.ElementIds!);
+            Assert.Contains(102L, deserialized.ElementIds!);
 
             var result = new ManageSelectionResult
             {
                 Success = true,
                 Action = "get",
-                SelectedElementIds = new List<int> { 101 },
+                SelectedElementIds = new List<long> { 101 },
                 Elements = new List<SelectedElementInfo>
                 {
                     new SelectedElementInfo
@@ -128,7 +128,7 @@ namespace RevitMCP.Tests
             var req = new VisualOverrideRequest
             {
                 Action = "override_graphics",
-                ElementIds = new List<int> { 1234, 5678 },
+                ElementIds = new List<long> { 1234, 5678 },
                 Transparency = 50,
                 Color = new ColorRgb(255, 0, 0),
                 Halftone = true,
@@ -150,7 +150,7 @@ namespace RevitMCP.Tests
             {
                 Success = true,
                 Action = "override_graphics",
-                AffectedElementIds = new List<int> { 1234, 5678 },
+                AffectedElementIds = new List<long> { 1234, 5678 },
                 ViewId = 999,
                 ViewName = "{3D - AI Verification}"
             };

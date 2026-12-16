@@ -17,12 +17,16 @@ namespace RevitMCP.Cli
             Console.OutputEncoding = utf8NoBom;
 
             string? mcpName = null;
+            string? cliProfileArg = null;
+            string? setProfileArg = null;
+            bool showProfile = false;
             bool update = false;
             bool install = false;
             bool waitForRevit = false;
             for (int i = 0; i < args.Length; i++)
             {
-                string arg = args[i].ToLowerInvariant();
+                string rawArg = args[i];
+                string arg = rawArg.ToLowerInvariant();
                 if (arg == "--version" || arg == "-v")
                 {
                     Console.WriteLine($"Revit MCP Server v{Mcp.VersionInfo.Current}");
@@ -35,6 +39,9 @@ namespace RevitMCP.Cli
                     Console.WriteLine("Usage: RevitMCP.Cli [options]");
                     Console.WriteLine();
                     Console.WriteLine("Options:");
+                    Console.WriteLine("  --profile <full|code>      Tool profile for this run (default: code; 'code' hides 14 model tools behind execute_csharp Tools)");
+                    Console.WriteLine("  --set-profile <full|code>  Save default tool profile to %LocalAppData%\\RevitMCP\\settings.json and exit (pass 'full' to restore all 28 tools)");
+                    Console.WriteLine("  --show-profile             Print the active tool profile, its source, and settings file path");
                     Console.WriteLine("  --mcp-name, --name <name>  Override MCP instance name (default: RevitMCP)");
                     Console.WriteLine("  --update, --check-update  Check GitHub for a newer release and exit");
                     Console.WriteLine("  --install                 With --update: download, verify and run the installer");
@@ -42,6 +49,7 @@ namespace RevitMCP.Cli
                     Console.WriteLine("  --version, -v             Show version information");
                     Console.WriteLine("  --help, -h                Show help");
                     Console.WriteLine();
+                    Console.WriteLine("Environment: REVITMCP_TOOL_PROFILE=full|code overrides saved settings (CLI --profile takes precedence).");
                     Console.WriteLine("By default, starts the MCP stdio server to connect AI clients to running Revit instances.");
                     Console.WriteLine();
                     Console.WriteLine("Update exit codes: 0 up to date or installer started, 1 error,");
@@ -52,6 +60,36 @@ namespace RevitMCP.Cli
                 if ((arg == "--mcp-name" || arg == "--name") && i + 1 < args.Length)
                 {
                     mcpName = args[++i];
+                }
+                else if (arg == "--profile")
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        await Console.Error.WriteLineAsync("Missing value for --profile. Expected 'full' or 'code'.").ConfigureAwait(false);
+                        return 1;
+                    }
+                    cliProfileArg = args[++i];
+                }
+                else if (arg.StartsWith("--profile="))
+                {
+                    cliProfileArg = rawArg.Substring("--profile=".Length);
+                }
+                else if (arg == "--set-profile")
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        await Console.Error.WriteLineAsync("Missing value for --set-profile. Expected 'full' or 'code'.").ConfigureAwait(false);
+                        return 1;
+                    }
+                    setProfileArg = args[++i];
+                }
+                else if (arg.StartsWith("--set-profile="))
+                {
+                    setProfileArg = rawArg.Substring("--set-profile=".Length);
+                }
+                else if (arg == "--show-profile")
+                {
+                    showProfile = true;
                 }
                 else if (arg == "--update" || arg == "--check-update")
                 {
@@ -67,7 +105,43 @@ namespace RevitMCP.Cli
                 }
             }
 
+            if (cliProfileArg != null && !McpToolProfileResolver.TryParse(cliProfileArg, out _))
+            {
+                await Console.Error.WriteLineAsync($"Invalid --profile '{cliProfileArg}'. Expected 'full' or 'code'.").ConfigureAwait(false);
+                return 1;
+            }
+
             McpStorageContext.Initialize(mcpName);
+            string settingsPath = McpToolProfileResolver.GetSettingsFilePath(McpStorageContext.RootDirectory);
+
+            if (setProfileArg != null)
+            {
+                if (!McpToolProfileResolver.TryParse(setProfileArg, out McpToolProfile targetProfile))
+                {
+                    await Console.Error.WriteLineAsync($"Invalid --set-profile '{setProfileArg}'. Expected 'full' or 'code'.").ConfigureAwait(false);
+                    return 1;
+                }
+
+                string normalized = targetProfile == McpToolProfile.Code ? "code" : "full";
+                McpUserSettings settings = McpToolProfileResolver.LoadSettings(settingsPath);
+                settings.ToolProfile = normalized;
+                McpToolProfileResolver.SaveSettings(settingsPath, settings);
+                Console.WriteLine($"Tool profile saved as '{normalized}' in {settingsPath}");
+                return 0;
+            }
+
+            ResolvedToolProfile resolvedProfile = McpToolProfileResolver.Resolve(
+                cliProfileArg,
+                Environment.GetEnvironmentVariable(McpToolProfileResolver.EnvVarName),
+                settingsPath);
+
+            if (showProfile)
+            {
+                Console.WriteLine($"profile: {resolvedProfile.ProfileName}");
+                Console.WriteLine($"source: {resolvedProfile.Source}");
+                Console.WriteLine($"settings: {settingsPath}");
+                return 0;
+            }
 
             using var cts = new CancellationTokenSource();
             Console.CancelKeyPress += (s, e) =>
@@ -81,7 +155,7 @@ namespace RevitMCP.Cli
                 return await UpdateCommand.RunAsync(install, waitForRevit, cts.Token).ConfigureAwait(false);
             }
 
-            var server = new McpServer();
+            var server = new McpServer(resolvedProfile.Profile);
             try
             {
                 await server.RunAsync(cts.Token).ConfigureAwait(false);

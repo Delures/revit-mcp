@@ -2,6 +2,28 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [2.0.0] - 2026-12-16
+
+### Breaking Changes
+- **Code Mode (`code` profile) is now the default tool profile** - `tools/list` now advertises **14 core/session/knowledge/UI tools** (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, and knowledge tools) and hides 14 individual Revit-backed model tools behind the in-script `Tools` facade inside `execute_csharp`. This cuts tool-schema prompt overhead and guides agents to batch multi-step Revit workflows into a single `execute_csharp` round-trip. All 28 tools remain registered internally (so `describe_tool` and direct `tools/call` still work), and users who prefer the classic 28-tool list can switch back anytime with `RevitMCP.Cli.exe --set-profile full`, `REVITMCP_TOOL_PROFILE=full`, or `--profile full`.
+
+### Added
+- **In-script `Tools` facade (`IRevitToolsFacade`) in `execute_csharp`** - all 16 Revit-backed model tools are now directly callable inside C# Roslyn scripts as `Tools.<Method>(new <Request> { ... })` or dynamically via `Tools.Call<TResult>("tool_name", new { ... })` with strict `JsonUnmappedMemberHandling.Disallow` validation. Backed by a unified `PluginCommandRegistry`, every script call records a structured `toolCalls[]` execution trace, deduplicates `affectedElementIds`, propagates Revit warnings, automatically nests open transactions via `SubTransaction` (`RevitTransactionHandle`), supports soft (`ThrowOnError = false`, default) and fail-fast (`Tools.ThrowOnError = true` / `Tools.CallOrThrow(...)`) modes, and emits MCP `image` content blocks for `Tools.ExportViewImage` without leaking raw Base64 into JSON text.
+- **CLI tool profiles & persistent settings** - added `--profile <full|code>`, `--set-profile <full|code>`, `--show-profile`, and `REVITMCP_TOOL_PROFILE` environment override, persisted in `%LocalAppData%\RevitMCP\settings.json` (resolution priority: `--profile` → `REVITMCP_TOOL_PROFILE` → `settings.json` → `code`).
+- **Reflected C# DTO shapes in `describe_tool`** - `describe_tool` attaches `csharpFacade` (`method`, `callExample`, `typedExample`, `requestType`, `resultType`, `requestShape`, `resultShape`) for all 16 facade tools, including nested DTOs and `[JsonPropertyName]` JSON aliases.
+- **`manage_dimensions` upgrades (`source: "edge"`, `direction: "aligned"`, `CurtainWall` auto-resolution)** - added `source: "edge"` to snap to view-perpendicular linear corner edges (eliminates helper `ReferencePlane` workarounds on miter-joined walls and angled facades), explicit `direction: "aligned"` with `lineStartUvMm`/`lineEndUvMm` or `lineStartMm`/`lineEndMm` for arbitrary angles, automatic `CurtainWall` mullion/panel face & edge extraction, and pre-commit `reference_plane` visibility & perpendicularity checks with actionable error hints.
+- **`manage_documents` `action: "edit_family"`** - opens a loadable family from a project by `familyName` or `familyId` (`Family`, `FamilySymbol`, or `FamilyInstance`), either activated as a tab in the Revit Family Editor UI via a scratch `.rfa` copy (`activate: true`, default) or kept in memory with zero disk writes (`activate: false`).
+
+### Fixed
+- **`SmartFailuresPreprocessor` silently rolled back transactions after resolving errors** - when `failuresAccessor.ResolveFailure(...)` resolved a recoverable `Error`-level failure, returning `FailureProcessingResult.Continue` caused Revit to roll back the entire transaction; it now returns `FailureProcessingResult.ProceedWithCommit` (with a 3-attempt loop guard) so valid elements stay committed while Revit resolves/removes only the failing element.
+- **Silent commit rollback reporting across mutating handlers** - `ManageDimensionsHandler`, `CreateElementsHandler`, `TransformElementsHandler`, `ManageParametersHandler`, `VisualOverrideHandler`, and `RevitScriptContext` (`WithTransaction` / `WithTransactionGroup`) now verify `TransactionStatus.Committed` and post-commit element survival instead of returning false `Success = true` with ghost element IDs.
+- **`RevitScriptContext.UseDocument(doc)` ignored when a project was open** - `_preferredDocument` now takes priority over `ActiveUIDocument?.Document`, enabling `Tools.InspectFamily` / `Tools.FamilyParameters` on in-memory `EditFamily` documents while the host project stays active; `WithTransactionGroup` also safely nests via `WithTransaction` when `Doc.IsModifiable` is already true.
+- **MCP schema ↔ DTO contract mismatches** - `transform_elements` now accepts schema-advertised `translation`, `rotationAxisOrigin`, and `rotationAxisDirection` alongside `dx`/`dy`/`dz`/`axisOrigin`/`axisDirection`; `export_view_image` adds `saveToDisk` (saving to `%TEMP%\RevitMCP_Images\...` when `outputPath` is omitted) and `viewName`; `visual_override` and `manage_selection` element/view IDs migrated from `int` to `long` for Revit 2024+ 64-bit IDs; `ManageParametersHandler` returns `Success = false` when `TotalUpdated == 0`.
+- **Roslyn scripting reliability** - `Context` is now strongly-typed (`IRevitScriptContext` instead of `dynamic`, eliminating `CS1977` with lambdas), and `IsAllowedScriptReference` filters loaded host AppDomain assemblies to avoid `CS0433` conflicts with third-party Revit add-ins (e.g., `ModPlus.Newtonsoft.Json`).
+
+### Tests
+- 347 unit tests including recursive `InputSchema` ↔ Request DTO contract validation across all 16 model tools, Roslyn typed/dynamic `Tools` facade execution, profile resolution/filtering, `edit_family`, and `aligned`/`edge` dimension schemas.
+
 ## [1.6.0] - 2026-12-11
 
 ### Added

@@ -35,6 +35,9 @@ namespace RevitMCP.Plugin.Commands
         private const string StatusNotProcessed = "not_processed";
 
         public static FamilyParametersResult Execute(UIApplication app, FamilyParametersRequest request)
+            => Execute(app, request, null);
+
+        public static FamilyParametersResult Execute(UIApplication app, FamilyParametersRequest request, Document? docOverride)
         {
             string action = (request.Action ?? "list").Trim().ToLowerInvariant();
 
@@ -44,7 +47,7 @@ namespace RevitMCP.Plugin.Commands
                 DryRun = request.DryRun
             };
 
-            Document? doc = app.ActiveUIDocument?.Document;
+            Document? doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;
@@ -689,14 +692,8 @@ namespace RevitMCP.Plugin.Commands
             string txName = HumanFriendlyNaming.ResolveTransactionName(
                 request.TransactionName, action, "family parameters");
 
-            using (var trans = new Transaction(doc, txName))
+            using (var trans = RevitTransactionHandle.Start(doc, txName, warningContext))
             {
-                var failureOptions = trans.GetFailureHandlingOptions();
-                failureOptions.SetFailuresPreprocessor(new SmartFailuresPreprocessor(warningContext));
-                failureOptions.SetClearAfterRollback(true);
-                trans.SetFailureHandlingOptions(failureOptions);
-
-                trans.Start();
 
                 for (int i = 0; i < items.Count; i++)
                 {

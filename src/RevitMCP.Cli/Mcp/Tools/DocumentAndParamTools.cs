@@ -72,7 +72,7 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageDocumentsTool : IMcpTool
     {
         public string Name => "manage_documents";
-        public string Description => "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, activate an already-open document, save, save_as, close, or synchronize with central. Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. Before 'open', call inspect_model_file: the file's saved release is checked and opening a model saved in an older Revit is refused unless allowUpgrade=true. Upgrading is a last resort that needs the user's explicit consent - it rewrites the file format irreversibly once saved and locks out users of the older release; a model from a newer Revit cannot be opened at all.";
+        public string Description => "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, edit_family (open a loadable family from a project in the Family Editor UI via a scratch .rfa copy or in-memory with activate=false), activate an already-open document, save, save_as, close, or synchronize with central. Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. Before 'open', call inspect_model_file: the file's saved release is checked and opening a model saved in an older Revit is refused unless allowUpgrade=true. Upgrading is a last resort that needs the user's explicit consent - it rewrites the file format irreversibly once saved and locks out users of the older release; a model from a newer Revit cannot be opened at all.";
         public object InputSchema => new
         {
             type = "object",
@@ -86,8 +86,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                 action = new
                 {
                     type = "string",
-                    description = "Action to perform: 'list', 'open', 'new_project', 'new_family', 'activate', 'save', 'save_as', 'close', 'sync_with_central'.",
-                    @enum = new[] { "list", "open", "new_project", "new_family", "activate", "save", "save_as", "close", "sync_with_central" }
+                    description = "Action to perform: 'list', 'open', 'new_project', 'new_family', 'edit_family', 'activate', 'save', 'save_as', 'close', 'sync_with_central'.",
+                    @enum = new[] { "list", "open", "new_project", "new_family", "edit_family", "activate", "save", "save_as", "close", "sync_with_central" }
                 },
                 filePath = new
                 {
@@ -97,7 +97,17 @@ namespace RevitMCP.Cli.Mcp.Tools
                 documentTitle = new
                 {
                     type = "string",
-                    description = "Target an already-open document by title for 'activate', 'save', 'save_as', 'close', 'sync_with_central'. Default: the active document."
+                    description = "Target an already-open document by title for 'activate', 'save', 'save_as', 'close', 'sync_with_central', or source project for 'edit_family'. Default: the active document."
+                },
+                familyName = new
+                {
+                    type = "string",
+                    description = "For 'edit_family': loadable family name in the source project (case-insensitive)."
+                },
+                familyId = new
+                {
+                    type = "integer",
+                    description = "For 'edit_family': optional Family, FamilySymbol, or FamilyInstance element ID in the source project."
                 },
                 templatePath = new
                 {
@@ -107,7 +117,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 savePath = new
                 {
                     type = "string",
-                    description = "Destination for a document created by 'new_project'/'new_family'. Optional: a timestamped file in %LocalAppData%\\RevitMCP\\scratch is used."
+                    description = "Destination for a document created by 'new_project'/'new_family' or scratch copy of 'edit_family'. Optional: a timestamped file in %LocalAppData%\\RevitMCP\\scratch is used."
                 },
                 units = new
                 {
@@ -133,7 +143,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 activate = new
                 {
                     type = "boolean",
-                    description = "For 'open' and 'new_project'/'new_family': bring the document to the foreground. Default follows showUi for open and is true for new documents. Opening or creating a document always saves the new document first, so it can be activated."
+                    description = "For 'open', 'new_project'/'new_family', and 'edit_family': bring the document to the foreground in the Revit UI. Default follows showUi (true). When false on 'edit_family', keeps the family open in memory with zero disk writes (use context.UseDocument(doc) in execute_csharp)."
                 },
                 detachMode = new
                 {

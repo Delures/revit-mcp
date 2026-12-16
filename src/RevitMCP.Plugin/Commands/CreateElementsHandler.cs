@@ -5,6 +5,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitMCP.Plugin.Commands.Creation;
 using RevitMCP.Plugin.Failures;
+using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Scripting;
 using RevitMCP.Shared.Utils;
@@ -33,13 +34,16 @@ namespace RevitMCP.Plugin.Commands
         }
 
         public CreateElementsResult Execute(UIApplication app, CreateElementsRequest request)
+            => Execute(app, request, null);
+
+        public CreateElementsResult Execute(UIApplication app, CreateElementsRequest request, Document? docOverride)
         {
             var result = new CreateElementsResult
             {
                 Action = request.Action?.ToLowerInvariant() ?? "wall"
             };
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;
@@ -52,12 +56,9 @@ namespace RevitMCP.Plugin.Commands
             try
             {
                 string txName = HumanFriendlyNaming.ResolveTransactionName(request.TransactionName, result.Action, "create");
-                using (var tx = new Transaction(doc, txName))
+                TransactionStatus commitStatus;
+                using (var tx = RevitTransactionHandle.Start(doc, txName, scriptContext))
                 {
-                    var failOpt = tx.GetFailureHandlingOptions();
-                    failOpt.SetFailuresPreprocessor(new SmartFailuresPreprocessor(scriptContext));
-                    tx.SetFailureHandlingOptions(failOpt);
-                    tx.Start();
 
                     (long id, string summary) created;
 
@@ -129,10 +130,26 @@ namespace RevitMCP.Plugin.Commands
                     result.CreatedElementIds.Add(created.id);
                     result.ElementSummary = created.summary;
 
-                    tx.Commit();
+                    commitStatus = tx.Commit();
                 }
 
                 result.Warnings = scriptContext.GetWarnings().ToList();
+                if (commitStatus != TransactionStatus.Committed)
+                {
+                    result.CreatedElementIds.Clear();
+                    result.Success = false;
+                    result.ErrorMessage = RevitTransactionHandle.FormatCommitFailure(commitStatus, scriptContext);
+                    return result;
+                }
+
+                result.CreatedElementIds.RemoveAll(id => doc.GetElement(ElementIdExtensions.FromLongId(id)) == null);
+                if (result.CreatedElementIds.Count == 0)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "Created element was deleted by Revit failure resolution during commit.";
+                    return result;
+                }
+
                 result.Success = true;
                 return result;
             }

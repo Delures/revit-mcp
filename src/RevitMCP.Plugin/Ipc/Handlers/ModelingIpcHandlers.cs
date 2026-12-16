@@ -127,7 +127,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     var handler = new VisualOverrideHandler();
                     return handler.Execute(app, voReq);
                 },
-                voRes => (voRes.Success, voRes.AffectedElementIds?.Select(x => (long)x).ToList(), voRes.ErrorMessage),
+                voRes => (voRes.Success, voRes.AffectedElementIds, voRes.ErrorMessage),
                 cancellationToken).ConfigureAwait(false);
         }
     }

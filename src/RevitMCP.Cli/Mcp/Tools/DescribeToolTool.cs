@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Shared.Protocol;
+using RevitMCP.Shared.Scripting;
 
 namespace RevitMCP.Cli.Mcp.Tools
 {
@@ -19,9 +20,9 @@ namespace RevitMCP.Cli.Mcp.Tools
 
         public string Name => "describe_tool";
         public string Description =>
-            "Return the description and full input schema of one or more Revit MCP tools. " +
-            "Use it when a tool's parameters are unclear; the schema matches what tools/list returns, " +
-            "including the optional processId parameter.";
+            "Return the description, full input schema, and C# 'Tools' facade call example (csharpFacade) of one or more Revit MCP tools. " +
+            "Works for all 28 registered tools — including the 14 model tools hidden from tools/list in 'code' profile (--profile code). " +
+            "Use it before writing execute_csharp chains when parameter names or DTO shapes are unclear.";
         public object InputSchema => new
         {
             type = "object",
@@ -80,6 +81,33 @@ namespace RevitMCP.Cli.Mcp.Tools
                 {
                     unknown.Add(name);
                     continue;
+                }
+
+                if (ScriptToolCatalog.TryGet(name, out ScriptToolDescriptor? descriptor) && descriptor != null)
+                {
+                    var requestShape = new JsonObject();
+                    foreach (var kv in ScriptDtoShapeFormatter.DescribeTypeGraph(descriptor.RequestType))
+                    {
+                        requestShape[kv.Key] = kv.Value;
+                    }
+
+                    var resultShape = new JsonObject();
+                    foreach (var kv in ScriptDtoShapeFormatter.DescribeTypeGraph(descriptor.ResultType))
+                    {
+                        resultShape[kv.Key] = kv.Value;
+                    }
+
+                    schema["csharpFacade"] = new JsonObject
+                    {
+                        ["method"] = $"Tools.{descriptor.FacadeMethodName}",
+                        ["callExample"] = descriptor.CSharpExample,
+                        ["typedExample"] = $"Tools.{descriptor.FacadeMethodName}(new {descriptor.RequestType.Name} {{ ... }})",
+                        ["example"] = descriptor.CSharpExample,
+                        ["requestType"] = descriptor.RequestType.Name,
+                        ["resultType"] = descriptor.ResultType.Name,
+                        ["requestShape"] = requestShape,
+                        ["resultShape"] = resultShape
+                    };
                 }
 
                 tools.Add(schema);

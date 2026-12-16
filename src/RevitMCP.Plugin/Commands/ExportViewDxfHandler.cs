@@ -14,10 +14,13 @@ namespace RevitMCP.Plugin.Commands
     public class ExportViewDxfHandler
     {
         public ExportViewDxfResult Execute(UIApplication app, ExportViewDxfRequest request)
+            => Execute(app, request, null);
+
+        public ExportViewDxfResult Execute(UIApplication app, ExportViewDxfRequest request, Document? docOverride)
         {
             var result = new ExportViewDxfResult();
 
-            var doc = app.ActiveUIDocument?.Document;
+            var doc = docOverride ?? app.ActiveUIDocument?.Document;
             if (doc == null)
             {
                 result.Success = false;

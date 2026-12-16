@@ -83,12 +83,22 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "execute_csharp";
         public string Description =>
-            "Execute arbitrary C# code directly inside Revit with full API access (UIApplication, Document, UIDocument), " +
-            "automatic transaction management, and live activity tracking in the Revit UI. " +
+            "Execute a C# workflow inside Revit, preferring the built-in 'Tools' facade for all standard model operations " +
+            "(16 Revit model tools ONLY: InspectSchema, QueryElements, ManageParameters, CreateElements, TransformElements, " +
+            "ManageDimensions, VisualOverride, CheckIntersections, InspectElementGeometry, ManageSelection, InspectFamily, " +
+            "FamilyParameters, ExportSchedule, ExportViewDxf, ExportViewImage, ManageDocuments). " +
+            "ALWAYS prefer Tools.* (e.g. Tools.Call<QueryElementsResult>(\"query_elements\", new { category = \"Walls\" }) or Tools.QueryElements(...)) " +
+            "over writing raw FilteredElementCollector / OverrideGraphicSettings / Parameter.Set code — Tools.* handles unit conversion, " +
+            "Revit 2019-2027 differences, and nested transactions automatically. Call describe_tool(names: [...]) if you need parameter names, " +
+            "and use raw Revit API (UIApplication, Document, UIDocument) ONLY as fallback for operations not covered by the 16 Tools. " +
+            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, recall_knowledge, " +
+            "record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) are NOT on Tools and must be called as regular MCP tools. " +
+            "Every Tools call is recorded in toolCalls[] and images from Tools.ExportViewImage are returned as MCP image blocks. " +
+            "By default Tools returns result objects even on failure (soft mode); set Tools.ThrowOnError=true or use Tools.CallOrThrow(...) to abort on error. " +
             "Set dryRun=true to apply the code and roll everything back: the result reports changes[] and " +
             "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameters) " +
             "and omits affectedElementIds because nothing survives the rollback (the ids are in changes[]). " +
-            "Before writing code for an unfamiliar API, call revit_api_lookup for the real signature. " +
+            "Before writing fallback raw Revit API code, call revit_api_lookup for the real signature. " +
             "On failure, the result carries a 'diagnosis' object with the involved API member, documented exceptions and hints. " +
             "Every response also carries a 'knowledge' object ('canon' rules that always apply + 'lessons' matching your code/error); " +
             "read it before improvising. When 'knowledgeGap' is true the failure is new to memory — after the fix succeeds, " +
@@ -101,7 +111,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 code = new
                 {
                     type = "string",
-                    description = "C# code snippet or class. Available: 'IRevitScriptContext context' (Doc, App, UIDoc, UseDocument, WithTransaction, WithTransactionGroup, Print, AddAffectedElements). When no document is open, create one inside the script with App.Application.NewProjectDocument(...) or NewFamilyDocument(...) and pass it to context.UseDocument(doc) before starting a transaction."
+                    description = "C# code snippet or class. Available: 'IRevitScriptContext context' (Doc, App, UIDoc, UseDocument, WithTransaction, WithTransactionGroup, Print, AddAffectedElements, Tools) and direct 'Tools' facade (e.g. Tools.QueryElements(...), Tools.Call<T>(\"tool_name\", new { ... }), Tools.CallOrThrow(...), Tools.ThrowOnError). When no document is open, create one inside the script with App.Application.NewProjectDocument(...) or NewFamilyDocument(...) and pass it to context.UseDocument(doc) before starting a transaction."
                 },
                 actionSummary = new
                 {
@@ -116,7 +126,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 transactionName = new
                 {
                     type = "string",
-                    description = "Optional name for an enclosing Revit Transaction (appears in Revit Undo history). Omit if the script manages its own transactions or performs read-only operations. Document lifecycle calls (open, close, save, sync) must not run inside it: use manage_documents instead."
+                    description = "Optional name for an enclosing Revit Transaction (appears in Revit Undo history). Omit when the script uses Tools.* (they manage their own transactions), when it opens WithTransaction/new Transaction itself, or for read-only scripts. To group multiple Tools.* calls into one Undo entry, wrap them in WithTransactionGroup(\"name\", () => { ... }). Document lifecycle calls (open, close, save, sync) must not run inside it: use manage_documents instead."
                 },
                 arguments = new
                 {
@@ -171,12 +181,73 @@ namespace RevitMCP.Cli.Mcp.Tools
                 result.Diagnosis = await FailureDiagnoser
                     .TryBuildAsync(context, code, result, cancellationToken)
                     .ConfigureAwait(false);
-
-                string failureJson = JsonSerializer.Serialize(result, context.JsonOptions);
-                return context.FormatMcpTextResult(idValue, failureJson, isError: true);
             }
 
-            return context.FormatMcpTextResult(idValue, JsonSerializer.Serialize(result, context.JsonOptions));
+            return FormatScriptResult(context, idValue, result);
+        }
+
+        public static JsonRpcResponse FormatScriptResult(
+            McpToolContext context,
+            object? idValue,
+            ExecuteScriptResult result)
+        {
+            if (result.Images != null && result.Images.Count > 0)
+            {
+                var content = new List<object>();
+                var metadataOnlyImages = new List<ScriptImageRecord>(result.Images.Count);
+
+                foreach (ScriptImageRecord img in result.Images)
+                {
+                    if (!string.IsNullOrEmpty(img.Base64Data))
+                    {
+                        content.Add(new
+                        {
+                            type = "image",
+                            data = img.Base64Data,
+                            mimeType = string.IsNullOrWhiteSpace(img.MimeType) ? "image/png" : img.MimeType
+                        });
+                    }
+
+                    metadataOnlyImages.Add(new ScriptImageRecord
+                    {
+                        MimeType = img.MimeType,
+                        Base64Data = null,
+                        ViewName = img.ViewName,
+                        Width = img.Width,
+                        Height = img.Height
+                    });
+                }
+
+                // Avoid mutating caller's original list/objects while stripping raw Base64 from text JSON.
+                var originalImages = result.Images;
+                result.Images = metadataOnlyImages;
+                string json;
+                try
+                {
+                    json = JsonSerializer.Serialize(result, context.JsonOptions);
+                }
+                finally
+                {
+                    result.Images = originalImages;
+                }
+
+                content.Add(new
+                {
+                    type = "text",
+                    text = json
+                });
+
+                return JsonRpcResponse.Success(idValue, new
+                {
+                    content = content.ToArray(),
+                    isError = !result.Success
+                });
+            }
+
+            return context.FormatMcpTextResult(
+                idValue,
+                JsonSerializer.Serialize(result, context.JsonOptions),
+                isError: !result.Success);
         }
 
         /// <summary>

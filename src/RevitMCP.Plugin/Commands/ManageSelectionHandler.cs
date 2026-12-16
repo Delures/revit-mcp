@@ -49,13 +49,13 @@ namespace RevitMCP.Plugin.Commands
                 {
                     Success = true,
                     Action = "set",
-                    SelectedElementIds = idsToSelect.Select(x => (int)x.ToLongId()).ToList()
+                    SelectedElementIds = idsToSelect.Select(x => x.ToLongId()).ToList()
                 };
             }
             else
             {
                 var currentSelection = uidoc.Selection.GetElementIds();
-                var resultIds = new List<int>();
+                var resultIds = new List<long>();
                 var elementInfos = new List<SelectedElementInfo>();
 
                 foreach (var id in currentSelection)
@@ -63,8 +63,8 @@ namespace RevitMCP.Plugin.Commands
                     var elem = doc.GetElement(id);
                     if (elem == null) continue;
 
-                    int intId = (int)elem.Id.ToLongId();
-                    resultIds.Add(intId);
+                    long elemId = elem.Id.ToLongId();
+                    resultIds.Add(elemId);
 
                     string? familyName = null;
                     string? typeName = null;
@@ -81,7 +81,7 @@ namespace RevitMCP.Plugin.Commands
 
                     elementInfos.Add(new SelectedElementInfo
                     {
-                        Id = intId,
+                        Id = elemId,
                         Category = elem.Category?.Name,
                         FamilyName = familyName,
                         TypeName = typeName,
