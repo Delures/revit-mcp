@@ -238,8 +238,10 @@ namespace RevitMCP.Cli.Mcp.Tools
                     alreadyRunning = true,
                     processId = existing.ProcessId,
                     revitVersion = existing.RevitVersion,
+                    uiState = existing.UiState,
+                    busyReason = existing.BusyReason,
                     activeDocumentTitle = existing.ActiveDocumentTitle,
-                    message = $"Revit {existing.RevitVersion} is already running (PID {existing.ProcessId})."
+                    message = $"Revit {existing.RevitVersion} is already running (PID {existing.ProcessId}, uiState={existing.UiState})."
                 }));
             }
 
@@ -274,6 +276,7 @@ namespace RevitMCP.Cli.Mcp.Tools
 
             DateTime startedUtc = DateTime.UtcNow;
             DateTime deadline = startedUtc.AddSeconds(timeoutSeconds);
+            RevitSessionInfo? lastSeenSession = null;
             while (DateTime.UtcNow < deadline)
             {
                 try
@@ -295,19 +298,49 @@ namespace RevitMCP.Cli.Mcp.Tools
 
                 if (session != null)
                 {
-                    return context.FormatMcpTextResult(idValue, Serialize(context, new
+                    lastSeenSession = session;
+                    bool isReady = !string.Equals(session.UiState, RevitUiStates.Starting, StringComparison.OrdinalIgnoreCase) &&
+                                   !string.Equals(session.UiState, RevitUiStates.ModalActive, StringComparison.OrdinalIgnoreCase);
+
+                    if (isReady)
                     {
-                        alreadyRunning = false,
-                        processId = session.ProcessId,
-                        revitVersion = session.RevitVersion,
-                        pipeName = session.PipeName,
-                        waitedSeconds = Math.Round((DateTime.UtcNow - startedUtc).TotalSeconds, 1),
-                        message = $"Revit {session.RevitVersion} is running (PID {session.ProcessId}) with the Revit MCP session ready. " +
-                                  $"Open the model with manage_documents action 'open' and processId={session.ProcessId}."
-                    }));
+                        return context.FormatMcpTextResult(idValue, Serialize(context, new
+                        {
+                            alreadyRunning = false,
+                            processId = session.ProcessId,
+                            revitVersion = session.RevitVersion,
+                            pipeName = session.PipeName,
+                            uiState = session.UiState,
+                            waitedSeconds = Math.Round((DateTime.UtcNow - startedUtc).TotalSeconds, 1),
+                            message = $"Revit {session.RevitVersion} is running (PID {session.ProcessId}, uiState={session.UiState}) with the Revit MCP session ready. " +
+                                      $"Open the model with manage_documents action 'open' and processId={session.ProcessId}."
+                        }));
+                    }
                 }
 
                 await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (lastSeenSession != null)
+            {
+                string reason = string.IsNullOrWhiteSpace(lastSeenSession.BusyReason)
+                    ? string.Empty
+                    : $" ({lastSeenSession.BusyReason})";
+
+                if (string.Equals(lastSeenSession.UiState, RevitUiStates.ModalActive, StringComparison.OrdinalIgnoreCase))
+                {
+                    return context.FormatMcpErrorResult(
+                        idValue,
+                        $"Revit {version} was started (PID {lastSeenSession.ProcessId}) and registered its MCP session, " +
+                        $"but a modal dialog is blocking the UI ('{lastSeenSession.UiState}'{reason}) after {timeoutSeconds}s. " +
+                        "Close the dialog in the Revit window, then call list_revit_instances to verify uiState is Ready.");
+                }
+
+                return context.FormatMcpErrorResult(
+                    idValue,
+                    $"Revit {version} was started (PID {lastSeenSession.ProcessId}) and registered its MCP session, " +
+                    $"but its UI is still in '{lastSeenSession.UiState}' state{reason} after {timeoutSeconds}s. " +
+                    "Revit may still be initializing or showing a sign-in/licence dialog. Call list_revit_instances to check progress.");
             }
 
             return context.FormatMcpErrorResult(

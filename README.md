@@ -61,11 +61,11 @@ Most clients expand `%LOCALAPPDATA%` in the `command` field. If yours does not, 
 
 Restart the client after editing the configuration: the tool list is cached at startup. Revit must be running — without it the server still answers, but model tools report "no active session".
 
-### Tool profiles: Code Mode (default in 2.0.0) vs Full
+### Tool profiles: Code Mode (default) vs Full
 
 Starting with **2.0.0**, `RevitMCP.Cli` defaults to **Code Mode (`code`)**:
-- **`code` (default):** exposes **14 tools** in `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
-- **`full` (classic mode):** advertises all **28 tools** individually in `tools/list`.
+- **`code` (default):** exposes **16 tools** in `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, job tools `get_job_status`/`cancel_job`, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
+- **`full` (classic mode):** advertises all **30 tools** individually in `tools/list`.
 
 ```powershell
 # Switch permanently (%LocalAppData%\RevitMCP\settings.json)
@@ -88,8 +88,9 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | Aspect | Revit MCP (C#) |
 | :--- | :--- |
 | **Stack** | **100% C#**: .NET 8 CLI + multi-target plugin (net48 / net8.0-windows / net10.0-windows) + net48 WPF updater |
-| **IPC transport** | **Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON, no size limit |
-| **Several Revit instances** | **Yes**, routed by PID; `processId` overrides the choice for a single call |
+| **IPC transport** | **Non-blocking Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON with request multiplexing, `notifications/cancelled`, and no size limit |
+| **Several Revit instances** | **Yes**, pooled per-pipe clients routed by PID; a busy Revit never blocks another instance |
+| **Timeout & busy resilience** | **2-phase dispatch** (`acquireTimeout` 5s → fast `RevitUiBusy`), honest `Starting`/`Busy`/`ModalActive`/`Processing` states via Win32 probes, `notifications/progress`, and auto-promotion of calls >25s to background jobs (`get_job_status` / `cancel_job`) |
 | **Model versions** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release without Revit; **`launch_revit`** starts the required release. A model newer than the host cannot be opened, and upgrading needs explicit consent |
 | **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: batch all 16 model tools (`Tools.QueryElements`, `Tools.Call<T>(...)`) inside `execute_csharp` with `WithTransaction` / `WithTransactionGroup` and `toolCalls[]` tracing |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
@@ -103,11 +104,13 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 
 ---
 
-## MCP tools (28 registered; 14 shown in default `code` profile, all 28 in `full`)
+## MCP tools (30 registered; 16 shown in default `code` profile, all 30 in `full`)
 
 | Tool | Purpose |
 | :--- | :--- |
-| `ping` | Connectivity and Named Pipe latency check |
+| `ping` | Non-blocking connectivity, UI readiness state (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` and `lastIdlingUtc` check |
+| `get_job_status` | Poll and retrieve the final result of a background job started when a tool call exceeded the 25s synchronous threshold |
+| `cancel_job` | Cancel a running background job by `jobId` |
 | `list_revit_instances` | Discover running Revit processes |
 | `select_revit_instance` | Switch the active process (or pass `processId` per call) |
 | `inspect_model_file` | Revit release a .rvt/.rfa/.rte/.rft was saved in (read from the header, no Revit needed), plus installed and running releases and a recommendation: open in a running instance, launch the matching release, ask for upgrade permission, or refuse |
@@ -162,7 +165,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 2.0.0
+.\build-installer.ps1 -AppVersion 2.1.0
 ```
 
 ### Supported Revit versions

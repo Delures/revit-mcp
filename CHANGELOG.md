@@ -2,6 +2,22 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [2.1.0] - 2026-12-18
+
+### Added
+- **Two-phase UI task dispatch with fast fail (`RevitUiBusy`)** - `QueuedTaskDispatcher<TContext>` (used by `RevitTaskDispatcher`) separates start acquisition (`acquireTimeout`, default 5s) from execution. If Revit's UI thread does not become idle in time (or `ExternalEvent.Raise()` returns `Denied`/`TimedOut`), the task is atomically marked `Canceled` via `Interlocked.CompareExchange`, never runs as a ghost later, and immediately returns JSON-RPC `-32001` (`RevitUiBusy`) with an actionable English reason and `lastIdlingUtc` age.
+- **Honest UI readiness & hang detection (zero extra document-event overhead)** - added `Starting` and `Busy` states plus `busyReason` and real `lastIdlingUtc` to `RevitSessionInfo` and `ping`. `RevitMcpApp` starts in `Starting` until `OnIdling` actually fires (so `launch_revit` waits until Revit is genuinely ready). On every status query it checks: `IsExecuting` → `Processing`, `!_hasSeenIdling` → `Starting`, Win32 `IsWindowEnabled(hWnd) == false` → `ModalActive`, Win32 `SendMessageTimeout(hWnd, WM_NULL, SMTO_ABORTIFHUNG, 100ms) == 0` → `Busy`, and stale `lastIdlingUtc > 10s` → `Busy`.
+- **Non-blocking IPC and MCP transport with cancellation** - `NamedPipeIpcServer` now accepts `MaxAllowedServerInstances` concurrently and dispatches requests asynchronously per session with `cancel_request` support. `RevitMcpClient` uses a background receive loop with request-ID demultiplexing (`ConcurrentDictionary`) and fire-and-forget cancellation. `RevitSessionRouter` pools per-pipe clients under a `SemaphoreSlim` so a busy Revit instance never blocks another open Revit. `McpServer` processes `stdin` concurrently with thread-safe `stdout` writes and handles `notifications/cancelled`.
+- **Hybrid background jobs (`get_job_status` / `cancel_job`) and `notifications/progress`** - `McpJobManager` runs calls synchronously up to 25s; longer operations (opening/creating/upgrading large projects, heavy scripts) automatically promote to background jobs returning `{ status: "running", jobId, toolName, elapsedSeconds, hint }` instead of timing out. Added `get_job_status(jobId, waitSeconds?)` and `cancel_job(jobId)` (registered in both `code` and `full` profiles; 30 tools total, 16 shown in `code` mode), plus periodic `notifications/progress` when a client passes `_meta.progressToken`.
+- **Clear AI guidance for long Revit operations** - `initialize` instructions, `RevitUiBusy` hints, and background job hints explain in English that pauses up to ~10 minutes on large models (opening, creating, saving, upgrading, synchronizing) are normal, instructing agents to poll `ping`/`get_job_status` instead of restarting Revit.
+
+### Fixed
+- **IPC `ping` deadlock when Revit UI thread is busy** - `RevitMcpApp.GetCurrentSessionInfo()` previously read `Process.GetCurrentProcess().MainWindowTitle` from background IPC threads, which sends a synchronous Win32 `WM_GETTEXT` message and blocks until the Revit UI thread unfreezes (caught live on two Revit 2023 instances during a 45s/60s operation). Main window handle and title are now cached exclusively on the UI thread (`RefreshMainWindowCacheOnUiThread`), making `ping`, `get_session_info`, and `RevitUiBusy` checks wait-free.
+- **Torn NDJSON frames on cancellation** - `NdJsonStreamWriter.WriteMessageAsync` now writes and flushes a complete JSON line atomically once `_writeLock` is acquired.
+
+### Tests
+- Added `TimeoutResilienceTests` covering `QueuedTaskDispatcher` (`acquireTimeout`, ghost-execution prevention, `Denied` handling), concurrent Named Pipe demultiplexing and cancellation in `RevitMcpClient`, non-blocking `McpServer` (`ping` during slow call, `notifications/progress`, `notifications/cancelled`), and `McpJobManager` / `get_job_status` / `cancel_job`. Updated tool-count assertions to 30 total / 16 in `code` profile (361 tests total).
+
 ## [2.0.0] - 2026-12-16
 
 ### Breaking Changes

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Threading;
@@ -8,43 +9,99 @@ using RevitMCP.Shared.Introspection;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Scripting;
-using RevitMCP.Shared.Session;
 
 namespace RevitMCP.Cli.Client
 {
     public class RevitMcpClient : IDisposable
     {
+        private static readonly JsonSerializerOptions ResponseJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly string _pipeName;
+        private readonly SemaphoreSlim _connectLock = new(1, 1);
+        private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonRpcResponse>> _pendingRequests = new(StringComparer.Ordinal);
+
         private NamedPipeClientStream? _pipeClient;
         private NdJsonStreamReader? _reader;
         private NdJsonStreamWriter? _writer;
-        private long _requestId = 0;
+        private CancellationTokenSource? _receiveCts;
+        private Task? _receiveTask;
+        private long _requestId;
+        private bool _disposed;
 
         public RevitMcpClient(string pipeName)
         {
-            _pipeName = pipeName;
+            _pipeName = pipeName ?? throw new ArgumentNullException(nameof(pipeName));
         }
+
+        public bool IsConnected =>
+            !_disposed &&
+            _pipeClient is { IsConnected: true } &&
+            _writer != null &&
+            _reader != null &&
+            _receiveTask is { IsCompleted: false };
 
         public async Task ConnectAsync(int timeoutMs = 3000, CancellationToken cancellationToken = default)
         {
-            _pipeClient = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-#if NET8_0_OR_GREATER
-            await _pipeClient.ConnectAsync(timeoutMs, cancellationToken).ConfigureAwait(false);
-#else
-            _pipeClient.Connect(timeoutMs);
-#endif
-            _reader = new NdJsonStreamReader(_pipeClient);
-            _writer = new NdJsonStreamWriter(_pipeClient);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            if (IsConnected)
+            {
+                return;
+            }
+
+            await _connectLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (IsConnected)
+                {
+                    return;
+                }
+
+                ResetConnectionLocked();
+
+                var pipeClient = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                try
+                {
+                    await pipeClient.ConnectAsync(timeoutMs, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    pipeClient.Dispose();
+                    throw;
+                }
+
+                var reader = new NdJsonStreamReader(pipeClient, ResponseJsonOptions);
+                var writer = new NdJsonStreamWriter(pipeClient);
+                var receiveCts = new CancellationTokenSource();
+
+                _pipeClient = pipeClient;
+                _reader = reader;
+                _writer = writer;
+                _receiveCts = receiveCts;
+                _receiveTask = Task.Run(() => ReceiveLoopAsync(receiveCts.Token, reader, pipeClient), CancellationToken.None);
+            }
+            finally
+            {
+                _connectLock.Release();
+            }
         }
 
         public async Task<JsonRpcResponse> SendRequestAsync(string method, object? parameters, CancellationToken cancellationToken = default)
         {
-            if (_pipeClient == null || !_pipeClient.IsConnected || _writer == null || _reader == null)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!IsConnected)
             {
                 await ConnectAsync(3000, cancellationToken).ConfigureAwait(false);
             }
 
             long id = Interlocked.Increment(ref _requestId);
+            string idKey = id.ToString();
             var request = new JsonRpcRequest
             {
                 Id = id,
@@ -52,24 +109,176 @@ namespace RevitMCP.Cli.Client
                 Params = parameters
             };
 
-            await _writer!.WriteMessageAsync(request, cancellationToken).ConfigureAwait(false);
+            var tcs = new TaskCompletionSource<JsonRpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingRequests[idKey] = tcs;
 
-            while (!cancellationToken.IsCancellationRequested)
+            var writer = _writer;
+            var pipe = _pipeClient;
+            if (writer == null || pipe == null || !pipe.IsConnected)
             {
-                var response = await _reader!.ReadMessageAsync<JsonRpcResponse>(cancellationToken).ConfigureAwait(false);
-                if (response == null)
-                {
-                    throw new InvalidOperationException("Disconnected from Revit plugin.");
-                }
-
-                // Match response ID
-                if (response.Id?.ToString() == id.ToString())
-                {
-                    return response;
-                }
+                _pendingRequests.TryRemove(idKey, out _);
+                await ConnectAsync(3000, cancellationToken).ConfigureAwait(false);
+                writer = _writer ?? throw new InvalidOperationException("Failed to initialize IPC writer.");
+                pipe = _pipeClient ?? throw new InvalidOperationException("Failed to initialize IPC pipe.");
+                _pendingRequests[idKey] = tcs;
             }
 
-            throw new OperationCanceledException(cancellationToken);
+            using CancellationTokenRegistration cancelReg = cancellationToken.Register(() =>
+            {
+                if (_pendingRequests.TryRemove(idKey, out var removed))
+                {
+                    removed.TrySetCanceled(cancellationToken);
+                }
+
+                _ = TrySendCancelRequestAsync(writer, pipe, idKey);
+            });
+
+            try
+            {
+                await writer.WriteMessageAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _pendingRequests.TryRemove(idKey, out _);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _pendingRequests.TryRemove(idKey, out _);
+                ResetIfSamePipe(pipe);
+                throw new InvalidOperationException($"Failed to send IPC request '{method}': {ex.Message}", ex);
+            }
+
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
+        private async Task ReceiveLoopAsync(CancellationToken ct, NdJsonStreamReader reader, NamedPipeClientStream pipe)
+        {
+            Exception? disconnectError = null;
+            try
+            {
+                while (!ct.IsCancellationRequested && pipe.IsConnected)
+                {
+                    string? line = await reader.ReadRawLineAsync(ct).ConfigureAwait(false);
+                    if (line == null)
+                    {
+                        disconnectError = new InvalidOperationException("Disconnected from Revit plugin.");
+                        break;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        continue;
+                    }
+
+                    JsonRpcResponse? response;
+                    try
+                    {
+                        response = JsonSerializer.Deserialize<JsonRpcResponse>(line, ResponseJsonOptions);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (response == null)
+                    {
+                        continue;
+                    }
+
+                    string? key = response.Id?.ToString();
+                    if (key != null && _pendingRequests.TryRemove(key, out var tcs))
+                    {
+                        tcs.TrySetResult(response);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                disconnectError = new OperationCanceledException("Revit MCP client connection closed.");
+            }
+            catch (Exception ex)
+            {
+                disconnectError = new InvalidOperationException($"Disconnected from Revit plugin: {ex.Message}", ex);
+            }
+            finally
+            {
+                FailAllPending(disconnectError ?? new InvalidOperationException("Disconnected from Revit plugin."));
+                ResetIfSamePipe(pipe);
+            }
+        }
+
+        private void FailAllPending(Exception error)
+        {
+            foreach (var kvp in _pendingRequests)
+            {
+                if (_pendingRequests.TryRemove(kvp.Key, out var tcs))
+                {
+                    tcs.TrySetException(error);
+                }
+            }
+        }
+
+        private static async Task TrySendCancelRequestAsync(NdJsonStreamWriter writer, NamedPipeClientStream pipe, string requestId)
+        {
+            try
+            {
+                if (!pipe.IsConnected)
+                {
+                    return;
+                }
+
+                var cancelRequest = new JsonRpcRequest
+                {
+                    Id = null,
+                    Method = "cancel_request",
+                    Params = new { requestId }
+                };
+
+                await writer.WriteMessageAsync(cancelRequest, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort cancellation notification; never fail caller on transport error.
+            }
+        }
+
+        private void ResetIfSamePipe(NamedPipeClientStream pipe)
+        {
+            if (!_connectLock.Wait(0))
+            {
+                try { pipe.Dispose(); } catch { }
+                return;
+            }
+
+            try
+            {
+                if (ReferenceEquals(_pipeClient, pipe))
+                {
+                    ResetConnectionLocked();
+                }
+                else
+                {
+                    try { pipe.Dispose(); } catch { }
+                }
+            }
+            finally
+            {
+                _connectLock.Release();
+            }
+        }
+
+        private void ResetConnectionLocked()
+        {
+            try { _receiveCts?.Cancel(); } catch { }
+            try { _pipeClient?.Dispose(); } catch { }
+            try { _receiveCts?.Dispose(); } catch { }
+
+            _receiveCts = null;
+            _receiveTask = null;
+            _reader = null;
+            _writer = null;
+            _pipeClient = null;
         }
 
         public async Task<ExecuteScriptResult> ExecuteCSharpAsync(ExecuteScriptRequest request, CancellationToken cancellationToken = default)
@@ -299,7 +508,7 @@ namespace RevitMCP.Cli.Client
 
             if (response.Result == null) return new ApiLookupResult();
             string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ApiLookupResult>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            return JsonSerializer.Deserialize<ApiLookupResult>(json, ResponseJsonOptions)
                 ?? new ApiLookupResult();
         }
 
@@ -313,13 +522,38 @@ namespace RevitMCP.Cli.Client
 
             if (response.Result == null) return new ManageDimensionsResult();
             string json = JsonSerializer.Serialize(response.Result);
-            return JsonSerializer.Deserialize<ManageDimensionsResult>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            return JsonSerializer.Deserialize<ManageDimensionsResult>(json, ResponseJsonOptions)
                 ?? new ManageDimensionsResult();
         }
 
         public void Dispose()
         {
-            _pipeClient?.Dispose();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            FailAllPending(new ObjectDisposedException(nameof(RevitMcpClient)));
+
+            if (_connectLock.Wait(200))
+            {
+                try
+                {
+                    ResetConnectionLocked();
+                }
+                finally
+                {
+                    _connectLock.Release();
+                }
+            }
+            else
+            {
+                try { _receiveCts?.Cancel(); } catch { }
+                try { _pipeClient?.Dispose(); } catch { }
+            }
+
+            _connectLock.Dispose();
         }
     }
 }

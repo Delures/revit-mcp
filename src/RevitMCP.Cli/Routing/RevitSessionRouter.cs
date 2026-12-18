@@ -12,8 +12,8 @@ namespace RevitMCP.Cli.Routing
     {
         private int? _selectedPid;
         private readonly AsyncLocal<int?> _callPid = new AsyncLocal<int?>();
-        private RevitMcpClient? _activeClient;
-        private string? _activePipeName;
+        private readonly SemaphoreSlim _clientLock = new(1, 1);
+        private readonly Dictionary<string, RevitMcpClient> _clientsByPipe = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Targets one Revit process for the current async call, without changing the sticky
@@ -56,12 +56,6 @@ namespace RevitMCP.Cli.Routing
             }
 
             _selectedPid = pid;
-            if (_activePipeName != target.PipeName)
-            {
-                _activeClient?.Dispose();
-                _activeClient = null;
-                _activePipeName = null;
-            }
         }
 
         public List<RevitSessionInfo> GetActiveSessions()
@@ -126,17 +120,46 @@ namespace RevitMCP.Cli.Routing
                     $"Multiple Revit instances are active ({instancesSummary}). Use tool 'select_revit_instance' with 'processId' to target one.");
             }
 
-            if (_activeClient != null && _activePipeName == target.PipeName)
+            await _clientLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                return _activeClient;
+                // Prune clients for pipes that are no longer among active sessions.
+                var livePipes = new HashSet<string>(sessions.Select(s => s.PipeName), StringComparer.OrdinalIgnoreCase);
+                foreach (string deadPipe in _clientsByPipe.Keys.Where(p => !livePipes.Contains(p)).ToList())
+                {
+                    if (_clientsByPipe.Remove(deadPipe, out var deadClient))
+                    {
+                        try { deadClient.Dispose(); } catch { }
+                    }
+                }
+
+                if (_clientsByPipe.TryGetValue(target.PipeName, out var existingClient))
+                {
+                    if (!existingClient.IsConnected)
+                    {
+                        await existingClient.ConnectAsync(3000, cancellationToken).ConfigureAwait(false);
+                    }
+                    return existingClient;
+                }
+
+                var client = new RevitMcpClient(target.PipeName);
+                try
+                {
+                    await client.ConnectAsync(3000, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    client.Dispose();
+                    throw;
+                }
+
+                _clientsByPipe[target.PipeName] = client;
+                return client;
             }
-
-            _activeClient?.Dispose();
-            _activeClient = new RevitMcpClient(target.PipeName);
-            await _activeClient.ConnectAsync(3000, cancellationToken).ConfigureAwait(false);
-            _activePipeName = target.PipeName;
-
-            return _activeClient;
+            finally
+            {
+                _clientLock.Release();
+            }
         }
     }
 }

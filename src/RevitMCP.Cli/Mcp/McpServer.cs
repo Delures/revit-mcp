@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -29,7 +33,7 @@ namespace RevitMCP.Cli.Mcp
             "var ids = q.Elements.Select(e => e.Id).ToList();\n" +
             "Tools.CallOrThrow(\"manage_parameters\", new { action = \"set\", elementIds = ids, parameters = new[] { new { builtInName = \"ALL_MODEL_INSTANCE_COMMENTS\", value = \"Done\" } } });\n" +
             "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, " +
-            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) " +
+            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT inside Tools — call them directly as MCP tools.\n";
 
         private const string FullModeLead =
@@ -44,7 +48,7 @@ namespace RevitMCP.Cli.Mcp
             "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
             "Use individual model tools only for isolated single-step requests. " +
             "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, " +
-            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) " +
+            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT inside Tools — call them directly as MCP tools.\n";
 
         private const string ToolsBehaviorNote =
@@ -99,7 +103,13 @@ namespace RevitMCP.Cli.Mcp
             "If a tool's parameters are unclear, call describe_tool with name or names to get its exact schema.\n" +
             "Document lifecycle calls (open, close, save, sync) belong in manage_documents, never inside an open " +
             "transaction or transaction group: Revit forbids them there. Creating a document is allowed in manage_documents " +
-            "and, without an open transaction, in execute_csharp.";
+            "and, without an open transaction, in execute_csharp.\n" +
+            "Long pauses are normal in Revit: opening, creating, saving, upgrading, or synchronizing large projects " +
+            "(or heavy scripts/regeneration) can keep the UI thread busy without firing Idling for up to ~10 minutes. " +
+            "Do not assume Revit is frozen or dead just because uiState is 'Busy'/'Processing' or lastIdlingUtc is " +
+            "several minutes old — poll ping or list_revit_instances patiently instead of retrying aggressively or " +
+            "restarting Revit. If a tool call returns status 'running' with a jobId, wait with get_job_status " +
+            "(do not cancel it unless the user asked).";
 
         public static string BuildInstructions(McpToolProfile profile)
         {
@@ -107,11 +117,19 @@ namespace RevitMCP.Cli.Mcp
             return lead + ToolsBehaviorNote + SharedMemoryInstructions;
         }
 
-        private readonly RevitSessionRouter _router = new();
-        private readonly AgentKnowledgeManager _knowledgeManager = new();
+        private readonly RevitSessionRouter _router;
+        private readonly AgentKnowledgeManager _knowledgeManager;
+        private readonly McpJobManager _jobManager;
         private readonly McpToolRegistry _toolRegistry;
         private readonly McpToolContext _toolContext;
         private readonly McpToolProfile _toolProfile;
+        private readonly TimeSpan _syncToolThreshold;
+        private readonly TimeSpan _progressInterval;
+        private readonly SemaphoreSlim _stdoutLock = new(1, 1);
+        private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeRequests = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<long, Task> _inflightTasks = new();
+        private long _taskSeq;
+
         private readonly JsonSerializerOptions _jsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -120,65 +138,195 @@ namespace RevitMCP.Cli.Mcp
         };
 
         public McpServer(McpToolProfile toolProfile = McpToolProfile.Code)
+            : this(toolProfile, null, null, null, null, null)
+        {
+        }
+
+        public McpServer(
+            McpToolProfile toolProfile,
+            McpToolRegistry? toolRegistry,
+            RevitSessionRouter? router = null,
+            McpJobManager? jobManager = null,
+            TimeSpan? syncToolThreshold = null,
+            TimeSpan? progressInterval = null)
         {
             _toolProfile = toolProfile;
-            _toolRegistry = McpToolRegistry.CreateDefault();
+            _router = router ?? new RevitSessionRouter();
+            _knowledgeManager = new AgentKnowledgeManager();
+            _syncToolThreshold = syncToolThreshold ?? McpJobManager.DefaultSyncThreshold;
+            _progressInterval = progressInterval ?? TimeSpan.FromSeconds(3);
+            _jobManager = jobManager ?? new McpJobManager(_syncToolThreshold);
+            _toolRegistry = toolRegistry ?? McpToolRegistry.CreateDefault(_jobManager);
             _toolContext = new McpToolContext(_router, _knowledgeManager, _jsonOptions);
         }
+
+        public McpJobManager JobManager => _jobManager;
 
         public async Task RunAsync(CancellationToken cancellationToken = default)
         {
             var encoding = new System.Text.UTF8Encoding(false);
             using var reader = new StreamReader(Console.OpenStandardInput(), encoding);
             using var writer = new StreamWriter(Console.OpenStandardOutput(), encoding) { AutoFlush = true };
+            await RunAsync(reader, writer, cancellationToken).ConfigureAwait(false);
+        }
 
-            while (!cancellationToken.IsCancellationRequested)
+        public async Task RunAsync(TextReader reader, TextWriter writer, CancellationToken cancellationToken = default)
+        {
+            try
             {
-                string? line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-                if (line == null)
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    break;
-                }
+                    string? line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                    if (line == null)
+                    {
+                        break;
+                    }
 
-                if (string.IsNullOrWhiteSpace(line))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var jsonNode = JsonNode.Parse(line);
-                    if (jsonNode == null) continue;
-
-                    string? method = jsonNode["method"]?.GetValue<string>();
-                    var id = jsonNode["id"];
-
-                    // Notifications have no id
-                    if (id == null && method?.StartsWith("notifications/") == true)
+                    if (string.IsNullOrWhiteSpace(line))
                     {
                         continue;
                     }
 
-                    var response = await HandleMessageAsync(method, jsonNode["params"], id, cancellationToken).ConfigureAwait(false);
-                    if (response != null)
+                    JsonNode? jsonNode;
+                    try
                     {
-                        string respJson = JsonSerializer.Serialize(response, _jsonOptions);
-                        await writer.WriteLineAsync(respJson.AsMemory(), cancellationToken).ConfigureAwait(false);
+                        jsonNode = JsonNode.Parse(line);
                     }
+                    catch (Exception ex)
+                    {
+                        var parseErr = JsonRpcResponse.CreateError(null, JsonRpcErrorCodes.ParseError, ex.Message);
+                        await WriteJsonLineAsync(writer, parseErr, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (jsonNode == null) continue;
+
+                    string? method = jsonNode["method"]?.GetValue<string>();
+                    JsonNode? idNode = jsonNode["id"];
+                    JsonNode? paramsNode = jsonNode["params"];
+
+                    // Notifications have no id
+                    if (idNode == null)
+                    {
+                        if (string.Equals(method, "notifications/cancelled", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string? cancelId = NormalizeIdKey(paramsNode?["requestId"]);
+                            if (cancelId != null && _activeRequests.TryGetValue(cancelId, out var activeCts))
+                            {
+                                try { activeCts.Cancel(); } catch { }
+                            }
+                        }
+                        continue;
+                    }
+
+                    object? idValue = ParseIdValue(idNode);
+
+                    // Keep initialize synchronous so server metadata/instructions precede subsequent calls.
+                    if (string.Equals(method, "initialize", StringComparison.Ordinal))
+                    {
+                        var initResp = await HandleMessageAsync(method, paramsNode, idValue, writer, cancellationToken).ConfigureAwait(false);
+                        if (initResp != null)
+                        {
+                            await WriteJsonLineAsync(writer, initResp, cancellationToken).ConfigureAwait(false);
+                        }
+                        continue;
+                    }
+
+                    string? reqKey = NormalizeIdKey(idNode);
+                    var reqCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    if (reqKey != null)
+                    {
+                        _activeRequests[reqKey] = reqCts;
+                    }
+
+                    long seq = Interlocked.Increment(ref _taskSeq);
+                    Task inflight = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var response = await HandleMessageAsync(method, paramsNode, idValue, writer, reqCts.Token).ConfigureAwait(false);
+                            if (response != null && !reqCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                            {
+                                await WriteJsonLineAsync(writer, response, cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+                        catch (OperationCanceledException) when (reqCts.IsCancellationRequested)
+                        {
+                            // Canceled via notifications/cancelled or server shutdown: do not emit a stale result.
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!cancellationToken.IsCancellationRequested)
+                            {
+                                var errResponse = JsonRpcResponse.CreateError(idValue, JsonRpcErrorCodes.InternalError, ex.Message);
+                                try
+                                {
+                                    await WriteJsonLineAsync(writer, errResponse, cancellationToken).ConfigureAwait(false);
+                                }
+                                catch { }
+                            }
+                        }
+                        finally
+                        {
+                            if (reqKey != null)
+                            {
+                                _activeRequests.TryRemove(reqKey, out _);
+                            }
+                            reqCts.Dispose();
+                            _inflightTasks.TryRemove(seq, out _);
+                        }
+                    }, CancellationToken.None);
+
+                    _inflightTasks[seq] = inflight;
                 }
-                catch (Exception ex)
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Normal shutdown
+            }
+            finally
+            {
+                foreach (var kvp in _activeRequests)
                 {
-                    var errResponse = JsonRpcResponse.CreateError(null, JsonRpcErrorCodes.InternalError, ex.Message);
-                    string respJson = JsonSerializer.Serialize(errResponse, _jsonOptions);
-                    await writer.WriteLineAsync(respJson.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    try { kvp.Value.Cancel(); } catch { }
+                }
+
+                _jobManager.CancelAll();
+
+                Task[] pending = _inflightTasks.Values.ToArray();
+                if (pending.Length > 0)
+                {
+                    try
+                    {
+                        await Task.WhenAny(Task.WhenAll(pending), Task.Delay(1000)).ConfigureAwait(false);
+                    }
+                    catch { }
                 }
             }
         }
 
-        private async Task<JsonRpcResponse?> HandleMessageAsync(string? method, JsonNode? parameters, JsonNode? idNode, CancellationToken cancellationToken)
+        private async Task WriteJsonLineAsync(TextWriter writer, object payload, CancellationToken cancellationToken)
         {
-            object? idValue = idNode?.AsValue().GetValue<object>();
+            string respJson = JsonSerializer.Serialize(payload, _jsonOptions);
+            await _stdoutLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await writer.WriteLineAsync(respJson).ConfigureAwait(false);
+                await writer.FlushAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _stdoutLock.Release();
+            }
+        }
 
+        private async Task<JsonRpcResponse?> HandleMessageAsync(
+            string? method,
+            JsonNode? parameters,
+            object? idValue,
+            TextWriter writer,
+            CancellationToken cancellationToken)
+        {
             switch (method)
             {
                 case "initialize":
@@ -208,7 +356,7 @@ namespace RevitMCP.Cli.Mcp
                     });
 
                 case "tools/call":
-                    return await HandleToolCallAsync(idValue, parameters, cancellationToken).ConfigureAwait(false);
+                    return await HandleToolCallAsync(idValue, parameters, writer, cancellationToken).ConfigureAwait(false);
 
                 case "resources/list":
                     return JsonRpcResponse.Success(idValue, new
@@ -240,7 +388,11 @@ namespace RevitMCP.Cli.Mcp
             }
         }
 
-        private async Task<JsonRpcResponse> HandleToolCallAsync(object? idValue, JsonNode? parameters, CancellationToken cancellationToken)
+        private async Task<JsonRpcResponse> HandleToolCallAsync(
+            object? idValue,
+            JsonNode? parameters,
+            TextWriter writer,
+            CancellationToken cancellationToken)
         {
             string? toolName = parameters?["name"]?.GetValue<string>();
             var args = parameters?["arguments"];
@@ -255,39 +407,174 @@ namespace RevitMCP.Cli.Mcp
                 return _toolContext.FormatMcpErrorResult(idValue, $"Unknown tool '{toolName}'.");
             }
 
+            int? requestedPid = null;
+            if (args is JsonObject argObject &&
+                argObject.TryGetPropertyValue("processId", out JsonNode? pidNode) &&
+                pidNode != null)
+            {
+                try
+                {
+                    requestedPid = pidNode.GetValue<int>();
+                }
+                catch
+                {
+                    return _toolContext.FormatMcpErrorResult(idValue, "processId must be an integer (Revit process ID).");
+                }
+
+                if (requestedPid <= 0)
+                {
+                    return _toolContext.FormatMcpErrorResult(idValue, "processId must be a positive Revit process ID.");
+                }
+            }
+
+            object? progressToken = ParseProgressToken(parameters?["_meta"]?["progressToken"]);
+            CancellationTokenSource? progressCts = null;
+            Task? progressTask = null;
+            IDisposable? progressScope = null;
+
+            if (progressToken != null)
+            {
+                var sw = Stopwatch.StartNew();
+                double lastProgress = 0;
+                var progressLock = new object();
+
+                Func<double, string?, CancellationToken, Task> reporter = async (progressValue, message, ct) =>
+                {
+                    double monotonic;
+                    lock (progressLock)
+                    {
+                        monotonic = progressValue > lastProgress ? progressValue : lastProgress + 0.001;
+                        lastProgress = monotonic;
+                    }
+
+                    var notification = new
+                    {
+                        jsonrpc = "2.0",
+                        method = "notifications/progress",
+                        @params = new
+                        {
+                            progressToken,
+                            progress = Math.Round(monotonic, 3),
+                            message
+                        }
+                    };
+
+                    await WriteJsonLineAsync(writer, notification, ct).ConfigureAwait(false);
+                };
+
+                progressScope = _toolContext.PushProgressReporter(reporter);
+                progressCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                CancellationToken pToken = progressCts.Token;
+
+                if (_progressInterval > TimeSpan.Zero)
+                {
+                    progressTask = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            while (!pToken.IsCancellationRequested)
+                            {
+                                await Task.Delay(_progressInterval, pToken).ConfigureAwait(false);
+                                double elapsed = Math.Round(sw.Elapsed.TotalSeconds, 1);
+                                await reporter(elapsed, $"Executing {toolName} ({elapsed:0.#}s elapsed)...", pToken).ConfigureAwait(false);
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Normal stop when tool finishes or cancels
+                        }
+                        catch
+                        {
+                            // Never fail tool execution due to progress notification write failure
+                        }
+                    }, CancellationToken.None);
+                }
+            }
+
             try
             {
-                int? requestedPid = null;
-                if (args is JsonObject argObject &&
-                    argObject.TryGetPropertyValue("processId", out JsonNode? pidNode) &&
-                    pidNode != null)
+                async Task<JsonRpcResponse> ExecuteToolWorkAsync(CancellationToken workCt)
                 {
-                    try
+                    // A per-call target overrides the sticky select_revit_instance choice for this call only.
+                    IDisposable? scope = requestedPid.HasValue ? _router.UseInstance(requestedPid.Value) : null;
+                    using (scope)
                     {
-                        requestedPid = pidNode.GetValue<int>();
-                    }
-                    catch
-                    {
-                        return _toolContext.FormatMcpErrorResult(idValue, "processId must be an integer (Revit process ID).");
-                    }
-
-                    if (requestedPid <= 0)
-                    {
-                        return _toolContext.FormatMcpErrorResult(idValue, "processId must be a positive Revit process ID.");
+                        return await tool.ExecuteAsync(_toolContext, idValue, args, workCt).ConfigureAwait(false);
                     }
                 }
 
-                // A per-call target overrides the sticky select_revit_instance choice for this call only.
-                IDisposable? scope = requestedPid.HasValue ? _router.UseInstance(requestedPid.Value) : null;
-                using (scope)
+                // Job management tools themselves run directly without wrapping in a background job.
+                if (string.Equals(toolName, "get_job_status", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(toolName, "cancel_job", StringComparison.OrdinalIgnoreCase))
                 {
-                    return await tool.ExecuteAsync(_toolContext, idValue, args, cancellationToken).ConfigureAwait(false);
+                    return await ExecuteToolWorkAsync(cancellationToken).ConfigureAwait(false);
                 }
+
+                return await _jobManager.RunWithThresholdAsync(
+                    toolName,
+                    idValue,
+                    _toolContext,
+                    ExecuteToolWorkAsync,
+                    cancellationToken,
+                    _syncToolThreshold).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 return _toolContext.FormatMcpErrorResult(idValue, $"Tool '{toolName}' execution failed: {ex.Message}");
             }
+            finally
+            {
+                if (progressCts != null)
+                {
+                    try { progressCts.Cancel(); } catch { }
+                    if (progressTask != null)
+                    {
+                        try { await progressTask.ConfigureAwait(false); } catch { }
+                    }
+                    progressCts.Dispose();
+                }
+
+                progressScope?.Dispose();
+            }
+        }
+
+        private static object? ParseIdValue(JsonNode? idNode)
+        {
+            if (idNode == null) return null;
+            if (idNode is JsonValue jv)
+            {
+                if (jv.TryGetValue<long>(out long l)) return l;
+                if (jv.TryGetValue<string>(out string? s)) return s;
+                return jv.GetValue<object>();
+            }
+            return idNode.ToJsonString();
+        }
+
+        private static string? NormalizeIdKey(JsonNode? idNode)
+        {
+            if (idNode == null) return null;
+            if (idNode is JsonValue jv)
+            {
+                if (jv.TryGetValue<string>(out string? s)) return s;
+                if (jv.TryGetValue<long>(out long l)) return l.ToString(CultureInfo.InvariantCulture);
+                return jv.ToJsonString();
+            }
+            return idNode.ToJsonString();
+        }
+
+        private static object? ParseProgressToken(JsonNode? tokenNode)
+        {
+            if (tokenNode == null) return null;
+            if (tokenNode is JsonValue jv)
+            {
+                if (jv.TryGetValue<string>(out string? s) && !string.IsNullOrEmpty(s)) return s;
+                if (jv.TryGetValue<long>(out long l)) return l;
+            }
+            return null;
         }
 
         private JsonRpcResponse HandleResourceRead(object? idValue, JsonNode? parameters)

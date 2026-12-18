@@ -1,46 +1,71 @@
 using System;
-using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.UI;
+using RevitMCP.Shared.Ipc;
 
 namespace RevitMCP.Plugin.Core
 {
-    public class RevitTask
+    public class RevitTask : QueuedTask<UIApplication>
     {
-        public Func<UIApplication, object?> Action { get; set; } = null!;
-        public TaskCompletionSource<object?> CompletionSource { get; set; } = null!;
-        public string ActionSummary { get; set; } = string.Empty;
-        public string AgentName { get; set; } = string.Empty;
-        public DateTime QueuedAtUtc { get; set; } = DateTime.UtcNow;
     }
 
     public class RevitTaskDispatcher : IExternalEventHandler
     {
-        private readonly ExternalEvent _externalEvent;
-        private readonly ConcurrentQueue<RevitTask> _queue = new ConcurrentQueue<RevitTask>();
-        private readonly ConcurrentQueue<RevitTask> _readOnlyQueue = new ConcurrentQueue<RevitTask>();
-        private Action<RevitTask>? _onTaskExecuting;
-        private Action<RevitTask, bool, string?>? _onTaskCompleted;
+        private readonly ExternalEvent? _externalEvent;
+        private readonly QueuedTaskDispatcher<UIApplication> _inner;
 
         /// <summary>
         /// Set by the application. Read-only work is serviced from Idling instead of
         /// ExternalEvent while this returns true, because Revit does not fire ExternalEvent
         /// during sketch / in-place / group edit modes.
         /// </summary>
-        public Func<bool>? IsEditModeActive { get; set; }
+        public Func<bool>? IsEditModeActive
+        {
+            get => _inner.IsEditModeActive;
+            set => _inner.IsEditModeActive = value;
+        }
+
+        public bool IsExecuting => _inner.IsExecuting;
+        public string? CurrentActionSummary => _inner.CurrentActionSummary;
 
         public RevitTaskDispatcher()
+            : this(null, null)
         {
             _externalEvent = ExternalEvent.Create(this);
         }
 
-        public void RegisterCallbacks(
-            Action<RevitTask> onTaskExecuting,
-            Action<RevitTask, bool, string?> onTaskCompleted)
+        internal RevitTaskDispatcher(
+            Func<TaskPumpRaiseResult>? raisePump,
+            TimeSpan? defaultAcquireTimeout)
         {
-            _onTaskExecuting = onTaskExecuting;
-            _onTaskCompleted = onTaskCompleted;
+            _inner = new QueuedTaskDispatcher<UIApplication>(
+                raisePump ?? RaiseExternalEvent,
+                defaultAcquireTimeout);
+        }
+
+        private TaskPumpRaiseResult RaiseExternalEvent()
+        {
+            if (_externalEvent == null)
+            {
+                return TaskPumpRaiseResult.Denied;
+            }
+
+            ExternalEventRequest req = _externalEvent.Raise();
+            return req switch
+            {
+                ExternalEventRequest.Accepted => TaskPumpRaiseResult.Accepted,
+                ExternalEventRequest.Pending => TaskPumpRaiseResult.Pending,
+                ExternalEventRequest.TimedOut => TaskPumpRaiseResult.TimedOut,
+                _ => TaskPumpRaiseResult.Denied
+            };
+        }
+
+        public void RegisterCallbacks(
+            Action<QueuedTask<UIApplication>> onTaskExecuting,
+            Action<QueuedTask<UIApplication>, bool, string?> onTaskCompleted)
+        {
+            _inner.RegisterCallbacks(onTaskExecuting, onTaskCompleted);
         }
 
         public Task<object?> DispatchAsync(
@@ -48,46 +73,21 @@ namespace RevitMCP.Plugin.Core
             string actionSummary = "",
             string agentName = "Agent",
             CancellationToken cancellationToken = default,
-            bool readOnly = false)
+            bool readOnly = false,
+            TimeSpan? acquireTimeout = null)
         {
-            var tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                tcs.TrySetCanceled(cancellationToken);
-                return tcs.Task;
-            }
-
-            var task = new RevitTask
-            {
-                Action = action,
-                CompletionSource = tcs,
-                ActionSummary = actionSummary,
-                AgentName = agentName,
-                QueuedAtUtc = DateTime.UtcNow
-            };
-
-            // Read-only work can be serviced by Idling while an edit mode is active. In the
-            // normal idle state it stays on the ordered ExternalEvent queue so that a query
-            // issued after a modification observes that modification.
-            bool useIdlingPump = readOnly && (IsEditModeActive?.Invoke() ?? false);
-            if (useIdlingPump)
-            {
-                _readOnlyQueue.Enqueue(task);
-            }
-            else
-            {
-                _queue.Enqueue(task);
-                _externalEvent.Raise();
-            }
-
-            return tcs.Task;
+            return _inner.DispatchAsync(
+                action,
+                actionSummary,
+                agentName,
+                cancellationToken,
+                readOnly,
+                acquireTimeout);
         }
 
         public void Execute(UIApplication app)
         {
-            Drain(_queue, app);
-            Drain(_readOnlyQueue, app);
+            _inner.Execute(app);
         }
 
         /// <summary>
@@ -96,26 +96,7 @@ namespace RevitMCP.Plugin.Core
         /// </summary>
         public void ExecuteReadOnly(UIApplication app)
         {
-            Drain(_readOnlyQueue, app);
-        }
-
-        private void Drain(ConcurrentQueue<RevitTask> queue, UIApplication app)
-        {
-            while (queue.TryDequeue(out var task))
-            {
-                _onTaskExecuting?.Invoke(task);
-                try
-                {
-                    object? result = task.Action(app);
-                    task.CompletionSource.TrySetResult(result);
-                    _onTaskCompleted?.Invoke(task, true, null);
-                }
-                catch (Exception ex)
-                {
-                    task.CompletionSource.TrySetException(ex);
-                    _onTaskCompleted?.Invoke(task, false, ex.Message);
-                }
-            }
+            _inner.ExecuteReadOnly(app);
         }
 
         public string GetName()
