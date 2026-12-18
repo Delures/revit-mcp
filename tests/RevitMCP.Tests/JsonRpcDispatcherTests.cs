@@ -108,9 +108,17 @@ namespace RevitMCP.Tests
         [Theory]
         [InlineData(RevitUiStates.InSketchMode)]
         [InlineData(RevitUiStates.ModalActive)]
+        [InlineData(RevitUiStates.Starting)]
+        [InlineData(RevitUiStates.Busy)]
         public async Task DispatchAsync_WhenHandlerRequiresIdleUiAndUiIsBusy_BlocksExecution(string busyState)
         {
-            var session = new RevitSessionInfo { UiState = busyState, EditMode = "Sketch" };
+            var session = new RevitSessionInfo
+            {
+                UiState = busyState,
+                EditMode = "Sketch",
+                BusyReason = "Opening document 'Model.rvt'",
+                LastIdlingUtc = DateTime.UtcNow.AddSeconds(-4)
+            };
             var dispatcher = new JsonRpcDispatcher(() => session);
             var handler = new TestHandler("modify_slab", requiresIdleUi: true);
             dispatcher.Register(handler);
@@ -121,6 +129,51 @@ namespace RevitMCP.Tests
             Assert.NotNull(resp.Error);
             Assert.Equal(JsonRpcErrorCodes.RevitUiBusy, resp.Error!.Code);
             Assert.Contains("Revit UI is busy", resp.Error.Message);
+            Assert.Contains("Last idle", resp.Error.Message);
+        }
+
+        [Fact]
+        public async Task DispatchAsync_StartingState_IncludesBusyReasonAndNotIdleMessage()
+        {
+            var session = new RevitSessionInfo
+            {
+                UiState = RevitUiStates.Starting,
+                BusyReason = "Revit is starting up",
+                LastIdlingUtc = null
+            };
+            var dispatcher = new JsonRpcDispatcher(() => session);
+            var handler = new ReadOnlyTestHandler("query_elements");
+            dispatcher.Register(handler);
+
+            var resp = await dispatcher.DispatchAsync(new JsonRpcRequest { Id = 15, Method = "query_elements" });
+
+            Assert.False(handler.WasExecuted);
+            Assert.NotNull(resp.Error);
+            Assert.Equal(JsonRpcErrorCodes.RevitUiBusy, resp.Error!.Code);
+            Assert.Contains("starting up", resp.Error.Message);
+            Assert.Contains("has not reached idle state yet", resp.Error.Message);
+        }
+
+        [Fact]
+        public async Task DispatchAsync_BusyState_BlocksEvenReadOnlyHandler_AndIncludesBusyReason()
+        {
+            var session = new RevitSessionInfo
+            {
+                UiState = RevitUiStates.Busy,
+                BusyReason = "Synchronizing 'Central.rvt' with central",
+                LastIdlingUtc = DateTime.UtcNow.AddSeconds(-12)
+            };
+            var dispatcher = new JsonRpcDispatcher(() => session);
+            var handler = new ReadOnlyTestHandler("query_elements");
+            dispatcher.Register(handler);
+
+            var resp = await dispatcher.DispatchAsync(new JsonRpcRequest { Id = 16, Method = "query_elements" });
+
+            Assert.False(handler.WasExecuted);
+            Assert.NotNull(resp.Error);
+            Assert.Equal(JsonRpcErrorCodes.RevitUiBusy, resp.Error!.Code);
+            Assert.Contains("Synchronizing 'Central.rvt' with central", resp.Error.Message);
+            Assert.Contains("Last idle", resp.Error.Message);
         }
 
         [Fact]

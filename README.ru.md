@@ -61,11 +61,11 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 
 Перезапустите клиент после редактирования конфигурации: список инструментов кэшируется при запуске. Revit должен быть запущен — без него сервер отвечает, но инструменты модели сообщают об отсутствии активной сессии.
 
-### Профили инструментов: Code Mode (по умолчанию в 2.0.0) и Full
+### Профили инструментов: Code Mode (по умолчанию) и Full
 
 Начиная с версии **2.0.0**, `RevitMCP.Cli` по умолчанию запускается в режиме **Code Mode (`code`)**:
-- **`code` (по умолчанию):** отдаёт клиенту **14 инструментов** в `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, инструменты экземпляров Revit и базы знаний). Остальные 14 инструментов моделирования и анализа вызываются внутри скриптов `execute_csharp` через встроенный фасад `Tools.*` (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), а их точные схемы и DTO-структуры подтягиваются через `describe_tool`.
-- **`full` (классический режим):** показывает все **28 инструментов** по отдельности в `tools/list`.
+- **`code` (по умолчанию):** отдаёт клиенту **16 инструментов** в `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, инструменты экземпляров Revit, фоновых задач `get_job_status`/`cancel_job` и базы знаний). Остальные 14 инструментов моделирования и анализа вызываются внутри скриптов `execute_csharp` через встроенный фасад `Tools.*` (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), а их точные схемы и DTO-структуры подтягиваются через `describe_tool`.
+- **`full` (классический режим):** показывает все **30 инструментов** по отдельности в `tools/list`.
 
 ```powershell
 # Постоянное переключение (%LocalAppData%\RevitMCP\settings.json)
@@ -88,8 +88,9 @@ RevitMCP.Cli.exe --profile full
 | Аспект | Revit MCP (C#) |
 | :--- | :--- |
 | **Стек** | **100% C#**: .NET 8 CLI + мультитаргет-плагин (net48 / net8.0-windows / net10.0-windows) + net48 WPF-апдейтер |
-| **IPC-транспорт** | **Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON без ограничения размера |
-| **Несколько окон Revit** | **Да**, маршрутизация по PID; `processId` в вызове переопределяет выбор для одного запроса |
+| **IPC-транспорт** | **Неблокирующие Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON с мультиплексированием запросов, `notifications/cancelled` и без ограничения размера |
+| **Несколько окон Revit** | **Да**, отдельные пул-клиенты по PID; занятый Revit не блокирует работу с другим окном |
+| **Защита от тайм-аутов и «локов»** | **Двухфазная диспетчеризация** (`acquireTimeout` 5 с → быстрый `RevitUiBusy`), честные статусы `Starting`/`Busy`/`ModalActive`/`Processing` через Win32-проверки, `notifications/progress` и автоперевод вызовов >25 с в фоновые задачи (`get_job_status` / `cancel_job`) |
 | **Версии моделей** | **`inspect_model_file`** читает версию `.rvt`/`.rfa` без Revit; **`launch_revit`** запускает нужный релиз. Модель новее хоста не открывается, апгрейд — только по явному разрешению |
 | **Произвольный код и Code Mode** | **Полный `IRevitScriptContext` + фасад `Tools.*`**: цепочки из всех 16 инструментов модели (`Tools.QueryElements`, `Tools.Call<T>(...)`) внутри `execute_csharp` с `WithTransaction` / `WithTransactionGroup` и трассировкой `toolCalls[]` |
 | **Roslyn** | **Изолированный `AssemblyLoadContext`** (.NET 8), SHA-256 кэш делегатов (net48), без утечек памяти между вызовами |
@@ -103,11 +104,13 @@ RevitMCP.Cli.exe --profile full
 
 ---
 
-## Инструменты MCP (28 зарегистрировано; 14 в `code` по умолчанию, все 28 в `full`)
+## Инструменты MCP (30 зарегистрировано; 16 в `code` по умолчанию, все 30 в `full`)
 
 | Инструмент | Назначение |
 | :--- | :--- |
-| `ping` | Проверка связи и задержки Named Pipe |
+| `ping` | Неблокирующая проверка связи, статуса UI (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` и `lastIdlingUtc` |
+| `get_job_status` | Опрос и получение результата фоновой задачи, запущенной при превышении 25-секундного порога |
+| `cancel_job` | Отмена активной фоновой задачи по `jobId` |
 | `list_revit_instances` | Поиск запущенных процессов Revit |
 | `select_revit_instance` | Переключение активного окна Revit (или `processId` в каждом вызове) |
 | `inspect_model_file` | Версия Revit, в которой сохранён .rvt/.rfa/.rte/.rft (читается из заголовка без запуска Revit), установленные и запущенные версии, рекомендация: открыть в запущенном экземпляре, запустить нужную версию, спросить разрешение на апгрейд или отказать |
@@ -162,7 +165,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 2.0.0
+.\build-installer.ps1 -AppVersion 2.1.0
 ```
 
 ### Поддерживаемые версии Revit

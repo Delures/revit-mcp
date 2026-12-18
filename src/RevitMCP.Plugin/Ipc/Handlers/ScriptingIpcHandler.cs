@@ -128,6 +128,22 @@ namespace RevitMCP.Plugin.Ipc.Handlers
 
                 return JsonRpcResponse.Success(request.Id, scriptResult);
             }
+            catch (RevitUiBusyException ex)
+            {
+                _context.DockablePane?.CompleteActivity(activityId, "Error", 0, null, ex.Message);
+                AuditLogger.LogAction(agentName, summary, false, 0, ex.Message);
+
+                return JsonRpcResponse.CreateError(
+                    request.Id,
+                    JsonRpcErrorCodes.RevitUiBusy,
+                    ex.Message);
+            }
+            catch (OperationCanceledException)
+            {
+                _context.DockablePane?.CompleteActivity(activityId, "Error", 0, null, "Canceled");
+                AuditLogger.LogAction(agentName, summary, false, 0, "Canceled");
+                throw;
+            }
             catch (Exception ex)
             {
                 _context.DockablePane?.CompleteActivity(activityId, "Error", 0, null, ex.Message);

@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
@@ -57,15 +59,48 @@ namespace RevitMCP.Plugin
         private NamedPipeIpcServer? _pipeServer;
         private AgentActivityDockablePane? _dockablePane;
 
+        private readonly object _stateLock = new object();
         private int _processId;
         private string _revitVersion = string.Empty;
         private string _pipeName = string.Empty;
-        private volatile string _uiState = RevitUiStates.Ready;
+        private volatile string _uiState = RevitUiStates.Starting;
+        private volatile string? _busyReason = "Revit is starting up";
+        private volatile bool _hasSeenIdling;
+        private volatile bool _isApplicationInitialized;
+        private DateTime? _lastIdlingUtc;
+        private DateTime _startTimeUtc = DateTime.UtcNow;
+        private IntPtr _mainWindowHandle = IntPtr.Zero;
+        private string _mainWindowTitle = string.Empty;
         private volatile string? _editMode;
         private string? _activeDocTitle;
         private string? _activeDocPath;
         private bool _isDocOpen;
         private DateTime _lastHeartbeatUtc = DateTime.UtcNow;
+
+        private const uint WmNull = 0x0000;
+        private const uint SmtoAbortIfHung = 0x0002;
+        private const uint UiResponsivenessProbeTimeoutMs = 100;
+        private static readonly TimeSpan StaleIdlingThreshold = TimeSpan.FromSeconds(10);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindowEnabled(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SendMessageTimeout(
+            IntPtr hWnd,
+            uint msg,
+            UIntPtr wParam,
+            IntPtr lParam,
+            uint fuFlags,
+            uint uTimeout,
+            out UIntPtr lpdwResult);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowTextLength(IntPtr hWnd);
 
         public Result OnStartup(UIControlledApplication application)
         {
@@ -76,9 +111,22 @@ namespace RevitMCP.Plugin
             {
                 McpStorageContext.Initialize();
 
-                _processId = Process.GetCurrentProcess().Id;
+                using var currentProcess = Process.GetCurrentProcess();
+                _processId = currentProcess.Id;
+                _startTimeUtc = currentProcess.StartTime.ToUniversalTime();
                 _revitVersion = application.ControlledApplication.VersionNumber;
                 _pipeName = NamedPipeUtils.GetPipeName(_revitVersion, _processId);
+
+                lock (_stateLock)
+                {
+                    _uiState = RevitUiStates.Starting;
+                    _busyReason = "Revit is starting up";
+                    _hasSeenIdling = false;
+                    _isApplicationInitialized = false;
+                    _lastIdlingUtc = null;
+                }
+
+                RefreshMainWindowCacheOnUiThread(application.MainWindowHandle);
 
                 // 1. Initialize Task Dispatcher
                 _taskDispatcher = new RevitTaskDispatcher
@@ -108,6 +156,7 @@ namespace RevitMCP.Plugin
                 _pipeServer.Start();
 
                 // 5. Subscribe to application events
+                application.ControlledApplication.ApplicationInitialized += OnApplicationInitialized;
                 application.ControlledApplication.DocumentOpened += OnDocumentOpened;
                 application.ControlledApplication.DocumentCreated += OnDocumentCreated;
                 application.ControlledApplication.DocumentClosed += OnDocumentClosed;
@@ -135,6 +184,7 @@ namespace RevitMCP.Plugin
 
                 if (_uiApp != null)
                 {
+                    _uiApp.ControlledApplication.ApplicationInitialized -= OnApplicationInitialized;
                     _uiApp.ControlledApplication.DocumentOpened -= OnDocumentOpened;
                     _uiApp.ControlledApplication.DocumentCreated -= OnDocumentCreated;
                     _uiApp.ControlledApplication.DocumentClosed -= OnDocumentClosed;
@@ -223,14 +273,34 @@ namespace RevitMCP.Plugin
             }
         }
 
+        private void OnApplicationInitialized(object? sender, ApplicationInitializedEventArgs e)
+        {
+            _isApplicationInitialized = true;
+            RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
+            lock (_stateLock)
+            {
+                if (!_hasSeenIdling)
+                {
+                    _busyReason = "Revit is initializing UI (waiting for first Idling)";
+                }
+            }
+            UpdateSessionRegistry();
+        }
+
         private void OnDocumentOpened(object? sender, DocumentOpenedEventArgs e)
         {
-            UpdateDocState(e.Document);
+            if (e.Document != null)
+            {
+                UpdateDocState(e.Document);
+            }
         }
 
         private void OnDocumentCreated(object? sender, DocumentCreatedEventArgs e)
         {
-            UpdateDocState(e.Document);
+            if (e.Document != null)
+            {
+                UpdateDocState(e.Document);
+            }
         }
 
         private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e)
@@ -239,14 +309,27 @@ namespace RevitMCP.Plugin
             _activeDocPath = null;
             _isDocOpen = false;
             _editMode = null;
+            RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
             _dockablePane?.UpdateUiState(_uiState, "No document open");
             UpdateSessionRegistry();
         }
 
         private void OnIdling(object? sender, IdlingEventArgs e)
         {
+            bool stateChanged = false;
+            lock (_stateLock)
+            {
+                _lastIdlingUtc = DateTime.UtcNow;
+                if (!_hasSeenIdling)
+                {
+                    _hasSeenIdling = true;
+                    stateChanged = true;
+                }
+            }
+
             if (sender is UIApplication uiapp)
             {
+                RefreshMainWindowCacheOnUiThread(uiapp.MainWindowHandle);
                 _dockablePane?.Initialize(uiapp);
 
                 // Revit does not deliver ExternalEvent while an edit mode is active, but
@@ -255,15 +338,39 @@ namespace RevitMCP.Plugin
                 _taskDispatcher?.ExecuteReadOnly(uiapp);
 
                 var doc = uiapp.ActiveUIDocument?.Document;
+                string newState;
+                string? newEditMode;
                 if (doc != null)
                 {
                     // IsModifiable covers every edit mode; IsInEditMode() is used when the
                     // target Revit API exposes it. Keep both so the state is correct
                     // across Revit versions.
                     bool inEditMode = IsDocumentInEditMode(doc);
-                    _uiState = inEditMode ? RevitUiStates.InSketchMode : RevitUiStates.Ready;
-                    _editMode = inEditMode ? ResolveEditModeName(doc) : null;
+                    newState = inEditMode ? RevitUiStates.InSketchMode : RevitUiStates.Ready;
+                    newEditMode = inEditMode ? ResolveEditModeName(doc) : null;
+                }
+                else
+                {
+                    newState = RevitUiStates.Ready;
+                    newEditMode = null;
+                }
 
+                lock (_stateLock)
+                {
+                    if (!(_taskDispatcher?.IsExecuting ?? false))
+                    {
+                        if (_uiState != newState)
+                        {
+                            stateChanged = true;
+                        }
+                        _uiState = newState;
+                        _editMode = newEditMode;
+                        _busyReason = null;
+                    }
+                }
+
+                if (doc != null)
+                {
                     if (_activeDocTitle != doc.Title)
                     {
                         UpdateDocState(doc);
@@ -275,14 +382,12 @@ namespace RevitMCP.Plugin
                 }
                 else
                 {
-                    _uiState = RevitUiStates.Ready;
-                    _editMode = null;
                     _dockablePane?.UpdateUiState(_uiState, "No document open");
                 }
             }
 
-            // Periodically refresh heartbeat in session registry
-            if ((DateTime.UtcNow - _lastHeartbeatUtc).TotalSeconds > 10)
+            // Periodically refresh heartbeat in session registry (or immediately on state transitions)
+            if (stateChanged || (DateTime.UtcNow - _lastHeartbeatUtc).TotalSeconds > 10)
             {
                 _lastHeartbeatUtc = DateTime.UtcNow;
                 UpdateSessionRegistry();
@@ -294,6 +399,7 @@ namespace RevitMCP.Plugin
             _activeDocTitle = doc.Title;
             _activeDocPath = doc.IsModelInCloud ? doc.GetCloudModelPath()?.GetModelGUID().ToString() : doc.PathName;
             _isDocOpen = true;
+            RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
             _dockablePane?.UpdateUiState(_uiState, _activeDocTitle);
             UpdateSessionRegistry();
         }
@@ -365,21 +471,139 @@ namespace RevitMCP.Plugin
             }
         }
 
+        /// <summary>
+        /// Refreshes the cached Revit main window handle and title. Must only be called on the Revit UI thread:
+        /// calling Process.MainWindowTitle or GetWindowText from a background IPC thread sends WM_GETTEXT
+        /// synchronously and blocks until the Revit UI thread becomes idle.
+        /// </summary>
+        private void RefreshMainWindowCacheOnUiThread(IntPtr preferredHandle)
+        {
+            try
+            {
+                IntPtr handle = preferredHandle;
+                if (handle == IntPtr.Zero)
+                {
+                    using var currentProcess = Process.GetCurrentProcess();
+                    handle = currentProcess.MainWindowHandle;
+                }
+
+                string title = string.Empty;
+                if (handle != IntPtr.Zero)
+                {
+                    int len = GetWindowTextLength(handle);
+                    if (len > 0)
+                    {
+                        var sb = new StringBuilder(len + 1);
+                        if (GetWindowText(handle, sb, sb.Capacity) > 0)
+                        {
+                            title = sb.ToString();
+                        }
+                    }
+                }
+
+                lock (_stateLock)
+                {
+                    if (handle != IntPtr.Zero)
+                    {
+                        _mainWindowHandle = handle;
+                    }
+                    if (!string.IsNullOrEmpty(title))
+                    {
+                        _mainWindowTitle = title;
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort UI cache refresh; never fail Revit callbacks.
+            }
+        }
+
+        private static bool IsWindowUnresponsive(IntPtr hWnd)
+        {
+            return SendMessageTimeout(
+                hWnd,
+                WmNull,
+                UIntPtr.Zero,
+                IntPtr.Zero,
+                SmtoAbortIfHung,
+                UiResponsivenessProbeTimeoutMs,
+                out _) == IntPtr.Zero;
+        }
+
         public RevitSessionInfo GetCurrentSessionInfo()
         {
+            IntPtr mainWindowHandle;
+            string mainWindowTitle;
+            string uiState;
+            string? busyReason;
+            DateTime? lastIdlingUtc;
+            bool hasSeenIdling;
+            bool isAppInit;
+            string? editMode;
+
+            lock (_stateLock)
+            {
+                mainWindowHandle = _mainWindowHandle;
+                mainWindowTitle = _mainWindowTitle;
+                uiState = _uiState;
+                busyReason = _busyReason;
+                lastIdlingUtc = _lastIdlingUtc;
+                hasSeenIdling = _hasSeenIdling;
+                isAppInit = _isApplicationInitialized;
+                editMode = _editMode;
+            }
+
+            if (_taskDispatcher?.IsExecuting == true)
+            {
+                uiState = RevitUiStates.Processing;
+                string? op = _taskDispatcher.CurrentActionSummary;
+                busyReason = string.IsNullOrWhiteSpace(op)
+                    ? "Executing Revit MCP operation"
+                    : $"Executing: {op}";
+            }
+            else if (!hasSeenIdling)
+            {
+                uiState = RevitUiStates.Starting;
+                busyReason ??= isAppInit
+                    ? "Revit is initializing UI (waiting for first Idling)"
+                    : "Revit is starting up";
+            }
+            else if (uiState == RevitUiStates.Ready || uiState == RevitUiStates.InSketchMode)
+            {
+                if (mainWindowHandle != IntPtr.Zero && !IsWindowEnabled(mainWindowHandle))
+                {
+                    uiState = RevitUiStates.ModalActive;
+                    busyReason = "A modal dialog is open in Revit";
+                }
+                else if (mainWindowHandle != IntPtr.Zero && IsWindowUnresponsive(mainWindowHandle))
+                {
+                    uiState = RevitUiStates.Busy;
+                    busyReason = "Revit UI thread is unresponsive (may be opening, creating, saving, or synchronizing a model, starting up, or executing another operation)";
+                }
+                else if (lastIdlingUtc.HasValue && (DateTime.UtcNow - lastIdlingUtc.Value) > StaleIdlingThreshold)
+                {
+                    double idleAgeSeconds = Math.Max(0.0, (DateTime.UtcNow - lastIdlingUtc.Value).TotalSeconds);
+                    uiState = RevitUiStates.Busy;
+                    busyReason = $"Revit has not fired Idling for {idleAgeSeconds:F1}s (may be busy with a modal dialog, opening/creating/saving a model, starting up, or an active user operation)";
+                }
+            }
+
             return new RevitSessionInfo
             {
                 ProcessId = _processId,
                 RevitVersion = _revitVersion,
                 PipeName = _pipeName,
-                MainWindowHandle = Process.GetCurrentProcess().MainWindowHandle.ToInt64(),
-                MainWindowTitle = Process.GetCurrentProcess().MainWindowTitle,
+                MainWindowHandle = mainWindowHandle.ToInt64(),
+                MainWindowTitle = mainWindowTitle,
                 ActiveDocumentPath = _activeDocPath,
                 ActiveDocumentTitle = _activeDocTitle,
                 IsDocumentOpen = _isDocOpen,
-                UiState = _uiState,
-                EditMode = _editMode,
-                StartTimeUtc = Process.GetCurrentProcess().StartTime.ToUniversalTime(),
+                UiState = uiState,
+                BusyReason = busyReason,
+                LastIdlingUtc = lastIdlingUtc,
+                EditMode = editMode,
+                StartTimeUtc = _startTimeUtc,
                 LastHeartbeatUtc = DateTime.UtcNow
             };
         }

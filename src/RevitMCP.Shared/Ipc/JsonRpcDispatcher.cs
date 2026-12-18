@@ -48,26 +48,63 @@ namespace RevitMCP.Shared.Ipc
 
             // Middleware: Revit UI Busy Check.
             // Read-only handlers are allowed through in an edit mode because they are serviced
-            // from Idling (ExternalEvent cannot fire there). Modal dialogs still block everything.
+            // from Idling (ExternalEvent cannot fire there). Modal dialogs, Starting, and Busy
+            // document operations block everything that requires an idle Revit UI.
             if (handler.RequiresIdleUi)
             {
                 var session = _sessionInfoProvider();
                 bool readOnlyEditMode = handler is IEditModeReadOnlyHandler;
 
-                if (session.UiState == RevitUiStates.ModalActive ||
-                    (session.UiState == RevitUiStates.InSketchMode && !readOnlyEditMode))
+                bool blocked =
+                    session.UiState == RevitUiStates.Starting ||
+                    session.UiState == RevitUiStates.Busy ||
+                    session.UiState == RevitUiStates.ModalActive ||
+                    (session.UiState == RevitUiStates.InSketchMode && !readOnlyEditMode);
+
+                if (blocked)
                 {
-                    string detail = session.UiState == RevitUiStates.InSketchMode
-                        ? $"edit mode: {(string.IsNullOrWhiteSpace(session.EditMode) ? "unknown" : session.EditMode)}"
-                        : "a modal dialog is open";
-                    string hint = session.UiState == RevitUiStates.InSketchMode
-                        ? "Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (query_elements, inspect_element_geometry, check_intersections, inspect_schema, inspect_family, export_view_image, export_schedule) still work."
-                        : "Close the open dialog in Revit before executing.";
+                    string reasonSuffix = string.IsNullOrWhiteSpace(session.BusyReason)
+                        ? string.Empty
+                        : $" ({session.BusyReason})";
+
+                    string detail;
+                    string hint;
+
+                    switch (session.UiState)
+                    {
+                        case RevitUiStates.Starting:
+                            detail = $"Revit is starting up{reasonSuffix}";
+                            hint = "Wait until Revit finishes loading and reaches idle state before calling model tools.";
+                            break;
+
+                        case RevitUiStates.Busy:
+                            detail = string.IsNullOrWhiteSpace(session.BusyReason)
+                                ? "Revit is busy with an ongoing operation"
+                                : session.BusyReason!;
+                            hint = "On large models, opening/creating/saving/syncing/upgrading or heavy scripts can normally take up to ~10 minutes with no Idling ticks. Do not assume Revit has hung or try to kill/restart it; wait and poll ping or list_revit_instances, then retry once uiState is Ready.";
+                            break;
+
+                        case RevitUiStates.InSketchMode:
+                            detail = $"edit mode: {(string.IsNullOrWhiteSpace(session.EditMode) ? "unknown" : session.EditMode)}";
+                            hint = "Finish or cancel the active edit mode in Revit to run modifying tools. Read-only tools (query_elements, inspect_element_geometry, check_intersections, inspect_schema, inspect_family, export_view_image, export_schedule) still work.";
+                            break;
+
+                        default: // ModalActive
+                            detail = string.IsNullOrWhiteSpace(session.BusyReason)
+                                ? "a modal dialog is open"
+                                : session.BusyReason!;
+                            hint = "Close the open dialog in Revit before executing.";
+                            break;
+                    }
+
+                    string idlingInfo = session.LastIdlingUtc.HasValue
+                        ? $" Last idle {Math.Max(0.0, (DateTime.UtcNow - session.LastIdlingUtc.Value).TotalSeconds):F1}s ago."
+                        : " Revit has not reached idle state yet.";
 
                     return JsonRpcResponse.CreateError(
                         request.Id,
                         JsonRpcErrorCodes.RevitUiBusy,
-                        $"Revit UI is busy ({detail}). {hint}");
+                        $"Revit UI is busy ({detail}). {hint}{idlingInfo}");
                 }
             }
 

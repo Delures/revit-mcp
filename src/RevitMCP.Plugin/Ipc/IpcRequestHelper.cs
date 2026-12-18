@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.UI;
 using RevitMCP.Plugin.Logging;
+using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
 
 namespace RevitMCP.Plugin.Ipc
@@ -73,6 +74,14 @@ namespace RevitMCP.Plugin.Ipc
 
                 return JsonRpcResponse.Success(requestId, result);
             }
+            catch (RevitUiBusyException ex)
+            {
+                return JsonRpcResponse.CreateError(requestId, JsonRpcErrorCodes.RevitUiBusy, ex.Message);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 return JsonRpcResponse.CreateError(requestId, JsonRpcErrorCodes.InternalError, ex.Message);
@@ -115,6 +124,21 @@ namespace RevitMCP.Plugin.Ipc
                 AuditLogger.LogAction(agentName, summary, success, sw.ElapsedMilliseconds, errorMessage);
 
                 return JsonRpcResponse.Success(requestId, typedResult);
+            }
+            catch (RevitUiBusyException ex)
+            {
+                sw.Stop();
+                context.DockablePane?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, ex.Message);
+                AuditLogger.LogAction(agentName, summary, false, sw.ElapsedMilliseconds, ex.Message);
+
+                return JsonRpcResponse.CreateError(requestId, JsonRpcErrorCodes.RevitUiBusy, ex.Message);
+            }
+            catch (OperationCanceledException)
+            {
+                sw.Stop();
+                context.DockablePane?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, "Canceled");
+                AuditLogger.LogAction(agentName, summary, false, sw.ElapsedMilliseconds, "Canceled");
+                throw;
             }
             catch (Exception ex)
             {

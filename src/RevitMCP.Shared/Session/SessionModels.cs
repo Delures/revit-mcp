@@ -37,6 +37,12 @@ namespace RevitMCP.Shared.Session
         [JsonPropertyName("uiState")]
         public string UiState { get; set; } = RevitUiStates.Ready;
 
+        [JsonPropertyName("busyReason")]
+        public string? BusyReason { get; set; }
+
+        [JsonPropertyName("lastIdlingUtc")]
+        public DateTime? LastIdlingUtc { get; set; }
+
         /// <summary>
         /// Active edit mode name when Revit is in one (for example Sketch, InPlaceFamily, Group).
         /// Null when the document is idle. Revit 2026+ reports the precise mode; older
@@ -54,9 +60,11 @@ namespace RevitMCP.Shared.Session
 
     public static class RevitUiStates
     {
+        public const string Starting = "Starting";
         public const string Ready = "Ready";
         public const string InSketchMode = "InSketchMode";
         public const string ModalActive = "ModalActive";
+        public const string Busy = "Busy";
         public const string Processing = "Processing";
     }
 

@@ -26,6 +26,8 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 revitVersion = session.RevitVersion,
                 processId = session.ProcessId,
                 uiState = session.UiState,
+                busyReason = session.BusyReason,
+                lastIdlingUtc = session.LastIdlingUtc,
                 editMode = session.EditMode,
                 activeDoc = session.ActiveDocumentTitle
             };

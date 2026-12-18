@@ -88,9 +88,11 @@ namespace RevitMCP.Shared.Ipc
             await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                // Write and flush the full line atomically once the lock is held so a late
+                // cancellation never leaves a partial JSON frame on the shared pipe.
 #if NET8_0_OR_GREATER
-                await _writer.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
-                await _writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await _writer.WriteLineAsync(json.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+                await _writer.FlushAsync(CancellationToken.None).ConfigureAwait(false);
 #else
                 await _writer.WriteLineAsync(json).ConfigureAwait(false);
                 await _writer.FlushAsync().ConfigureAwait(false);

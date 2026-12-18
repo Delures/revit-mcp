@@ -22,7 +22,9 @@ namespace RevitMCP.Cli.Mcp
             "recall_knowledge",
             "knowledge_health",
             "consolidate_knowledge",
-            "revit_api_lookup"
+            "revit_api_lookup",
+            "get_job_status",
+            "cancel_job"
         };
 
         private readonly Dictionary<string, IMcpTool> _tools = new(StringComparer.OrdinalIgnoreCase);
@@ -114,9 +116,10 @@ namespace RevitMCP.Cli.Mcp
             };
         }
 
-        public static McpToolRegistry CreateDefault()
+        public static McpToolRegistry CreateDefault(McpJobManager? jobManager = null)
         {
             var registry = new McpToolRegistry();
+            var effectiveJobManager = jobManager ?? new McpJobManager();
 
             // Core tools
             registry.Register(new PingTool());
@@ -125,6 +128,8 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new InspectModelFileTool());
             registry.Register(new LaunchRevitTool());
             registry.Register(new ExecuteCSharpTool());
+            registry.Register(new GetJobStatusTool(effectiveJobManager));
+            registry.Register(new CancelJobTool(effectiveJobManager));
 
             // Knowledge tools
             registry.Register(new RecordLessonTool());
