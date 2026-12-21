@@ -10,6 +10,14 @@ namespace RevitMCP.Shared.Scripting
         [JsonPropertyName("code")]
         public string Code { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Optional source file path for Roslyn #line mapping and stack traces.
+        /// Populated by the CLI layer from scriptPath or after auto-saving inline code.
+        /// </summary>
+        [JsonPropertyName("scriptPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ScriptPath { get; set; }
+
         [JsonPropertyName("arguments")]
         public Dictionary<string, object>? Arguments { get; set; }
 
@@ -154,6 +162,15 @@ namespace RevitMCP.Shared.Scripting
         [JsonPropertyName("toolCalls")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<ScriptToolCallRecord>? ToolCalls { get; set; }
+
+        /// <summary>
+        /// Path to the .cs file on disk that was executed (either the caller's scriptPath
+        /// or the auto-saved scratch file in %TEMP%\RevitMCP\scripts). Edit this file and
+        /// pass it back via scriptPath to iterate without rewriting the whole script.
+        /// </summary>
+        [JsonPropertyName("scriptPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ScriptPath { get; set; }
 
         /// <summary>
         /// Images captured by Tools.ExportViewImage calls during script execution.

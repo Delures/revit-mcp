@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitMCP.Cli.Diagnostics;
+using RevitMCP.Cli.Scripting;
 using RevitMCP.Shared.Knowledge;
 using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Scripting;
@@ -95,6 +96,9 @@ namespace RevitMCP.Cli.Mcp.Tools
             "record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) are NOT on Tools and must be called as regular MCP tools. " +
             "Every Tools call is recorded in toolCalls[] and images from Tools.ExportViewImage are returned as MCP image blocks. " +
             "By default Tools returns result objects even on failure (soft mode); set Tools.ThrowOnError=true or use Tools.CallOrThrow(...) to abort on error. " +
+            "Pass inline C# via 'code' (best for short one-off snippets) OR a path to a .cs file via 'scriptPath' (best for longer/iterative scripts). " +
+            "Inline 'code' is automatically saved to %TEMP%\\RevitMCP\\scripts and its path is returned in 'scriptPath' — on error or follow-up edits, " +
+            "edit that file in place and re-run with 'scriptPath' instead of rewriting the whole script from scratch. " +
             "Set dryRun=true to apply the code and roll everything back: the result reports changes[] and " +
             "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameters) " +
             "and omits affectedElementIds because nothing survives the rollback (the ids are in changes[]). " +
@@ -111,7 +115,12 @@ namespace RevitMCP.Cli.Mcp.Tools
                 code = new
                 {
                     type = "string",
-                    description = "C# code snippet or class. Available: 'IRevitScriptContext context' (Doc, App, UIDoc, UseDocument, WithTransaction, WithTransactionGroup, Print, AddAffectedElements, Tools) and direct 'Tools' facade (e.g. Tools.QueryElements(...), Tools.Call<T>(\"tool_name\", new { ... }), Tools.CallOrThrow(...), Tools.ThrowOnError). When no document is open, create one inside the script with App.Application.NewProjectDocument(...) or NewFamilyDocument(...) and pass it to context.UseDocument(doc) before starting a transaction."
+                    description = "Inline C# code snippet or class (mutually exclusive with 'scriptPath'). Available: 'IRevitScriptContext context' (Doc, App, UIDoc, UseDocument, WithTransaction, WithTransactionGroup, Print, AddAffectedElements, Tools) and direct 'Tools' facade (e.g. Tools.QueryElements(...), Tools.Call<T>(\"tool_name\", new { ... }), Tools.CallOrThrow(...), Tools.ThrowOnError). Automatically saved to %TEMP%\\RevitMCP\\scripts and returned in 'scriptPath' so you can edit and re-run it on error. When no document is open, create one inside the script with App.Application.NewProjectDocument(...) or NewFamilyDocument(...) and pass it to context.UseDocument(doc) before starting a transaction."
+                },
+                scriptPath = new
+                {
+                    type = "string",
+                    description = "Path to a .cs script file on disk to execute (mutually exclusive with 'code'). Use this to run scripts written to disk or to re-run an auto-saved script from a previous execute_csharp response after editing it in place. Compilation and runtime diagnostics map line numbers directly to this file."
                 },
                 actionSummary = new
                 {
@@ -144,24 +153,60 @@ namespace RevitMCP.Cli.Mcp.Tools
                         "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameter values and formulas). " +
                         "changes[] and measurements[] show whether the script touched anything."
                 }
-            },
-            required = new[] { "code" }
+            }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
         {
-            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
+            string? inlineCode = arguments?["code"]?.GetValue<string>();
+            string? scriptPathArg = arguments?["scriptPath"]?.GetValue<string>();
+            bool hasCode = !string.IsNullOrWhiteSpace(inlineCode);
+            bool hasScriptPath = !string.IsNullOrWhiteSpace(scriptPathArg);
 
-            string? code = arguments?["code"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(code))
+            if (hasCode && hasScriptPath)
             {
-                return context.FormatMcpErrorResult(idValue, "Code cannot be empty.");
+                return context.FormatMcpErrorResult(idValue, "Provide either 'code' or 'scriptPath', not both.");
             }
+
+            if (!hasCode && !hasScriptPath)
+            {
+                return context.FormatMcpErrorResult(idValue, "Either 'code' or 'scriptPath' is required.");
+            }
+
+            string? actionSummary = arguments?["actionSummary"]?.GetValue<string>();
+            string effectiveCode;
+            string? resolvedScriptPath = null;
+
+            if (hasScriptPath)
+            {
+                if (!ScriptScratchStore.TryReadScriptFile(scriptPathArg!, out string fullPath, out string fileCode, out string? readError))
+                {
+                    return context.FormatMcpErrorResult(idValue, readError ?? "Failed to read scriptPath.");
+                }
+
+                effectiveCode = fileCode;
+                resolvedScriptPath = fullPath;
+            }
+            else
+            {
+                effectiveCode = inlineCode!;
+                try
+                {
+                    resolvedScriptPath = context.ScriptStore.SaveInlineScript(effectiveCode, actionSummary);
+                }
+                catch
+                {
+                    // Auto-saving to %TEMP% is best-effort and must never block execution.
+                }
+            }
+
+            var client = await context.Router.GetClientAsync(cancellationToken).ConfigureAwait(false);
 
             var request = new ExecuteScriptRequest
             {
-                Code = code,
-                ActionSummary = arguments?["actionSummary"]?.GetValue<string>(),
+                Code = effectiveCode,
+                ScriptPath = resolvedScriptPath,
+                ActionSummary = actionSummary,
                 AgentName = arguments?["agentName"]?.GetValue<string>(),
                 TransactionName = arguments?["transactionName"]?.GetValue<string>(),
                 DryRun = arguments?["dryRun"]?.GetValue<bool>() ?? false
@@ -173,13 +218,14 @@ namespace RevitMCP.Cli.Mcp.Tools
             }
 
             var result = await client.ExecuteCSharpAsync(request, cancellationToken).ConfigureAwait(false);
+            result.ScriptPath ??= resolvedScriptPath;
 
-            AttachKnowledge(context, code, result);
+            AttachKnowledge(context, effectiveCode, result);
 
             if (!result.Success)
             {
                 result.Diagnosis = await FailureDiagnoser
-                    .TryBuildAsync(context, code, result, cancellationToken)
+                    .TryBuildAsync(context, effectiveCode, result, cancellationToken)
                     .ConfigureAwait(false);
             }
 

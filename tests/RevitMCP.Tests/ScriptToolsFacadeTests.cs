@@ -473,11 +473,12 @@ namespace RevitMCP.Tests
                     .Select(s => s["name"]!.GetValue<string>())
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                Assert.Equal(16, visibleNames.Count);
+                Assert.Equal(17, visibleNames.Count);
                 Assert.Contains("execute_csharp", visibleNames);
                 Assert.Contains("describe_tool", visibleNames);
                 Assert.Contains("get_job_status", visibleNames);
                 Assert.Contains("cancel_job", visibleNames);
+                Assert.Contains("manage_dialogs", visibleNames);
                 Assert.Contains("manage_documents", visibleNames);
                 Assert.Contains("export_view_image", visibleNames);
                 Assert.Contains("revit_api_lookup", visibleNames);
@@ -517,7 +518,7 @@ namespace RevitMCP.Tests
                 .Select(s => JsonNode.Parse(JsonSerializer.Serialize(s))!)
                 .ToArray();
 
-            Assert.Equal(30, schemas.Length);
+            Assert.Equal(31, schemas.Length);
 
             JsonNode querySchema = schemas.First(s => s["name"]!.GetValue<string>() == "query_elements");
             Assert.Contains("Tools.QueryElements", querySchema["description"]!.GetValue<string>());

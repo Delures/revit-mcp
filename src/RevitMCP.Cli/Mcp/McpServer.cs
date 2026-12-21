@@ -52,6 +52,8 @@ namespace RevitMCP.Cli.Mcp
             "are NOT inside Tools — call them directly as MCP tools.\n";
 
         private const string ToolsBehaviorNote =
+            "Inside execute_csharp, pass inline 'code' for short one-off snippets or 'scriptPath' to run a .cs file from disk. " +
+            "Every inline 'code' call is auto-saved to %TEMP%\\RevitMCP\\scripts and its path is returned in 'scriptPath': on error or follow-up edits, edit that file in place and re-run execute_csharp(scriptPath: ...) instead of rewriting the whole script. " +
             "Inside execute_csharp, omit transactionName when calling Tools.* (they manage their own transactions; wrap multiple Tools.* calls in WithTransactionGroup(\"name\", () => { ... }) for a single Undo entry). " +
             "Return an anonymous object directly (return new { ... };) or use System.Text.Json.JsonSerializer.Serialize(...) instead of Newtonsoft.Json/JsonConvert. " +
             "Every Tools call is traced in toolCalls[], Tools.ThrowOnError=true or Tools.CallOrThrow(...) enforces fail-fast behavior, and Tools.ExportViewImage automatically emits MCP image blocks.\n";
@@ -171,6 +173,7 @@ namespace RevitMCP.Cli.Mcp
             _jobManager = jobManager ?? new McpJobManager(_syncToolThreshold);
             _toolRegistry = toolRegistry ?? McpToolRegistry.CreateDefault(_jobManager);
             _toolContext = new McpToolContext(_router, _knowledgeManager, _jsonOptions);
+            _toolContext.ScriptStore.TryCleanupIfDue();
         }
 
         public McpJobManager JobManager => _jobManager;
