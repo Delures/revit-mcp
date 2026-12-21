@@ -38,7 +38,8 @@ namespace RevitMCP.Tests
             "revit_api_lookup",
             "describe_tool",
             "get_job_status",
-            "cancel_job"
+            "cancel_job",
+            "manage_dialogs"
         };
 
         private sealed class FakeRevitToolsFacade : RevitToolsFacadeBase

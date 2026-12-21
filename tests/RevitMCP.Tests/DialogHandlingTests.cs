@@ -254,10 +254,12 @@ namespace RevitMCP.Tests
 
         private sealed class FakeDialogWatcher : IRevitDialogWatcher
         {
-            private readonly TaskCompletionSource<IReadOnlyList<RevitDialogInfo>> _tcs =
+            private TaskCompletionSource<IReadOnlyList<RevitDialogInfo>> _tcs =
                 new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public void Trigger(params RevitDialogInfo[] dialogs) => _tcs.TrySetResult(dialogs);
+
+            public void Reset() => _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public async Task<IReadOnlyList<RevitDialogInfo>> WaitForPersistentDialogAsync(
                 int processId,
@@ -265,10 +267,11 @@ namespace RevitMCP.Tests
                 TimeSpan persistenceDelay,
                 CancellationToken cancellationToken)
             {
-                using var reg = cancellationToken.Register(() => _tcs.TrySetCanceled(cancellationToken));
+                var current = _tcs;
+                using var reg = cancellationToken.Register(() => current.TrySetCanceled(cancellationToken));
                 try
                 {
-                    return await _tcs.Task.ConfigureAwait(false);
+                    return await current.Task.ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -322,6 +325,7 @@ namespace RevitMCP.Tests
             Assert.Equal("Просмотр координации", modalBody["activeDialogs"]![0]!["title"]!.GetValue<string>());
 
             // Once the dialog is dismissed, the background job completes and get_job_status returns its result.
+            watcher.Reset();
             workGate.TrySetResult(ctx.FormatMcpTextResult(1, "{\"opened\":true}"));
 
             var getStatusTool = new GetJobStatusTool(manager);
