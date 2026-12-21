@@ -2,6 +2,18 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [2.2.0] - 2026-12-21
+
+- **Handle blocking Revit dialogs without freezing (`manage_dialogs`):** when Revit pops up a modal dialog during model opening, launch, or a long operation, the assistant now inspects the dialog out-of-process and reports its title, text, and buttons instead of timing out. Safe informational notices can be dismissed automatically, while risky actions (Delete, Save, Overwrite, Upgrade) are flagged and always require your confirmation.
+- **Safer workshared (Central / Local) models:** `inspect_model_file` now tells whether an `.rvt` is a central model or a local copy before opening it. `manage_documents` refuses to open a central model directly by default and supports creating a fresh local copy (`createLocal: true`) or detaching cleanly so team workflows stay protected.
+- **Edit & re-run scripts without rewriting from scratch (`execute_csharp` `scriptPath`):** `execute_csharp` can now run `.cs` files directly via `scriptPath`, and every inline script is automatically saved to `%TEMP%\RevitMCP\scripts\` with its path returned in the result. Compiler errors and stack traces point to the exact file and line number, and old scratch scripts are cleaned up automatically.
+
+## [2.1.0] - 2026-12-18
+
+- **No more timeouts on heavy models:** operations that take longer than 25 seconds (opening, creating, upgrading, or synchronizing large projects) automatically switch to background jobs (`get_job_status` / `cancel_job`) with live progress updates instead of failing with a timeout.
+- **Non-blocking multi-Revit communication:** `ping` and status checks stay responsive even while Revit is busy regenerating, and a busy Revit window never blocks another open Revit instance.
+- **Honest UI readiness detection:** Revit MCP accurately distinguishes `Starting`, `Busy`, `ModalActive`, and `Processing` states and fails fast instead of queueing ghost commands.
+
 ## [2.0.0] - 2026-12-16
 
 - **Code Mode is now the default:** AI clients receive a lean 14-tool surface and chain multi-step Revit workflows (query → inspect → edit → override → export) inside a single `execute_csharp` script via the in-script `Tools.*` facade. This cuts token overhead and round-trips dramatically while preserving full `ToolCalls`, `Warnings`, and Undo transaction grouping. Prefer the classic 28-tool list? Switch back anytime with `RevitMCP.Cli.exe --set-profile full`.

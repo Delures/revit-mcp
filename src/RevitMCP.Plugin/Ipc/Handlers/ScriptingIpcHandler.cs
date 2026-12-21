@@ -78,11 +78,11 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                                     string txName = HumanFriendlyNaming.ResolveTransactionName(scriptReq.TransactionName);
                                     return scriptContext.WithTransaction(txName, () =>
                                     {
-                                        return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                                        return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments, scriptReq.ScriptPath);
                                     });
                                 }
 
-                                return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                                return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments, scriptReq.ScriptPath);
                             });
                         }
                         else if (!string.IsNullOrWhiteSpace(scriptReq.TransactionName))
@@ -90,16 +90,17 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                             string txName = HumanFriendlyNaming.ResolveTransactionName(scriptReq.TransactionName);
                             raw = scriptContext.WithTransaction(txName, () =>
                             {
-                                return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                                return _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments, scriptReq.ScriptPath);
                             });
                         }
                         else
                         {
-                            raw = _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments);
+                            raw = _scriptEngine.Execute(scriptReq.Code, scriptContext, scriptReq.Arguments, scriptReq.ScriptPath);
                         }
 
                         if (raw is ExecuteScriptResult scriptResult)
                         {
+                            scriptResult.ScriptPath ??= scriptReq.ScriptPath;
                             scriptContext.AttachDryRunReport(scriptResult);
                         }
 

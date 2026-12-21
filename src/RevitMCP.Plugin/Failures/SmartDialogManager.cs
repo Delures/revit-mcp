@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
+using RevitMCP.Shared.Failures;
 using RevitMCP.Shared.Scripting;
 
 namespace RevitMCP.Plugin.Failures
@@ -70,48 +71,37 @@ namespace RevitMCP.Plugin.Failures
 
             string dialogId = e.DialogId ?? "UnknownDialog";
             string message = string.Empty;
-            string actionTaken = "ClickedOk";
+            DialogDecision decision;
 
             if (e is TaskDialogShowingEventArgs td)
             {
                 message = td.Message ?? string.Empty;
-
-                // "Unresolved references" warning dialog on open -> "Ignore and continue" (CommandLink2),
-                // NOT Cancel, otherwise the open operation is aborted.
-                if (dialogId.IndexOf("Unresolved_References", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    dialogId.IndexOf("UnresolvedReferences", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    td.OverrideResult((int)TaskDialogResult.CommandLink2);
-                    actionTaken = "OverrideResult_CommandLink2_IgnoreAndContinue";
-                }
-                // Family reload: "Overwrite the existing version" is usually CommandLink1
-                else if (dialogId.IndexOf("Family", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         message.IndexOf("overwrite", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    td.OverrideResult((int)TaskDialogResult.CommandLink1);
-                    actionTaken = "OverrideResult_CommandLink1_Overwrite";
-                }
-                else
-                {
-                    td.OverrideResult((int)TaskDialogResult.Ok);
-                    actionTaken = "OverrideResult_Ok";
-                }
+                decision = DialogSuppressionPolicy.ResolveTaskDialog(dialogId, message);
+            }
+            else if (e is MessageBoxShowingEventArgs mb)
+            {
+                message = mb.Message ?? string.Empty;
+                decision = DialogSuppressionPolicy.ResolveMessageBox(dialogId, mb.DialogType, message);
             }
             else
             {
-                // Win32 dialogs. IDOK = 1. Revit's document-warning dialog (Dialog_Revit_DocWarnDialog)
-                // needs OverrideResult(6) to confirm "open anyway" — otherwise open is cancelled
-                // with OperationCanceledException ("Opening was canceled").
-                if (dialogId.IndexOf("DocWarnDialog", StringComparison.OrdinalIgnoreCase) >= 0)
+                decision = DialogSuppressionPolicy.ResolveWin32Dialog(dialogId);
+            }
+
+            string actionTaken = decision.ActionTaken;
+            bool overridden = e.OverrideResult(decision.ResultCode);
+            if (!overridden && decision.FallbackResultCode.HasValue)
+            {
+                overridden = e.OverrideResult(decision.FallbackResultCode.Value);
+                if (overridden)
                 {
-                    e.OverrideResult(6);
-                    actionTaken = "OverrideResult_DocWarnDialog_OpenAnyway";
+                    actionTaken = $"{decision.ActionTaken}_Fallback({decision.FallbackResultCode.Value})";
                 }
-                else
-                {
-                    e.OverrideResult(1);
-                    actionTaken = "OverrideResult_Win32_IDOK";
-                }
+            }
+
+            if (!overridden)
+            {
+                actionTaken = $"{actionTaken}_NotAccepted";
             }
 
             var record = new CapturedDialogRecord

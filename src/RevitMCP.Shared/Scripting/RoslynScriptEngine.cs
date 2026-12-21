@@ -23,15 +23,22 @@ namespace RevitMCP.Shared.Scripting
         private static readonly ConcurrentDictionary<string, MethodInfo> _cachedMethods = new ConcurrentDictionary<string, MethodInfo>();
 #endif
 
-        public ExecuteScriptResult Execute(string rawCode, IScriptExecutionContext context, Dictionary<string, object>? arguments = null)
+        public ExecuteScriptResult Execute(
+            string rawCode,
+            IScriptExecutionContext context,
+            Dictionary<string, object>? arguments = null,
+            string? sourcePath = null)
         {
             var sw = Stopwatch.StartNew();
-            var result = new ExecuteScriptResult();
+            var result = new ExecuteScriptResult
+            {
+                ScriptPath = string.IsNullOrWhiteSpace(sourcePath) ? null : sourcePath
+            };
 
             try
             {
-                string completeCode = PrepareSourceCode(rawCode);
-                MethodInfo runMethod = CompileOrGetMethod(completeCode);
+                string completeCode = PrepareSourceCode(rawCode, sourcePath);
+                MethodInfo runMethod = CompileOrGetMethod(completeCode, sourcePath);
 
                 object? returnValue = runMethod.Invoke(null, new object?[] { context, arguments });
 
@@ -105,12 +112,16 @@ namespace RevitMCP.Shared.Scripting
             }
         }
 
-        private static string PrepareSourceCode(string rawCode)
+        private static string PrepareSourceCode(string rawCode, string? sourcePath = null)
         {
             if (rawCode.Contains("class ") && rawCode.Contains("Run("))
             {
                 return rawCode;
             }
+
+            string lineLabel = string.IsNullOrWhiteSpace(sourcePath)
+                ? "script.cs"
+                : sourcePath!.Replace("\"", string.Empty);
 
             var loadedAssemblies = AppDomain.CurrentDomain.GetAssemblies();
             bool hasRevitApi = loadedAssemblies.Any(a => string.Equals(a.GetName().Name, "RevitAPI", StringComparison.OrdinalIgnoreCase));
@@ -118,15 +129,18 @@ namespace RevitMCP.Shared.Scripting
             string contextTypeName = hasPluginContext ? "IRevitScriptContext" : "IScriptExecutionContext";
 
             var rawLines = rawCode.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
-            var customUsings = new List<string>();
-            var bodyLines = new List<string>();
+            var customUsings = new List<(int LineNumber, string Directive)>();
+            var bodyLines = new List<string>(rawLines.Length);
 
-            foreach (var line in rawLines)
+            for (int i = 0; i < rawLines.Length; i++)
             {
+                string line = rawLines[i];
                 string trimmed = line.Trim();
                 if (trimmed.StartsWith("using ") && trimmed.EndsWith(";") && !trimmed.Contains("(") && !trimmed.Contains("="))
                 {
-                    customUsings.Add(trimmed);
+                    customUsings.Add((i + 1, trimmed));
+                    // Preserve 1-to-1 line numbering between the original script and Execute() body.
+                    bodyLines.Add(string.Empty);
                 }
                 else
                 {
@@ -162,9 +176,14 @@ namespace RevitMCP.Shared.Scripting
                 }
             }
 
-            foreach (var u in customUsings)
+            if (customUsings.Count > 0)
             {
-                sb.AppendLine(u);
+                foreach (var u in customUsings)
+                {
+                    sb.AppendLine($"#line {u.LineNumber} \"{lineLabel}\"");
+                    sb.AppendLine(u.Directive);
+                }
+                sb.AppendLine("#line default");
             }
 
             sb.AppendLine();
@@ -202,7 +221,10 @@ namespace RevitMCP.Shared.Scripting
             sb.AppendLine();
             sb.AppendLine("        public object? Execute()");
             sb.AppendLine("        {");
+            sb.AppendLine($"#line 1 \"{lineLabel}\"");
             sb.AppendLine(string.Join(Environment.NewLine, bodyLines));
+            sb.AppendLine("#line default");
+            sb.AppendLine("#line hidden");
             sb.AppendLine("            return null;");
             sb.AppendLine("        }");
             sb.AppendLine("    }");
@@ -220,7 +242,7 @@ namespace RevitMCP.Shared.Scripting
             return sb.ToString();
         }
 
-        private static MethodInfo CompileOrGetMethod(string sourceCode)
+        private static MethodInfo CompileOrGetMethod(string sourceCode, string? sourcePath = null)
         {
 #if !NET8_0_OR_GREATER
             string hash = ComputeSha256(sourceCode);
@@ -230,7 +252,8 @@ namespace RevitMCP.Shared.Scripting
             }
 #endif
 
-            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
+            string treePath = string.IsNullOrWhiteSpace(sourcePath) ? "script.cs" : sourcePath!;
+            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode, path: treePath, encoding: Encoding.UTF8);
             string assemblyName = $"RevitMCP_Script_{Guid.NewGuid():N}";
 
             var references = new List<MetadataReference>();
@@ -276,29 +299,47 @@ namespace RevitMCP.Shared.Scripting
                 references,
                 compilationOptions);
 
-            using (var ms = new MemoryStream())
+            using (var peStreamOut = new MemoryStream())
+            using (var pdbStreamOut = new MemoryStream())
             {
-                EmitResult emitResult = compilation.Emit(ms);
+                var emitOptions = new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb);
+                EmitResult emitResult = compilation.Emit(peStreamOut, pdbStreamOut, options: emitOptions);
 
                 if (!emitResult.Success)
                 {
                     var failures = emitResult.Diagnostics
                         .Where(diagnostic => diagnostic.IsWarningAsError || diagnostic.Severity == DiagnosticSeverity.Error)
-                        .Select(d => $"{d.Id} [{d.Location.GetLineSpan().StartLinePosition}]: {d.GetMessage()}");
+                        .Select(d =>
+                        {
+                            var span = d.Location.GetMappedLineSpan();
+                            int line = span.StartLinePosition.Line + 1;
+                            int col = span.StartLinePosition.Character + 1;
+                            string filePrefix = string.IsNullOrEmpty(span.Path) ? string.Empty : $"{span.Path}:";
+                            return $"{d.Id} [{filePrefix}line {line}, col {col}]: {d.GetMessage()}";
+                        });
 
                     string errorList = string.Join(Environment.NewLine, failures);
                     throw new RoslynCompilationException($"Compilation failed:\n{errorList}");
                 }
 
-                ms.Seek(0, SeekOrigin.Begin);
-                byte[] peBytes = ms.ToArray();
+                byte[] peBytes = peStreamOut.ToArray();
+                byte[] pdbBytes = pdbStreamOut.ToArray();
 
 #if NET8_0_OR_GREATER
                 var alc = new CollectibleAssemblyLoadContext(assemblyName);
                 using var peStream = new MemoryStream(peBytes);
-                Assembly loadedAssembly = alc.LoadFromStream(peStream);
+                using var pdbStream = new MemoryStream(pdbBytes);
+                Assembly loadedAssembly = alc.LoadFromStream(peStream, pdbStream);
 #else
-                Assembly loadedAssembly = Assembly.Load(peBytes);
+                Assembly loadedAssembly;
+                try
+                {
+                    loadedAssembly = Assembly.Load(peBytes, pdbBytes);
+                }
+                catch
+                {
+                    loadedAssembly = Assembly.Load(peBytes);
+                }
 #endif
 
                 Type? scriptType = loadedAssembly.GetType("RevitMCP.Dynamic.DynamicScript") ??

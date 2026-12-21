@@ -127,6 +127,7 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new SelectRevitInstanceTool());
             registry.Register(new InspectModelFileTool());
             registry.Register(new LaunchRevitTool());
+            registry.Register(new ManageDialogsTool());
             registry.Register(new ExecuteCSharpTool());
             registry.Register(new GetJobStatusTool(effectiveJobManager));
             registry.Register(new CancelJobTool(effectiveJobManager));

@@ -72,7 +72,16 @@ namespace RevitMCP.Cli.Mcp.Tools
     public class ManageDocumentsTool : IMcpTool
     {
         public string Name => "manage_documents";
-        public string Description => "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, edit_family (open a loadable family from a project in the Family Editor UI via a scratch .rfa copy or in-memory with activate=false), activate an already-open document, save, save_as, close, or synchronize with central. Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. Before 'open', call inspect_model_file: the file's saved release is checked and opening a model saved in an older Revit is refused unless allowUpgrade=true. Upgrading is a last resort that needs the user's explicit consent - it rewrites the file format irreversibly once saved and locks out users of the older release; a model from a newer Revit cannot be opened at all.";
+        public string Description =>
+            "Manage Revit documents, including creating the first one when no document is open: list, open .rvt/.rfa files, create a new_project or new_family, " +
+            "edit_family (open a loadable family from a project in the Family Editor UI via a scratch .rfa copy or in-memory with activate=false), " +
+            "activate an already-open document, save, save_as, close, or synchronize with central. " +
+            "Use documentTitle to target a non-active document; open with activate=true to bring the opened document to the foreground. " +
+            "Before 'open', call inspect_model_file: it checks the saved release (opening an older model is refused unless allowUpgrade=true — upgrading is a last resort requiring explicit user consent) " +
+            "and worksharingRole ('non_workshared', 'central', 'local'). " +
+            "For a workshared CENTRAL model, pass createLocal=true (with optional localPath) to create and open a local copy, or detachMode ('preserve_worksets'/'discard_worksets') for an isolated detached copy; " +
+            "direct opening of a central model is refused by default unless allowDirectCentralOpen=true. " +
+            "In a workshared local copy, 'save' saves only the local file, while 'sync_with_central' pushes changes to central and relinquishes worksets (call 'sync_with_central' only when the user asks).";
         public object InputSchema => new
         {
             type = "object",
@@ -148,8 +157,23 @@ namespace RevitMCP.Cli.Mcp.Tools
                 detachMode = new
                 {
                     type = "string",
-                    description = "Detach-from-central option for 'open': 'none' (default), 'preserve_worksets' (DetachAndPreserveWorksets), 'discard_worksets' (DetachAndDiscardWorksets).",
+                    description = "Detach-from-central option for 'open': 'none' (default), 'preserve_worksets' (DetachAndPreserveWorksets), 'discard_worksets' (DetachAndDiscardWorksets). Cannot be combined with createLocal=true.",
                     @enum = new[] { "none", "preserve_worksets", "discard_worksets" }
+                },
+                createLocal = new
+                {
+                    type = "boolean",
+                    description = "For 'open' on a workshared central model: create a new local copy via WorksharingUtils.CreateNewLocal and open that local copy (default false). Supports both local 'save' and 'sync_with_central'. Cannot be combined with detachMode."
+                },
+                localPath = new
+                {
+                    type = "string",
+                    description = "Optional destination .rvt file path when createLocal=true. If omitted, a non-colliding '<ModelName>_<User>.rvt' file is created in the user's Documents folder. Fails with LOCAL_FILE_EXISTS if an explicit localPath already exists."
+                },
+                allowDirectCentralOpen = new
+                {
+                    type = "boolean",
+                    description = "For 'open': allow opening a workshared CENTRAL model directly without createLocal or detachMode (default false -> refuses with CENTRAL_MODEL_REQUIRES_MODE). Set true ONLY when the user explicitly asked to open the central file itself."
                 },
                 worksets = new
                 {
@@ -163,7 +187,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 suppressDialogs = new
                 {
                     type = "boolean",
-                    description = "Whether to suppress open dialogs/warnings (default true when detachMode != 'none')."
+                    description = "Whether to suppress Revit dialogs and warnings during document operations (default true; set false to let Revit show native dialogs)."
                 },
                 allowUpgrade = new
                 {

@@ -118,6 +118,11 @@ Desktop.ini
 .DS_Store
 
 # =============================================================================
+# Local talk / presentation materials (never committed)
+# =============================================================================
+docs/talk/
+
+# =============================================================================
 # Local AI client tools and settings (never committed)
 # =============================================================================
 .claude/
@@ -128,3 +133,4 @@ Desktop.ini
 .continue/
 .blameprompt/
 copilot-instructions.md
+.dsh-cost/

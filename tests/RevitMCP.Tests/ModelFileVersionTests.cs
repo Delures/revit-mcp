@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using RevitMCP.Cli.Mcp;
 using RevitMCP.Cli.Mcp.Tools;
 using RevitMCP.Shared.ModelFiles;
+using RevitMCP.Shared.Session;
 using Xunit;
 
 namespace RevitMCP.Tests
@@ -79,6 +81,48 @@ namespace RevitMCP.Tests
             Assert.Equal("2021", info.SavedInVersion);
             Assert.True(info.IsWorkshared);
             Assert.Equal("R:\\Central\\Model.rvt", info.CentralModelPath);
+            Assert.Equal("local", info.WorksharingRole);
+        }
+
+        [Fact]
+        public void InfersWorksharingRolesFromBasicFileInfo()
+        {
+            // Non-workshared
+            var nonWs = new ModelFileInfo { FilePath = "C:\\Models\\plain.rvt" };
+            RevitFileInfoReader.ParseBasicFileInfo(BasicFileInfoText(SampleBody("2023", workshared: false)), nonWs);
+            Assert.False(nonWs.IsWorkshared);
+            Assert.Equal("non_workshared", nonWs.WorksharingRole);
+
+            // Explicit "Worksharing: Central"
+            var explicitCentral = new ModelFileInfo { FilePath = "R:\\Central\\Model.rvt" };
+            RevitFileInfoReader.ParseBasicFileInfo(
+                BasicFileInfoText("Worksharing: Central\r\nCentral Model Path: R:\\Central\\Model.rvt\r\nFormat: 2024\r\n"),
+                explicitCentral);
+            Assert.True(explicitCentral.IsWorkshared);
+            Assert.Equal("central", explicitCentral.WorksharingRole);
+
+            // Explicit "Worksharing: Local"
+            var explicitLocal = new ModelFileInfo { FilePath = "C:\\Users\\Me\\Documents\\Model_Me.rvt" };
+            RevitFileInfoReader.ParseBasicFileInfo(
+                BasicFileInfoText("Worksharing: Local\r\nCentral Model Path: R:\\Central\\Model.rvt\r\nFormat: 2024\r\n"),
+                explicitLocal);
+            Assert.True(explicitLocal.IsWorkshared);
+            Assert.Equal("local", explicitLocal.WorksharingRole);
+
+            // "Worksharing: Enabled" with filePath matching centralModelPath -> central
+            var pathMatchedCentral = new ModelFileInfo { FilePath = "R:\\Central\\Model.rvt" };
+            RevitFileInfoReader.ParseBasicFileInfo(
+                BasicFileInfoText(SampleBody("2023", workshared: true, centralPath: "R:\\Central\\Model.rvt")),
+                pathMatchedCentral);
+            Assert.Equal("central", pathMatchedCentral.WorksharingRole);
+
+            // "Worksharing: Enabled" without paths -> workshared_unknown
+            var unknownRole = new ModelFileInfo();
+            RevitFileInfoReader.ParseBasicFileInfo(
+                BasicFileInfoText("Worksharing: Enabled\r\nCentral Model Path: \r\nFormat: 2023\r\n"),
+                unknownRole);
+            Assert.True(unknownRole.IsWorkshared);
+            Assert.Equal("workshared_unknown", unknownRole.WorksharingRole);
         }
 
         [Fact]
@@ -198,6 +242,52 @@ namespace RevitMCP.Tests
                 var schema = registry.GetToolSchema(name)!;
                 Assert.Null(schema["inputSchema"]!["properties"]!["processId"]);
             }
+        }
+
+        [Fact]
+        public void LaunchRevitSchemaExposesForceNew()
+        {
+            var tool = new LaunchRevitTool();
+            var schema = System.Text.Json.JsonSerializer.SerializeToNode(tool.InputSchema)!.AsObject();
+            var forceNew = schema["properties"]!["forceNew"];
+
+            Assert.NotNull(forceNew);
+            Assert.Equal("boolean", forceNew!["type"]!.GetValue<string>());
+            Assert.Contains("forceNew", tool.Description, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void LaunchRevitFindLaunchedSessionMatchesExactPidAndIgnoresExistingSameVersion()
+        {
+            var existing = new RevitSessionInfo { ProcessId = 1001, RevitVersion = "2025" };
+            var sibling = new RevitSessionInfo { ProcessId = 1002, RevitVersion = "2025" };
+            var target = new RevitSessionInfo { ProcessId = 1003, RevitVersion = "2025" };
+            var preExisting = new HashSet<int> { 1001 };
+
+            // Target PID not registered yet: must NOT match existing or sibling session of same version.
+            Assert.Null(LaunchRevitTool.FindLaunchedSession(
+                new[] { existing, sibling },
+                launchedProcessId: 1003,
+                preExistingProcessIds: preExisting,
+                version: "2025"));
+
+            // Target PID registered: must match strictly PID 1003.
+            var found = LaunchRevitTool.FindLaunchedSession(
+                new[] { existing, sibling, target },
+                launchedProcessId: 1003,
+                preExistingProcessIds: preExisting,
+                version: "2025");
+            Assert.NotNull(found);
+            Assert.Equal(1003, found!.ProcessId);
+
+            // Fallback when launched PID is unavailable: must skip pre-existing PIDs and match a new session.
+            var fallback = LaunchRevitTool.FindLaunchedSession(
+                new[] { existing, sibling },
+                launchedProcessId: null,
+                preExistingProcessIds: preExisting,
+                version: "2025");
+            Assert.NotNull(fallback);
+            Assert.Equal(1002, fallback!.ProcessId);
         }
 
         private static string WriteTempModel(byte[] payload, bool useMiniStream)

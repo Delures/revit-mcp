@@ -23,6 +23,8 @@ namespace RevitMCP.Plugin.Commands
                 Action = request.Action?.ToLowerInvariant() ?? "list"
             };
 
+            bool suppress = request.SuppressDialogs ?? true;
+
             try
             {
                 switch (result.Action)
@@ -32,39 +34,39 @@ namespace RevitMCP.Plugin.Commands
                         break;
 
                     case "open":
-                        ExecuteOpen(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteOpen(app, request, result));
                         break;
 
                     case "new_project":
-                        ExecuteNewProject(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteNewProject(app, request, result));
                         break;
 
                     case "new_family":
-                        ExecuteNewFamily(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteNewFamily(app, request, result));
                         break;
 
                     case "edit_family":
-                        ExecuteEditFamily(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteEditFamily(app, request, result));
                         break;
 
                     case "activate":
-                        ExecuteActivate(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteActivate(app, request, result));
                         break;
 
                     case "save":
-                        ExecuteSave(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteSave(app, request, result));
                         break;
 
                     case "save_as":
-                        ExecuteSaveAs(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteSaveAs(app, request, result));
                         break;
 
                     case "close":
-                        ExecuteClose(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteClose(app, request, result));
                         break;
 
                     case "sync_with_central":
-                        ExecuteSyncWithCentral(app, request, result);
+                        RunWithDialogSuppression(app, suppress, result, () => ExecuteSyncWithCentral(app, request, result));
                         break;
 
                     default:
@@ -128,30 +130,47 @@ namespace RevitMCP.Plugin.Commands
 
             bool activate = request.Activate ?? request.ShowUi;
 
+            // Resolve detach / createLocal mode early to reject conflicting options.
+            string detachMode = request.DetachMode?.ToLowerInvariant() ?? "none";
+            bool detach = detachMode != "none";
+            bool createLocal = request.CreateLocal;
+
+            if (createLocal && detach)
+            {
+                result.Success = false;
+                result.ErrorCode = "CONFLICTING_OPEN_OPTIONS";
+                result.Message = "createLocal=true cannot be combined with detachMode. Choose either createLocal=true for a local copy linked to central, or detachMode ('preserve_worksets'/'discard_worksets') for a detached copy.";
+                return;
+            }
+
             // Opening a file that is already open would fail or reload it. Treat the call as
             // activation instead, so switching back to a background document is a single step.
-            Document? alreadyOpen = app.Application.Documents
-                .Cast<Document>()
-                .FirstOrDefault(d => !d.IsLinked && PathMatches(d, fullPath));
-
-            if (alreadyOpen != null)
+            // Skip this shortcut when createLocal=true so a fresh local copy is created instead of activating the central file.
+            if (!createLocal)
             {
-                if (activate && !TryActivateDocument(app, alreadyOpen, out string? activationError))
+                Document? alreadyOpen = app.Application.Documents
+                    .Cast<Document>()
+                    .FirstOrDefault(d => !d.IsLinked && PathMatches(d, fullPath));
+
+                if (alreadyOpen != null)
                 {
-                    result.Success = false;
-                    result.ErrorCode = "ACTIVATION_FAILED";
-                    result.Message = $"Document '{alreadyOpen.Title}' is already open but could not be activated: {activationError}";
+                    if (activate && !TryActivateDocument(app, alreadyOpen, out string? activationError))
+                    {
+                        result.Success = false;
+                        result.ErrorCode = "ACTIVATION_FAILED";
+                        result.Message = $"Document '{alreadyOpen.Title}' is already open but could not be activated: {activationError}";
+                        return;
+                    }
+
+                    var currentActive = app.ActiveUIDocument?.Document;
+                    bool isActive = SameDocument(alreadyOpen, currentActive);
+                    result.ActiveDocument = ToDocumentInfo(alreadyOpen, isActive);
+                    result.Success = true;
+                    result.Message = isActive
+                        ? $"Document '{alreadyOpen.Title}' is already open and active."
+                        : $"Document '{alreadyOpen.Title}' is already open.";
                     return;
                 }
-
-                var currentActive = app.ActiveUIDocument?.Document;
-                bool isActive = SameDocument(alreadyOpen, currentActive);
-                result.ActiveDocument = ToDocumentInfo(alreadyOpen, isActive);
-                result.Success = true;
-                result.Message = isActive
-                    ? $"Document '{alreadyOpen.Title}' is already open and active."
-                    : $"Document '{alreadyOpen.Title}' is already open.";
-                return;
             }
 
             // Version guard. Revit cannot open a model saved in a newer release at all, and opening one
@@ -197,16 +216,35 @@ namespace RevitMCP.Plugin.Commands
                 result.VersionCheckError = versionReadError ?? "The file version could not be read.";
             }
 
-            // Resolve detach mode
-            string detachMode = request.DetachMode?.ToLowerInvariant() ?? "none";
-            bool detach = detachMode != "none";
             DetachFromCentralOption detachOption = detachMode == "discard_worksets"
                 ? DetachFromCentralOption.DetachAndDiscardWorksets
                 : DetachFromCentralOption.DetachAndPreserveWorksets;
 
-            // Suppress dialogs by default when detaching, or when explicitly requested
-            bool suppress = request.SuppressDialogs ?? detach;
+            // Worksharing guard: prevent accidentally opening a central model directly.
+            bool isCentralFile = string.Equals(fileInfo?.WorksharingRole, "central", StringComparison.OrdinalIgnoreCase);
+            if (createLocal)
+            {
+                if (fileInfo?.IsWorkshared == false)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "NOT_WORKSHARED";
+                    result.Message = $"File '{fullPath}' is not a workshared model; omit createLocal to open it normally.";
+                    return;
+                }
+            }
+            else if (!detach && isCentralFile && request.AllowDirectCentralOpen != true)
+            {
+                result.Success = false;
+                result.ErrorCode = "CENTRAL_MODEL_REQUIRES_MODE";
+                result.Message =
+                    $"'{fullPath}' is a workshared CENTRAL model. Opening a central model directly is unsafe for team workflows. " +
+                    "Pass createLocal=true (with optional localPath) to create and open a local copy that supports both local 'save' and 'sync_with_central', " +
+                    "or pass detachMode='preserve_worksets'/'discard_worksets' for a detached copy. " +
+                    "Set allowDirectCentralOpen=true ONLY if the user explicitly asked to open the central file directly.";
+                return;
+            }
 
+            string pathToOpen = fullPath;
             ModelPath modelPath;
             try
             {
@@ -218,6 +256,47 @@ namespace RevitMCP.Plugin.Commands
                 result.ErrorCode = "INVALID_PATH";
                 result.Message = $"Failed to convert path to ModelPath: {ex.Message}";
                 return;
+            }
+
+            if (createLocal)
+            {
+                string localTargetPath;
+                try
+                {
+                    localTargetPath = ResolveLocalCopyPath(app, fullPath, request.LocalPath, out string? localPathError);
+                    if (localPathError != null)
+                    {
+                        result.Success = false;
+                        result.ErrorCode = "LOCAL_FILE_EXISTS";
+                        result.Message = localPathError;
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "INVALID_LOCAL_PATH";
+                    result.Message = $"Failed to resolve localPath: {ex.Message}";
+                    return;
+                }
+
+                ModelPath localModelPath;
+                try
+                {
+                    localModelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(localTargetPath);
+                    WorksharingUtils.CreateNewLocal(modelPath, localModelPath);
+                }
+                catch (Exception ex)
+                {
+                    result.Success = false;
+                    result.ErrorCode = "CREATE_LOCAL_FAILED";
+                    result.Message = $"Failed to create local copy at '{localTargetPath}': {ex.GetType().Name}: {ex.Message}";
+                    return;
+                }
+
+                modelPath = localModelPath;
+                pathToOpen = localTargetPath;
+                result.LocalCopyPath = localTargetPath;
             }
 
             var openOptions = new OpenOptions();
@@ -234,78 +313,86 @@ namespace RevitMCP.Plugin.Commands
                 openOptions.SetOpenWorksetsConfiguration(worksetConfig);
             }
 
+            Document openedDoc;
+            if (activate)
+            {
+                var uiDoc = app.OpenAndActivateDocument(modelPath, openOptions, false);
+                openedDoc = uiDoc.Document;
+            }
+            else
+            {
+                openedDoc = app.Application.OpenDocumentFile(modelPath, openOptions);
+            }
+
+            var activeAfterOpen = app.ActiveUIDocument?.Document;
+            bool openedIsActive = SameDocument(openedDoc, activeAfterOpen);
+            result.ActiveDocument = ToDocumentInfo(openedDoc, openedIsActive, pathToOpen);
+
+            result.Success = true;
+            if (createLocal)
+            {
+                result.Message = openedIsActive
+                    ? $"Created local copy at '{pathToOpen}' and opened '{openedDoc.Title}' (workshared local copy: use 'save' to save locally, 'sync_with_central' only when the user asks to synchronize with central)."
+                    : $"Created local copy at '{pathToOpen}' and opened '{openedDoc.Title}' in the background.";
+            }
+            else
+            {
+                result.Message = openedIsActive
+                    ? $"Successfully opened and activated document '{openedDoc.Title}'."
+                    : $"Successfully opened document '{openedDoc.Title}' in the background.";
+            }
+        }
+
+        private static void RunWithDialogSuppression(
+            UIApplication app,
+            bool suppress,
+            ManageDocumentsResult result,
+            Action action)
+        {
+            if (!suppress)
+            {
+                action();
+                return;
+            }
+
             var suppressedWarnings = new List<WarningRecord>();
             using (var dialogManager = new SmartDialogManager(app))
             {
-                if (suppress)
-                {
-                    dialogManager.BeginSuppression();
-                }
+                dialogManager.BeginSuppression();
 
-                // Temporary FailuresProcessing to clear warnings during open (verified on a real project file)
-                EventHandler<Autodesk.Revit.DB.Events.FailuresProcessingEventArgs>? failuresHandler = null;
-                if (suppress)
+                EventHandler<Autodesk.Revit.DB.Events.FailuresProcessingEventArgs> failuresHandler = (_, e) =>
                 {
-                    failuresHandler = (_, e) =>
+                    var fa = e.GetFailuresAccessor();
+                    foreach (var fm in fa.GetFailureMessages())
                     {
-                        var fa = e.GetFailuresAccessor();
-                        foreach (var fm in fa.GetFailureMessages())
+                        if (fm.GetSeverity() == FailureSeverity.Warning)
                         {
-                            if (fm.GetSeverity() == FailureSeverity.Warning)
+                            suppressedWarnings.Add(new WarningRecord
                             {
-                                suppressedWarnings.Add(new WarningRecord
-                                {
-                                    Severity = "Warning",
-                                    DefinitionId = fm.GetFailureDefinitionId().Guid.ToString(),
-                                    Message = fm.GetDescriptionText(),
-                                    ElementIds = fm.GetFailingElementIds().Select(id => id.ToLongId()).ToList(),
-                                    ActionTaken = "AutoSuppressed"
-                                });
-                                fa.DeleteWarning(fm);
-                            }
+                                Severity = "Warning",
+                                DefinitionId = fm.GetFailureDefinitionId().Guid.ToString(),
+                                Message = fm.GetDescriptionText(),
+                                ElementIds = fm.GetFailingElementIds().Select(id => id.ToLongId()).ToList(),
+                                ActionTaken = "AutoSuppressed"
+                            });
+                            fa.DeleteWarning(fm);
                         }
-                    };
-                    app.Application.FailuresProcessing += failuresHandler;
-                }
+                    }
+                };
 
+                app.Application.FailuresProcessing += failuresHandler;
                 try
                 {
-                    Document openedDoc;
-                    if (activate)
-                    {
-                        var uiDoc = app.OpenAndActivateDocument(modelPath, openOptions, false);
-                        openedDoc = uiDoc.Document;
-                    }
-                    else
-                    {
-                        openedDoc = app.Application.OpenDocumentFile(modelPath, openOptions);
-                    }
-
-                    var currentActive = app.ActiveUIDocument?.Document;
-                    bool isActive = SameDocument(openedDoc, currentActive);
-                    result.ActiveDocument = ToDocumentInfo(openedDoc, isActive, fullPath);
-
-                    result.Success = true;
-                    result.Message = isActive
-                        ? $"Successfully opened and activated document '{openedDoc.Title}'."
-                        : $"Successfully opened document '{openedDoc.Title}' in the background.";
+                    action();
                 }
                 finally
                 {
-                    if (failuresHandler != null)
-                    {
-                        app.Application.FailuresProcessing -= failuresHandler;
-                    }
-                    if (suppress)
-                    {
-                        dialogManager.EndSuppression();
-                    }
+                    app.Application.FailuresProcessing -= failuresHandler;
+                    dialogManager.EndSuppression();
+                    result.SuppressedDialogs = dialogManager.GetCapturedDialogs().ToList();
+                    result.SuppressedWarnings = suppressedWarnings;
                 }
-
-                result.SuppressedDialogs = dialogManager.GetCapturedDialogs().ToList();
             }
-
-            result.SuppressedWarnings = suppressedWarnings;
         }
 
         private static void ExecuteNewProject(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
@@ -902,7 +989,9 @@ namespace RevitMCP.Plugin.Commands
 
             doc.Save();
             result.Success = true;
-            result.Message = $"Document '{doc.Title}' saved successfully.";
+            result.Message = doc.IsWorkshared && !doc.IsDetached
+                ? $"Document '{doc.Title}' saved locally. Because this is a workshared model, changes are NOT yet synchronized with central; call action 'sync_with_central' only when the user asks to synchronize."
+                : $"Document '{doc.Title}' saved successfully.";
         }
 
         private static void ExecuteSaveAs(UIApplication app, ManageDocumentsRequest request, ManageDocumentsResult result)
@@ -987,6 +1076,23 @@ namespace RevitMCP.Plugin.Commands
                 result.Success = false;
                 result.ErrorCode = "NOT_WORKSHARED";
                 result.Message = $"Document '{doc.Title}' is not a workshared model (cannot synchronize with central).";
+                return;
+            }
+
+            if (doc.IsDetached)
+            {
+                result.Success = false;
+                result.ErrorCode = "DETACHED_MODEL";
+                result.Message = $"Document '{doc.Title}' is detached from central and cannot be synchronized with central. Use 'save_as' to save it as a new file.";
+                return;
+            }
+
+            ModelPath? centralModelPath = TryGetCentralModelPath(doc);
+            if (centralModelPath == null || centralModelPath.Empty)
+            {
+                result.Success = false;
+                result.ErrorCode = "NO_CENTRAL_MODEL";
+                result.Message = $"Document '{doc.Title}' has no central model path yet and cannot be synchronized with central.";
                 return;
             }
 
@@ -1173,6 +1279,98 @@ namespace RevitMCP.Plugin.Commands
             }
         }
 
+        private static string ResolveLocalCopyPath(
+            UIApplication app,
+            string centralFullPath,
+            string? requestedLocalPath,
+            out string? error)
+        {
+            error = null;
+
+            if (!string.IsNullOrWhiteSpace(requestedLocalPath))
+            {
+                string explicitPath = Path.GetFullPath(requestedLocalPath!);
+                if (!string.Equals(Path.GetExtension(explicitPath), ".rvt", StringComparison.OrdinalIgnoreCase))
+                {
+                    explicitPath = Path.ChangeExtension(explicitPath, ".rvt");
+                }
+
+                if (File.Exists(explicitPath))
+                {
+                    error = $"Target localPath already exists: '{explicitPath}'. Pass a new localPath or omit localPath to auto-generate a non-colliding local copy filename.";
+                    return explicitPath;
+                }
+
+                string? explicitDir = Path.GetDirectoryName(explicitPath);
+                if (!string.IsNullOrEmpty(explicitDir) && !Directory.Exists(explicitDir))
+                {
+                    Directory.CreateDirectory(explicitDir);
+                }
+
+                return explicitPath;
+            }
+
+            string baseDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (string.IsNullOrWhiteSpace(baseDir) || !Directory.Exists(baseDir))
+            {
+                baseDir = McpStorageContext.ScratchDirectory;
+                Directory.CreateDirectory(baseDir);
+            }
+
+            string baseName = Path.GetFileNameWithoutExtension(centralFullPath);
+            if (string.IsNullOrWhiteSpace(baseName))
+            {
+                baseName = "Model";
+            }
+
+            string rawUser = string.Empty;
+            try { rawUser = app.Application.Username ?? string.Empty; } catch { }
+            if (string.IsNullOrWhiteSpace(rawUser))
+            {
+                rawUser = Environment.UserName ?? "user";
+            }
+
+            string safeUser = SanitizeFileNameSegment(rawUser, "user");
+            string safeBase = SanitizeFileNameSegment(baseName, "Model");
+
+            string candidate = Path.Combine(baseDir, $"{safeBase}_{safeUser}.rvt");
+            if (!File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            string stamped = Path.Combine(baseDir, $"{safeBase}_{safeUser}_{DateTime.Now:yyyyMMdd_HHmmss}.rvt");
+            if (!File.Exists(stamped))
+            {
+                return stamped;
+            }
+
+            return Path.Combine(baseDir, $"{safeBase}_{safeUser}_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.rvt");
+        }
+
+        private static string SanitizeFileNameSegment(string value, string fallback)
+        {
+            string cleaned = string.Concat(value.Split(Path.GetInvalidFileNameChars())).Trim();
+            return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+        }
+
+        private static ModelPath? TryGetCentralModelPath(Document doc)
+        {
+            try
+            {
+                if (!doc.IsWorkshared || doc.IsDetached)
+                {
+                    return null;
+                }
+
+                return doc.GetWorksharingCentralModelPath();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static DocumentInfo ToDocumentInfo(Document? doc, bool isActive, string? fallbackPath = null)
         {
             if (doc == null)
@@ -1180,12 +1378,56 @@ namespace RevitMCP.Plugin.Commands
                 return new DocumentInfo();
             }
 
+            string docPath = string.IsNullOrWhiteSpace(doc.PathName) ? (fallbackPath ?? string.Empty) : doc.PathName;
+            bool isWorkshared = doc.IsWorkshared;
+            bool isDetached = false;
+            try { isDetached = doc.IsDetached; } catch { }
+
+            string? centralModelPath = null;
+            string worksharingRole = "non_workshared";
+            if (isWorkshared)
+            {
+                if (isDetached)
+                {
+                    worksharingRole = "detached";
+                }
+                else
+                {
+                    ModelPath? centralMp = TryGetCentralModelPath(doc);
+                    if (centralMp != null && !centralMp.Empty)
+                    {
+                        try
+                        {
+                            centralModelPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(centralMp);
+                        }
+                        catch
+                        {
+                            centralModelPath = null;
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(centralModelPath) && !string.IsNullOrWhiteSpace(docPath))
+                    {
+                        worksharingRole = RevitFileInfoReader.PathsEqual(docPath, centralModelPath!)
+                            ? "central"
+                            : "local";
+                    }
+                    else
+                    {
+                        worksharingRole = "workshared_unknown";
+                    }
+                }
+            }
+
             return new DocumentInfo
             {
                 Title = doc.Title,
-                PathName = string.IsNullOrWhiteSpace(doc.PathName) ? (fallbackPath ?? string.Empty) : doc.PathName,
+                PathName = docPath,
                 IsActive = isActive,
-                IsWorkshared = doc.IsWorkshared,
+                IsWorkshared = isWorkshared,
+                IsDetached = isDetached,
+                WorksharingRole = worksharingRole,
+                CentralModelPath = centralModelPath,
                 IsModified = doc.IsModified,
                 IsReadOnly = doc.IsReadOnly,
                 IsFamilyDocument = doc.IsFamilyDocument

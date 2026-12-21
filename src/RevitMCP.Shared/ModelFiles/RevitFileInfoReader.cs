@@ -21,6 +21,12 @@ namespace RevitMCP.Shared.ModelFiles
 
         public bool? IsWorkshared { get; set; }
 
+        /// <summary>Raw Worksharing field from BasicFileInfo (e.g. "Not enabled", "Central", "Local", "Enabled").</summary>
+        public string? WorksharingRaw { get; set; }
+
+        /// <summary>Inferred role: 'non_workshared', 'central', 'local', 'workshared_unknown', or 'unknown'.</summary>
+        public string WorksharingRole { get; set; } = "unknown";
+
         public string? CentralModelPath { get; set; }
 
         public string? LastSavePath { get; set; }
@@ -138,6 +144,7 @@ namespace RevitMCP.Shared.ModelFiles
             if (worksharing.Success)
             {
                 string value = worksharing.Groups[1].Value.Trim();
+                target.WorksharingRaw = value.Length == 0 ? null : value;
                 target.IsWorkshared = !value.StartsWith("Not", StringComparison.OrdinalIgnoreCase);
             }
 
@@ -153,6 +160,76 @@ namespace RevitMCP.Shared.ModelFiles
             {
                 string value = lastSavePath.Groups[1].Value.Trim();
                 target.LastSavePath = value.Length == 0 ? null : value;
+            }
+
+            target.WorksharingRole = InferWorksharingRole(target);
+        }
+
+        public static string InferWorksharingRole(ModelFileInfo info)
+        {
+            if (info == null || !info.IsWorkshared.HasValue)
+            {
+                return "unknown";
+            }
+
+            if (!info.IsWorkshared.Value)
+            {
+                return "non_workshared";
+            }
+
+            if (!string.IsNullOrWhiteSpace(info.WorksharingRaw))
+            {
+                string raw = info.WorksharingRaw!.Trim();
+                if (raw.IndexOf("Central", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return "central";
+                }
+
+                if (raw.IndexOf("Local", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return "local";
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(info.CentralModelPath))
+            {
+                string? candidatePath = !string.IsNullOrWhiteSpace(info.FilePath)
+                    ? info.FilePath
+                    : info.LastSavePath;
+
+                if (!string.IsNullOrWhiteSpace(candidatePath))
+                {
+                    return PathsEqual(candidatePath!, info.CentralModelPath!) ? "central" : "local";
+                }
+            }
+
+            return "workshared_unknown";
+        }
+
+        public static bool PathsEqual(string left, string right)
+        {
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            {
+                return false;
+            }
+
+            string a = left.Trim();
+            string b = right.Trim();
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            try
+            {
+                return string.Equals(
+                    Path.GetFullPath(a).TrimEnd('\\', '/'),
+                    Path.GetFullPath(b).TrimEnd('\\', '/'),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
             }
         }
 

@@ -1,6 +1,6 @@
 # Technical Specification: Revit MCP Server (C# Edition)
 
-> **Version:** 2.0.0
+> **Version:** 2.2.0
 > **Status:** Active; describes shipped behavior
 > **Stack:** C# 12, .NET 8 (Revit 2025-2026), .NET 10 (Revit 2027), .NET Framework 4.8 (Revit 2019-2024), Roslyn Scripting, Windows Named Pipes, Model Context Protocol (MCP).
 
@@ -614,5 +614,20 @@ flowchart LR
 - [x] Rationale: real-project usage showed the cached map was never the agent's analysis path — zero `get_bim_map`/`search_bim_map` calls across the OpenCode history, a stale `links: []` result on a live 5-link project, no `DocumentChanged` invalidation, empty parameter index, and only L0/L1 of the promised five LODs. Live `execute_csharp` + `query_elements`/`inspect_schema` strictly dominated the stale cache, so the subsystem was deleted instead of repaired.
 - [x] `QueryAndBimMapTools.cs` renamed to `QueryTools.cs` (`inspect_schema`, `query_elements` stay). Model analysis now relies exclusively on live tools: `query_elements`, `inspect_schema`, `inspect_element_geometry`, `check_intersections`, `export_schedule`, `execute_csharp`.
 - [x] Existing `%LocalAppData%/RevitMCP/models/*.db` cache files are orphaned and can be deleted manually; nothing reads or writes them anymore.
+
+### Stage 19: Code Mode & in-script `Tools` facade (`2.0.0`, Completed [x])
+- [x] Code Mode (`code` profile) became the default tool profile, hiding 14 individual model tools from `tools/list` while exposing them inside `execute_csharp` via `IRevitToolsFacade` (`Tools.*` / `Tools.Call<T>(...)`) backed by `PluginCommandRegistry`.
+- [x] `describe_tool` now attaches reflected `csharpFacade` signatures and DTO shapes for all 16 model tools.
+- [x] Added CLI profile management (`--profile`, `--set-profile`, `--show-profile`, `REVITMCP_TOOL_PROFILE`), `manage_documents` `edit_family`, and `manage_dimensions` `source: "edge"` / `direction: "aligned"` / CurtainWall support.
+
+### Stage 20: Non-blocking IPC, UI readiness & background jobs (`2.1.0`, Completed [x])
+- [x] Two-phase `QueuedTaskDispatcher<TContext>` with `acquireTimeout` (5s) and fast fail (`RevitUiBusy`), wait-free UI status caching (`Starting`, `Busy`, `ModalActive`, `Processing`), and concurrent multiplexed Named Pipes + `notifications/cancelled`.
+- [x] Hybrid background job manager (`McpJobManager`) promoting calls >25s to background jobs with `get_job_status` / `cancel_job` and `notifications/progress`.
+
+### Stage 21: Out-of-process modal dialogs, worksharing safety & script-file iteration (`2.2.0`, Completed [x])
+- [x] Added `manage_dialogs` (`inspect` / `click`) using out-of-process Win32 inspection (`Win32RevitDialogInspector`, `RevitDialogWatcher`, `DialogButtonClassifier`) with dangerous-button gating (`isDangerous` / `confirmDangerous`) and background dialog watching during long jobs and `launch_revit`. Roster: **31 native tools** (17 shown in default `code` profile, all 31 in `full`).
+- [x] Added worksharing role detection (`non_workshared` / `central` / `local`) to `RevitFileInfoReader` / `inspect_model_file`, direct-central open protection (`CENTRAL_MODEL_REQUIRES_MODE`, `allowDirectCentralOpen`) and `createLocal` / `localPath` support in `manage_documents`.
+- [x] Added `scriptPath` support to `execute_csharp` alongside inline `code`, with `ScriptScratchStore` auto-saving inline code to `%TEMP%\RevitMCP\scripts` and cleaning expired (>7 days) / excess (>50) scratch scripts automatically, plus Roslyn `#line` directives and Portable PDB emission for 1-to-1 compiler and runtime line mapping.
+
 
 
