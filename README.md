@@ -64,8 +64,8 @@ Restart the client after editing the configuration: the tool list is cached at s
 ### Tool profiles: Code Mode (default) vs Full
 
 Starting with **2.0.0**, `RevitMCP.Cli` defaults to **Code Mode (`code`)**:
-- **`code` (default):** exposes **16 tools** in `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, job tools `get_job_status`/`cancel_job`, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
-- **`full` (classic mode):** advertises all **30 tools** individually in `tools/list`.
+- **`code` (default):** exposes **17 tools** in `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, `manage_dialogs`, job tools `get_job_status`/`cancel_job`, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
+- **`full` (classic mode):** advertises all **31 tools** individually in `tools/list`.
 
 ```powershell
 # Switch permanently (%LocalAppData%\RevitMCP\settings.json)
@@ -90,9 +90,9 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | **Stack** | **100% C#**: .NET 8 CLI + multi-target plugin (net48 / net8.0-windows / net10.0-windows) + net48 WPF updater |
 | **IPC transport** | **Non-blocking Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON with request multiplexing, `notifications/cancelled`, and no size limit |
 | **Several Revit instances** | **Yes**, pooled per-pipe clients routed by PID; a busy Revit never blocks another instance |
-| **Timeout & busy resilience** | **2-phase dispatch** (`acquireTimeout` 5s → fast `RevitUiBusy`), honest `Starting`/`Busy`/`ModalActive`/`Processing` states via Win32 probes, `notifications/progress`, and auto-promotion of calls >25s to background jobs (`get_job_status` / `cancel_job`) |
-| **Model versions** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release without Revit; **`launch_revit`** starts the required release. A model newer than the host cannot be opened, and upgrading needs explicit consent |
-| **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: batch all 16 model tools (`Tools.QueryElements`, `Tools.Call<T>(...)`) inside `execute_csharp` with `WithTransaction` / `WithTransactionGroup` and `toolCalls[]` tracing |
+| **Timeout, busy & dialog resilience** | **2-phase dispatch** (`acquireTimeout` 5s → fast `RevitUiBusy`), honest `Starting`/`Busy`/`ModalActive`/`Processing` states, auto-promotion >25s to background jobs (`get_job_status`/`cancel_job`), and out-of-process **`manage_dialogs`** inspection/dismissal with dangerous-button guards |
+| **Model versions & worksharing** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release and worksharing role (`central`/`local`) without Revit; **`launch_revit`** starts the required release; **`manage_documents`** blocks accidental upgrades and direct central opens (`createLocal: true` supported) |
+| **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: pass inline `code` (auto-saved to `%TEMP%\RevitMCP\scripts` with auto-cleanup) or `scriptPath`, with exact `#line` / Portable PDB diagnostics, `WithTransactionGroup`, and `toolCalls[]` tracing |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
 | **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
@@ -104,19 +104,20 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 
 ---
 
-## MCP tools (30 registered; 16 shown in default `code` profile, all 30 in `full`)
+## MCP tools (31 registered; 17 shown in default `code` profile, all 31 in `full`)
 
 | Tool | Purpose |
 | :--- | :--- |
 | `ping` | Non-blocking connectivity, UI readiness state (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` and `lastIdlingUtc` check |
+| `manage_dialogs` | Out-of-process Win32 modal dialog inspector & clicker (`inspect`/`click`); works while Revit UI is blocked, flags dangerous buttons (`isDangerous=true`) |
 | `get_job_status` | Poll and retrieve the final result of a background job started when a tool call exceeded the 25s synchronous threshold |
 | `cancel_job` | Cancel a running background job by `jobId` |
 | `list_revit_instances` | Discover running Revit processes |
 | `select_revit_instance` | Switch the active process (or pass `processId` per call) |
-| `inspect_model_file` | Revit release a .rvt/.rfa/.rte/.rft was saved in (read from the header, no Revit needed), plus installed and running releases and a recommendation: open in a running instance, launch the matching release, ask for upgrade permission, or refuse |
+| `inspect_model_file` | Revit release and worksharing role (`non_workshared`/`central`/`local`, `centralModelPath`) read from `.rvt`/`.rfa`/`.rte`/`.rft` headers without Revit, plus installed/running releases and opening recommendation |
 | `launch_revit` | Start an installed Revit release and wait for its MCP session; returns the processId to open the model in the right version |
 | `describe_tool` | Full description, input schema, and `csharpFacade` (`Tools.*` signature, examples, reflected request/result DTO shapes) of one or more tools |
-| `execute_csharp` | Compile and run C# through Roslyn with Revit API and `Tools.*` facade access; `dryRun` applies the code and rolls it back, reporting `changes[]` and before/after `measurements[]`; returns `toolCalls[]` trace and MCP `image` blocks |
+| `execute_csharp` | Compile and run C# through Roslyn (inline `code` auto-saved to `%TEMP%\RevitMCP\scripts` or file via `scriptPath`) with Revit API, `Tools.*` facade, exact `#line`/PDB diagnostics, `dryRun` (`changes[]` + `measurements[]`), `toolCalls[]` trace and MCP `image` blocks |
 | `revit_api_lookup` | Reflect the running Revit API: real signatures, overloads, `[Obsolete]`, enum values and XML-documented exceptions |
 | `inspect_schema` | Categories, families, types, document parameters |
 | `inspect_family` | Family Editor snapshot: parameters (reporting, formula, shared GUID), types, dimensions with resolved references, adaptive points, reference lines, forms |
@@ -128,7 +129,7 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | `consolidate_knowledge` | Merge duplicates, confirm proven rules, archive dead drafts (dry run by default) |
 | `manage_parameters` | Batch read/write parameters with unit conversion |
 | `export_schedule` | View schedules, rebar schedules and room lists as JSON |
-| `manage_documents` | list / open / new_project / new_family / edit_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; open loadable families from a project (`edit_family`); `open` refuses a version upgrade unless `allowUpgrade=true` |
+| `manage_documents` | list / open / new_project / new_family / edit_family / activate / save / save_as / close / sync_with_central; target a non-active document by title; open loadable families from a project (`edit_family`); `open` refuses version upgrades without `allowUpgrade=true` and direct central opens without `createLocal=true` / `detachMode` / `allowDirectCentralOpen=true` |
 | `export_view_image` | Export a view (or a crop window / element-framed region) to Base64 PNG/JPEG for vision models |
 | `export_view_dxf` | Export a view or sheet (optionally cropped) to an ASCII DXF file in mm for lossless 2D analysis; returns the file path plus an element-map sidecar (`<dxfName>.elements.json`) linking each DXF entity to its Revit `elementId`/`typeId`/`categoryId` |
 | `transform_elements` | move / rotate / copy / delete with offsets in mm and degrees |
@@ -165,7 +166,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 2.1.0
+.\build-installer.ps1 -AppVersion 2.2.0
 ```
 
 ### Supported Revit versions
@@ -217,6 +218,7 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%LocalAppData%\RevitMCP\pending-install.json` | marker of an unfinished install, used for self-repair |
 | `%LocalAppData%\RevitMCP\updates\` | verified installer cache (kept until the new version is confirmed) |
 | `%LocalAppData%\RevitMCP\logs\updater.log` | updater check, task registration and repair log |
+| `%TEMP%\RevitMCP\scripts\` | auto-saved `execute_csharp` scratch `.cs` files (auto-cleaned after 7 days / max 50 files) |
 
 ---
 

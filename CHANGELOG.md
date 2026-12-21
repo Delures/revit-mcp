@@ -2,6 +2,16 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [2.2.0] - 2026-12-21
+
+### Added
+- **Out-of-process modal dialog management (`manage_dialogs`)** - new MCP tool (`action: "inspect" | "click"`, registered in both `code` and `full` profiles; 31 tools total, 17 shown in `code` mode) powered by Win32 UI inspection (`Win32RevitDialogInspector`, `RevitDialogWatcher`, `DialogButtonClassifier`). Works even while Revit's ExternalEvent/UI thread is blocked by a modal dialog. Automatically detects modal dialogs during long-running background jobs (`McpJobManager`) and `launch_revit`, surfacing `status: "modal_blocked"` with dialog titles, text, and button metadata. Safe informational dialogs can be dismissed directly, while dangerous buttons (`Delete`, `Save`, `Overwrite`, `Upgrade`, etc.) are flagged `isDangerous: true` and require explicit `confirmDangerous: true` after user consent.
+- **Safe workshared model handling (`inspect_model_file` & `manage_documents`)** - `RevitFileInfoReader` now detects worksharing role (`non_workshared`, `central`, `local`) and central path directly from `.rvt` headers without Revit. `manage_documents` action `open` now refuses to open a central workshared model directly by default (`CENTRAL_MODEL_REQUIRES_MODE`) unless `allowDirectCentralOpen: true` is explicitly passed; instead, callers can pass `createLocal: true` (with optional `localPath`) to create and open a local copy via `WorksharingUtils.CreateNewLocal`, or use `detachMode` (`preserve_worksets` / `discard_worksets`). `DocumentInfo` now exposes `isDetached`, `worksharingRole`, and `centralModelPath`, and `ManageDocumentsResult` returns `localCopyPath`.
+- **File-based script iteration & accurate line mapping in `execute_csharp`** - `execute_csharp` now accepts either inline `code` or a file path `scriptPath` (mutually exclusive). Every inline `code` call is automatically persisted to `%TEMP%\RevitMCP\scripts\` via `ScriptScratchStore` and its path is returned in `ExecuteScriptResult.scriptPath`, allowing agents to edit a failing script in place and re-run it via `scriptPath` instead of rewriting the whole script from scratch. `ScriptScratchStore` automatically cleans expired (>7 days) and excess (>50) `.cs`/`.csx` files strictly inside `%TEMP%\RevitMCP\scripts\` at server startup and at most once per hour, never touching external user files. `RoslynScriptEngine` now emits `#line` directives (preserving 1-to-1 line numbering even with custom `using` directives), reports 1-based mapped file/line/column compiler diagnostics, and emits Portable PDBs so runtime stack traces also point to the exact source file and line.
+
+### Tests
+- Added `DialogHandlingTests`, worksharing tests in `ModelFileVersionTests` and `DocumentToolingTests`, and `ScriptFileExecutionTests` (scratch store save/cleanup, `code`/`scriptPath` validation, Roslyn `#line` and Portable PDB line mapping, server instructions). Updated tool-roster assertions to 31 total / 17 in `code` profile.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

@@ -64,8 +64,8 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 ### Профили инструментов: Code Mode (по умолчанию) и Full
 
 Начиная с версии **2.0.0**, `RevitMCP.Cli` по умолчанию запускается в режиме **Code Mode (`code`)**:
-- **`code` (по умолчанию):** отдаёт клиенту **16 инструментов** в `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, инструменты экземпляров Revit, фоновых задач `get_job_status`/`cancel_job` и базы знаний). Остальные 14 инструментов моделирования и анализа вызываются внутри скриптов `execute_csharp` через встроенный фасад `Tools.*` (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), а их точные схемы и DTO-структуры подтягиваются через `describe_tool`.
-- **`full` (классический режим):** показывает все **30 инструментов** по отдельности в `tools/list`.
+- **`code` (по умолчанию):** отдаёт клиенту **17 инструментов** в `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, инструменты экземпляров Revit, `manage_dialogs`, фоновых задач `get_job_status`/`cancel_job` и базы знаний). Остальные 14 инструментов моделирования и анализа вызываются внутри скриптов `execute_csharp` через встроенный фасад `Tools.*` (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), а их точные схемы и DTO-структуры подтягиваются через `describe_tool`.
+- **`full` (классический режим):** показывает все **31 инструмент** по отдельности в `tools/list`.
 
 ```powershell
 # Постоянное переключение (%LocalAppData%\RevitMCP\settings.json)
@@ -90,9 +90,9 @@ RevitMCP.Cli.exe --profile full
 | **Стек** | **100% C#**: .NET 8 CLI + мультитаргет-плагин (net48 / net8.0-windows / net10.0-windows) + net48 WPF-апдейтер |
 | **IPC-транспорт** | **Неблокирующие Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON с мультиплексированием запросов, `notifications/cancelled` и без ограничения размера |
 | **Несколько окон Revit** | **Да**, отдельные пул-клиенты по PID; занятый Revit не блокирует работу с другим окном |
-| **Защита от тайм-аутов и «локов»** | **Двухфазная диспетчеризация** (`acquireTimeout` 5 с → быстрый `RevitUiBusy`), честные статусы `Starting`/`Busy`/`ModalActive`/`Processing` через Win32-проверки, `notifications/progress` и автоперевод вызовов >25 с в фоновые задачи (`get_job_status` / `cancel_job`) |
-| **Версии моделей** | **`inspect_model_file`** читает версию `.rvt`/`.rfa` без Revit; **`launch_revit`** запускает нужный релиз. Модель новее хоста не открывается, апгрейд — только по явному разрешению |
-| **Произвольный код и Code Mode** | **Полный `IRevitScriptContext` + фасад `Tools.*`**: цепочки из всех 16 инструментов модели (`Tools.QueryElements`, `Tools.Call<T>(...)`) внутри `execute_csharp` с `WithTransaction` / `WithTransactionGroup` и трассировкой `toolCalls[]` |
+| **Защита от тайм-аутов, «локов» и диалогов** | **Двухфазная диспетчеризация** (`acquireTimeout` 5 с → быстрый `RevitUiBusy`), честные статусы `Starting`/`Busy`/`ModalActive`/`Processing`, автоперевод вызовов >25 с в фоновые задачи (`get_job_status`/`cancel_job`) и внешний инспектор модальных окон **`manage_dialogs`** с защитой опасных кнопок |
+| **Версии моделей и совместная работа** | **`inspect_model_file`** читает версию и роль `.rvt`/`.rfa` (`central`/`local`) без Revit; **`launch_revit`** запускает нужный релиз; **`manage_documents`** защищает от случайного апгрейда и прямого открытия файла хранилища (`createLocal: true`) |
+| **Произвольный код и Code Mode** | **Полный `IRevitScriptContext` + фасад `Tools.*`**: запуск инлайн-кода `code` (с автосохранением в `%TEMP%\RevitMCP\scripts` и автоочисткой) или `.cs`-файла через `scriptPath`, точный маппинг строк `#line` / Portable PDB, `WithTransactionGroup` и трассировка `toolCalls[]` |
 | **Roslyn** | **Изолированный `AssemblyLoadContext`** (.NET 8), SHA-256 кэш делегатов (net48), без утечек памяти между вызовами |
 | **Интерфейс** | **WPF DockablePane** с лентой действий агента, безопасным выделением элементов, статусом готовности и историей обновлений (RU / EN) |
 | **Моделирование и конструкции** | Стены, плиты с проёмами, балки, колонны, фоновое и стержневое армирование в миллиметрах |
@@ -104,19 +104,20 @@ RevitMCP.Cli.exe --profile full
 
 ---
 
-## Инструменты MCP (30 зарегистрировано; 16 в `code` по умолчанию, все 30 в `full`)
+## Инструменты MCP (31 зарегистрировано; 17 в `code` по умолчанию, все 31 в `full`)
 
 | Инструмент | Назначение |
 | :--- | :--- |
 | `ping` | Неблокирующая проверка связи, статуса UI (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` и `lastIdlingUtc` |
+| `manage_dialogs` | Внешний Win32-инспектор и кликер модальных диалогов Revit (`inspect`/`click`); работает при заблокированном UI, помечает опасные кнопки (`isDangerous=true`) |
 | `get_job_status` | Опрос и получение результата фоновой задачи, запущенной при превышении 25-секундного порога |
 | `cancel_job` | Отмена активной фоновой задачи по `jobId` |
 | `list_revit_instances` | Поиск запущенных процессов Revit |
 | `select_revit_instance` | Переключение активного окна Revit (или `processId` в каждом вызове) |
-| `inspect_model_file` | Версия Revit, в которой сохранён .rvt/.rfa/.rte/.rft (читается из заголовка без запуска Revit), установленные и запущенные версии, рекомендация: открыть в запущенном экземпляре, запустить нужную версию, спросить разрешение на апгрейд или отказать |
+| `inspect_model_file` | Версия Revit и роль совместной работы (`non_workshared`/`central`/`local`, `centralModelPath`) из заголовка `.rvt`/`.rfa`/`.rte`/`.rft` без запуска Revit, установленные/запущенные версии и рекомендация по открытию |
 | `launch_revit` | Запуск установленной версии Revit с ожиданием MCP-сессии; возвращает processId для открытия проекта в правильной версии |
 | `describe_tool` | Полное описание, схема параметров и `csharpFacade` (сигнатура `Tools.*`, примеры, структуры Request/Result DTO) одного или нескольких инструментов |
-| `execute_csharp` | Компиляция и выполнение C#-кода через Roslyn с доступом к Revit API и фасаду `Tools.*`; `dryRun` применяет код и откатывает его, возвращая `changes[]`, `measurements[]`, трассировку `toolCalls[]` и MCP-блоки `image` |
+| `execute_csharp` | Компиляция и выполнение C#-кода через Roslyn (инлайн `code` с автосохранением в `%TEMP%\RevitMCP\scripts` или файл по `scriptPath`) с доступом к Revit API и `Tools.*`, точным маппингом строк `#line`/PDB, `dryRun` (`changes[]` + `measurements[]`), трассировкой `toolCalls[]` и MCP-блоками `image` |
 | `revit_api_lookup` | Рефлексия по запущенному Revit API: реальные сигнатуры, перегрузки, `[Obsolete]`, значения enum и документированные исключения |
 | `inspect_schema` | Категории, семейства, типоразмеры, параметры документа |
 | `inspect_family` | Снапшот семейства: параметры (reporting, формула, GUID общих параметров), типоразмеры, размеры с развёрнутыми ссылками, адаптивные точки, опорные линии, формы |
@@ -128,7 +129,7 @@ RevitMCP.Cli.exe --profile full
 | `consolidate_knowledge` | Объединение дублей, подтверждение рабочих правил, архивация неиспользуемых черновиков |
 | `manage_parameters` | Пакетное чтение и запись параметров с конвертацией единиц |
 | `export_schedule` | Выгрузка спецификаций, ведомостей арматуры и экспликаций помещений в JSON |
-| `manage_documents` | list / open / new_project / new_family / edit_family / activate / save / save_as / close / sync_with_central; выбор неактивного документа по имени; открытие загружаемых семейств из проекта (`edit_family`); `open` отказывается обновлять версию модели без `allowUpgrade=true` |
+| `manage_documents` | list / open / new_project / new_family / edit_family / activate / save / save_as / close / sync_with_central; выбор неактивного документа по имени; открытие загружаемых семейств из проекта (`edit_family`); `open` запрещает апгрейд версии без `allowUpgrade=true` и прямое открытие файла хранилища без `createLocal=true` / `detachMode` / `allowDirectCentralOpen=true` |
 | `export_view_image` | Экспорт вида (или области по рамке / по элементам) в Base64 PNG/JPEG для моделей с поддержкой зрения |
 | `export_view_dxf` | Экспорт вида или листа (опционально с рамкой) в ASCII DXF (мм) для точного 2D-анализа без потерь; возвращает путь к файлу и sidecar-карту элементов (`<dxfName>.elements.json`), связывающую каждую сущность DXF с Revit `elementId`/`typeId`/`categoryId` |
 | `transform_elements` | move / rotate / copy / delete со смещениями в мм и градусах |
@@ -165,7 +166,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 2.1.0
+.\build-installer.ps1 -AppVersion 2.2.0
 ```
 
 ### Поддерживаемые версии Revit
@@ -217,6 +218,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 | `%LocalAppData%\RevitMCP\pending-install.json` | Маркер незавершённой установки для самовосстановления |
 | `%LocalAppData%\RevitMCP\updates\` | Кэш проверенных установщиков (хранится до подтверждения новой версии) |
 | `%LocalAppData%\RevitMCP\logs\updater.log` | Лог проверок, регистрации задачи и ремонта |
+| `%TEMP%\RevitMCP\scripts\` | Автосохранённые черновики `.cs` из `execute_csharp` (автоочистка: 7 дней / не более 50 файлов) |
 
 ---
 
