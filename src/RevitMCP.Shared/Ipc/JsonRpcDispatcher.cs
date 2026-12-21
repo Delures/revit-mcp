@@ -93,7 +93,7 @@ namespace RevitMCP.Shared.Ipc
                             detail = string.IsNullOrWhiteSpace(session.BusyReason)
                                 ? "a modal dialog is open"
                                 : session.BusyReason!;
-                            hint = "Close the open dialog in Revit before executing.";
+                            hint = "Call manage_dialogs with action='inspect' to inspect the open dialog's title, message, and buttons, then dismiss safe informational dialogs with action='click' (ask the user first if a button is flagged isDangerous=true).";
                             break;
                     }
 

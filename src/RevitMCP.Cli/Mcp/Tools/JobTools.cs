@@ -63,7 +63,14 @@ namespace RevitMCP.Cli.Mcp.Tools
 
             if (!job.IsCompleted && waitSeconds > 0)
             {
-                await job.WaitForCompletionAsync(TimeSpan.FromSeconds(waitSeconds), cancellationToken).ConfigureAwait(false);
+                var (completed, blockingDialogs) = await _jobManager
+                    .WaitForJobAsync(job, TimeSpan.FromSeconds(waitSeconds), cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!completed && blockingDialogs.Count > 0)
+                {
+                    return job.BuildModalBlockedResponseFor(idValue, context, blockingDialogs);
+                }
             }
 
             return job.BuildResponseFor(idValue, context);

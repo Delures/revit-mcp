@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using RevitMCP.Cli.Mcp;
 using RevitMCP.Cli.Mcp.Tools;
 using RevitMCP.Cli.Routing;
+using RevitMCP.Shared;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Knowledge;
 using RevitMCP.Shared.Protocol;
@@ -164,6 +165,64 @@ namespace RevitMCP.Tests
 
             Assert.Throws<ArgumentOutOfRangeException>(() => router.UseInstance(0));
             Assert.Throws<ArgumentOutOfRangeException>(() => router.UseInstance(-1));
+        }
+
+        [Fact]
+        public void ManageDocumentsSchema_ExposesWorksharingOptions()
+        {
+            var tool = new ManageDocumentsTool();
+            var schema = SchemaOf(tool.InputSchema);
+            var props = schema["properties"]!.AsObject();
+
+            Assert.NotNull(props["createLocal"]);
+            Assert.NotNull(props["localPath"]);
+            Assert.NotNull(props["allowDirectCentralOpen"]);
+            Assert.Contains("createLocal", tool.Description, StringComparison.Ordinal);
+            Assert.Contains("sync_with_central", tool.Description, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ManageDocumentsRequestAndResult_SerializeWorksharingFields()
+        {
+            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            var request = JsonSerializer.Deserialize<ManageDocumentsRequest>(
+                "{\"action\":\"open\",\"filePath\":\"R:\\\\Central\\\\M.rvt\",\"createLocal\":true,\"localPath\":\"C:\\\\Local\\\\M_u.rvt\",\"allowDirectCentralOpen\":false}",
+                options);
+
+            Assert.NotNull(request);
+            Assert.True(request!.CreateLocal);
+            Assert.Equal("C:\\Local\\M_u.rvt", request.LocalPath);
+            Assert.False(request.AllowDirectCentralOpen);
+
+            var result = new ManageDocumentsResult
+            {
+                Success = true,
+                LocalCopyPath = "C:\\Local\\M_u.rvt",
+                ActiveDocument = new DocumentInfo
+                {
+                    Title = "M_u",
+                    PathName = "C:\\Local\\M_u.rvt",
+                    IsWorkshared = true,
+                    IsDetached = false,
+                    WorksharingRole = "local",
+                    CentralModelPath = "R:\\Central\\M.rvt"
+                }
+            };
+
+            var body = JsonNode.Parse(JsonSerializer.Serialize(result, options))!.AsObject();
+            Assert.Equal("C:\\Local\\M_u.rvt", body["localCopyPath"]!.GetValue<string>());
+            Assert.Equal("local", body["activeDocument"]!["worksharingRole"]!.GetValue<string>());
+            Assert.False(body["activeDocument"]!["isDetached"]!.GetValue<bool>());
+            Assert.Equal("R:\\Central\\M.rvt", body["activeDocument"]!["centralModelPath"]!.GetValue<string>());
+        }
+
+        [Fact]
+        public void ServerInstructions_DocumentWorksharingWorkflow()
+        {
+            string instructions = McpServer.BuildInstructions(McpToolProfile.Code);
+            Assert.Contains("createLocal=true", instructions, StringComparison.Ordinal);
+            Assert.Contains("sync_with_central", instructions, StringComparison.Ordinal);
+            Assert.Contains("CENTRAL_MODEL_REQUIRES_MODE", instructions, StringComparison.Ordinal);
         }
     }
 }

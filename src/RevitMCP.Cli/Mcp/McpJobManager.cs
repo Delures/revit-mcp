@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Cli.Dialogs;
 using RevitMCP.Cli.Mcp.Tools;
 using RevitMCP.Shared.Protocol;
 
@@ -25,6 +27,8 @@ namespace RevitMCP.Cli.Mcp
 
         public string JobId { get; }
         public string ToolName { get; }
+        public int? TargetProcessId { get; }
+        public long TargetMainWindowHandle { get; }
         public DateTime StartedAtUtc { get; } = DateTime.UtcNow;
         public DateTime? CompletedAtUtc { get; private set; }
         public JsonRpcResponse? ResultResponse { get; private set; }
@@ -45,11 +49,18 @@ namespace RevitMCP.Cli.Mcp
             _ => "unknown"
         };
 
-        public McpJobEntry(string jobId, string toolName, CancellationTokenSource cts)
+        public McpJobEntry(
+            string jobId,
+            string toolName,
+            CancellationTokenSource cts,
+            int? targetProcessId = null,
+            long targetMainWindowHandle = 0)
         {
             JobId = jobId;
             ToolName = toolName;
             _cts = cts;
+            TargetProcessId = targetProcessId;
+            TargetMainWindowHandle = targetMainWindowHandle;
         }
 
         internal void Start(Func<CancellationToken, Task<JsonRpcResponse>> work)
@@ -128,6 +139,80 @@ namespace RevitMCP.Cli.Mcp
             return false;
         }
 
+        public async Task<(bool Completed, IReadOnlyList<RevitDialogInfo> BlockingDialogs)> WaitForCompletionOrDialogAsync(
+            TimeSpan timeout,
+            IRevitDialogWatcher? dialogWatcher,
+            TimeSpan dialogPersistenceDelay,
+            CancellationToken cancellationToken)
+        {
+            if (CompletionTask.IsCompleted)
+            {
+                return (true, Array.Empty<RevitDialogInfo>());
+            }
+
+            if (timeout <= TimeSpan.Zero)
+            {
+                return (false, Array.Empty<RevitDialogInfo>());
+            }
+
+            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task delayTask = Task.Delay(timeout, waitCts.Token);
+
+            Task<IReadOnlyList<RevitDialogInfo>>? dialogTask = null;
+            if (dialogWatcher != null && TargetProcessId is int pid && pid > 0)
+            {
+                dialogTask = dialogWatcher.WaitForPersistentDialogAsync(
+                    pid,
+                    TargetMainWindowHandle,
+                    dialogPersistenceDelay,
+                    waitCts.Token);
+            }
+
+            Task finished = dialogTask != null
+                ? await Task.WhenAny(CompletionTask, delayTask, dialogTask).ConfigureAwait(false)
+                : await Task.WhenAny(CompletionTask, delayTask).ConfigureAwait(false);
+
+            waitCts.Cancel();
+
+            if (finished == CompletionTask || CompletionTask.IsCompleted)
+            {
+                return (true, Array.Empty<RevitDialogInfo>());
+            }
+
+            if (dialogTask != null && finished == dialogTask && dialogTask.Status == TaskStatus.RanToCompletion)
+            {
+                IReadOnlyList<RevitDialogInfo> dialogs = dialogTask.Result;
+                if (dialogs != null && dialogs.Count > 0)
+                {
+                    return (false, dialogs);
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return (false, Array.Empty<RevitDialogInfo>());
+        }
+
+        public JsonRpcResponse BuildModalBlockedResponseFor(
+            object? idValue,
+            McpToolContext context,
+            IReadOnlyList<RevitDialogInfo> dialogs)
+        {
+            int pid = TargetProcessId ?? (dialogs.Count > 0 ? dialogs[0].ProcessId : 0);
+            string payload = JsonSerializer.Serialize(new
+            {
+                status = "modal_blocked",
+                jobId = JobId,
+                toolName = ToolName,
+                processId = pid,
+                elapsedSeconds = Math.Round(Elapsed.TotalSeconds, 1),
+                activeDialogs = dialogs,
+                hint = $"Operation '{ToolName}' is paused by a modal dialog in Revit (PID {pid}) and continues running in the background. " +
+                       $"Inspect activeDialogs above and call manage_dialogs(action='click', processId={pid}, ...) to dismiss safe dialogs " +
+                       $"(ask the user first if any button has isDangerous=true), then call get_job_status(jobId='{JobId}') to retrieve the completed result."
+            }, context.JsonOptions);
+            return context.FormatMcpTextResult(idValue, payload);
+        }
+
         public JsonRpcResponse BuildResponseFor(object? idValue, McpToolContext context)
         {
             switch (Status)
@@ -172,18 +257,38 @@ namespace RevitMCP.Cli.Mcp
     public sealed class McpJobManager
     {
         public static readonly TimeSpan DefaultSyncThreshold = TimeSpan.FromSeconds(25);
+        public static readonly TimeSpan DefaultDialogPersistenceDelay = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan CompletedJobRetention = TimeSpan.FromMinutes(30);
         private const int MaxRetainedCompletedJobs = 100;
 
         private readonly ConcurrentDictionary<string, McpJobEntry> _jobs = new(StringComparer.Ordinal);
         private readonly TimeSpan _defaultSyncThreshold;
+        private readonly IRevitDialogWatcher _dialogWatcher;
+        private readonly TimeSpan _dialogPersistenceDelay;
 
-        public McpJobManager(TimeSpan? defaultSyncThreshold = null)
+        public McpJobManager(
+            TimeSpan? defaultSyncThreshold = null,
+            IRevitDialogWatcher? dialogWatcher = null,
+            TimeSpan? dialogPersistenceDelay = null)
         {
             _defaultSyncThreshold = defaultSyncThreshold ?? DefaultSyncThreshold;
+            _dialogWatcher = dialogWatcher ?? new Win32RevitDialogWatcher();
+            _dialogPersistenceDelay = dialogPersistenceDelay ?? DefaultDialogPersistenceDelay;
         }
 
         public int ActiveAndRetainedCount => _jobs.Count;
+
+        public Task<(bool Completed, IReadOnlyList<RevitDialogInfo> BlockingDialogs)> WaitForJobAsync(
+            McpJobEntry entry,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            return entry.WaitForCompletionOrDialogAsync(
+                timeout,
+                _dialogWatcher,
+                _dialogPersistenceDelay,
+                cancellationToken);
+        }
 
         public async Task<JsonRpcResponse> RunWithThresholdAsync(
             string toolName,
@@ -191,12 +296,14 @@ namespace RevitMCP.Cli.Mcp
             McpToolContext context,
             Func<CancellationToken, Task<JsonRpcResponse>> work,
             CancellationToken callerCancellationToken,
-            TimeSpan? syncThresholdOverride = null)
+            TimeSpan? syncThresholdOverride = null,
+            int? targetProcessId = null,
+            long targetMainWindowHandle = 0)
         {
             TimeSpan syncThreshold = syncThresholdOverride ?? _defaultSyncThreshold;
             string jobId = Guid.NewGuid().ToString("N").Substring(0, 12);
             var jobCts = new CancellationTokenSource();
-            var entry = new McpJobEntry(jobId, toolName, jobCts);
+            var entry = new McpJobEntry(jobId, toolName, jobCts, targetProcessId, targetMainWindowHandle);
 
             _jobs[jobId] = entry;
             PruneOldCompletedJobs();
@@ -208,11 +315,18 @@ namespace RevitMCP.Cli.Mcp
                 return entry.BuildResponseFor(idValue, context);
             }
 
+            IReadOnlyList<RevitDialogInfo> blockingDialogs = Array.Empty<RevitDialogInfo>();
+
             // While waiting synchronously before promotion, propagate caller cancellation to the job.
             // Once promoted to background, detach caller cancellation so the job keeps running.
             using (var callerReg = callerCancellationToken.Register(() => entry.Cancel()))
             {
-                bool finished = await entry.WaitForCompletionAsync(syncThreshold, callerCancellationToken).ConfigureAwait(false);
+                var (finished, dialogs) = await entry.WaitForCompletionOrDialogAsync(
+                    syncThreshold,
+                    _dialogWatcher,
+                    _dialogPersistenceDelay,
+                    callerCancellationToken).ConfigureAwait(false);
+
                 if (finished)
                 {
                     if (callerCancellationToken.IsCancellationRequested && entry.Status == McpJobStatus.Canceled)
@@ -224,6 +338,13 @@ namespace RevitMCP.Cli.Mcp
                     _jobs.TryRemove(jobId, out _);
                     return entry.BuildResponseFor(idValue, context);
                 }
+
+                blockingDialogs = dialogs;
+            }
+
+            if (blockingDialogs.Count > 0)
+            {
+                return entry.BuildModalBlockedResponseFor(idValue, context, blockingDialogs);
             }
 
             // Promoted to background job: return running status with jobId.

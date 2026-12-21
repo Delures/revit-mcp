@@ -32,7 +32,7 @@ namespace RevitMCP.Cli.Mcp
             "var q = Tools.Call<QueryElementsResult>(\"query_elements\", new { category = \"Walls\", level = \"Level 1\" });\n" +
             "var ids = q.Elements.Select(e => e.Id).ToList();\n" +
             "Tools.CallOrThrow(\"manage_parameters\", new { action = \"set\", elementIds = ids, parameters = new[] { new { builtInName = \"ALL_MODEL_INSTANCE_COMMENTS\", value = \"Done\" } } });\n" +
-            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, " +
+            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
             "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT inside Tools — call them directly as MCP tools.\n";
 
@@ -47,7 +47,7 @@ namespace RevitMCP.Cli.Mcp
             "manage_dimensions, visual_override, check_intersections, inspect_element_geometry, manage_selection, inspect_family, " +
             "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
             "Use individual model tools only for isolated single-step requests. " +
-            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, " +
+            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
             "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT inside Tools — call them directly as MCP tools.\n";
 
@@ -83,11 +83,18 @@ namespace RevitMCP.Cli.Mcp
             "specific document by documentTitle, and open with activate=true. Opening a file that is already open " +
             "activates it instead of reopening it.\n" +
             "Before opening a model, call inspect_model_file with its path: it reports the Revit release the file was " +
-            "saved in, the installed and running releases, and the recommended step. Open the model in the release it " +
+            "saved in, worksharing metadata (workshared, worksharingRole: 'non_workshared'/'central'/'local', centralModelPath), " +
+            "the installed and running releases, and the recommended step. Open the model in the release it " +
             "was saved in: pass the matching processId to manage_documents action 'open' when that release runs, or " +
             "call launch_revit with that release first when it is installed but not running. If the release is not " +
             "installed, tell the user which release the model needs and which are installed instead of opening it " +
             "elsewhere.\n" +
+            "Workshared models: never open a workshared CENTRAL model directly unless the user explicitly asked for it " +
+            "(manage_documents 'open' refuses direct central open by default with CENTRAL_MODEL_REQUIRES_MODE). " +
+            "Instead, pass createLocal=true (and optional localPath) to create and open a local copy, or detachMode " +
+            "('preserve_worksets'/'discard_worksets') for isolated work. In a local copy of a workshared model, " +
+            "action 'save' saves only the local file, whereas 'sync_with_central' pushes changes to central and " +
+            "relinquishes borrowed elements — call 'sync_with_central' only when the user explicitly asks to synchronize.\n" +
             "Upgrading a model to a newer Revit is a last resort, not a convenience: it rewrites the file format and " +
             "cannot be undone once the model is saved, and it locks out colleagues on the older release. Only upgrade " +
             "when the user explicitly asked for it in this conversation and no matching release can be used. Never " +
@@ -109,7 +116,13 @@ namespace RevitMCP.Cli.Mcp
             "Do not assume Revit is frozen or dead just because uiState is 'Busy'/'Processing' or lastIdlingUtc is " +
             "several minutes old — poll ping or list_revit_instances patiently instead of retrying aggressively or " +
             "restarting Revit. If a tool call returns status 'running' with a jobId, wait with get_job_status " +
-            "(do not cancel it unless the user asked).";
+            "(do not cancel it unless the user asked).\n" +
+            "When Revit reports uiState='ModalActive', Revit UI is blocked by a modal dialog, or a tool/launch_revit/get_job_status " +
+            "returns status='modal_blocked' with dialogs/activeDialogs, call manage_dialogs with action='inspect' or action='click' " +
+            "(runs out-of-process, works while ExternalEvent is blocked). Safe informational dialogs (e.g. Coordination Review or " +
+            "single OK/Close notices) can be dismissed with manage_dialogs action='click', then resume with get_job_status(jobId) " +
+            "or list_revit_instances. For any button flagged isDangerous=true (Delete, Save, Overwrite, Upgrade, etc.), show the " +
+            "dialog text to the user and ask for explicit consent before passing confirmDangerous=true.";
 
         public static string BuildInstructions(McpToolProfile profile)
         {
@@ -503,11 +516,25 @@ namespace RevitMCP.Cli.Mcp
                     }
                 }
 
-                // Job management tools themselves run directly without wrapping in a background job.
+                // Job management and out-of-process dialog tools run directly without wrapping in a background job.
                 if (string.Equals(toolName, "get_job_status", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(toolName, "cancel_job", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(toolName, "cancel_job", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(toolName, "manage_dialogs", StringComparison.OrdinalIgnoreCase))
                 {
                     return await ExecuteToolWorkAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                // Resolve target Revit PID for modal-dialog watch during long-running operations
+                // (launch_revit watches its own newly-spawned PID internally).
+                int? watchPid = null;
+                long watchMainHwnd = 0;
+                if (!string.Equals(toolName, "launch_revit", StringComparison.OrdinalIgnoreCase))
+                {
+                    var targetSession = requestedPid.HasValue
+                        ? _router.GetActiveSessions().FirstOrDefault(s => s.ProcessId == requestedPid.Value)
+                        : _router.TryGetTargetSession();
+                    watchPid = requestedPid ?? targetSession?.ProcessId;
+                    watchMainHwnd = targetSession?.MainWindowHandle ?? 0;
                 }
 
                 return await _jobManager.RunWithThresholdAsync(
@@ -516,7 +543,9 @@ namespace RevitMCP.Cli.Mcp
                     _toolContext,
                     ExecuteToolWorkAsync,
                     cancellationToken,
-                    _syncToolThreshold).ConfigureAwait(false);
+                    _syncToolThreshold,
+                    watchPid,
+                    watchMainHwnd).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -524,7 +553,20 @@ namespace RevitMCP.Cli.Mcp
             }
             catch (Exception ex)
             {
-                return _toolContext.FormatMcpErrorResult(idValue, $"Tool '{toolName}' execution failed: {ex.Message}");
+                string errorMessage = $"Tool '{toolName}' execution failed: {ex.Message}";
+                if (ex.Message.IndexOf("modal dialog", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    ex.Message.IndexOf("ModalActive", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    ex.Message.IndexOf("Revit UI is busy", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    var session = _router.TryGetTargetSession();
+                    int pid = requestedPid ?? session?.ProcessId ?? 0;
+                    long mainHwnd = session?.MainWindowHandle ?? 0;
+                    if (pid > 0)
+                    {
+                        errorMessage = ManageDialogsTool.TryAppendOpenDialogsSummary(errorMessage, pid, mainHwnd);
+                    }
+                }
+                return _toolContext.FormatMcpErrorResult(idValue, errorMessage);
             }
             finally
             {

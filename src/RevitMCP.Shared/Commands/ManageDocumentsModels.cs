@@ -36,6 +36,9 @@ namespace RevitMCP.Shared.Commands
 
         // "open" options (backward compatible — all optional)
         public string? DetachMode { get; set; }          // "none" (default) | "preserve_worksets" | "discard_worksets"
+        public bool CreateLocal { get; set; }            // create a new local copy of a workshared central model via WorksharingUtils.CreateNewLocal
+        public string? LocalPath { get; set; }           // optional destination .rvt path when CreateLocal is true
+        public bool? AllowDirectCentralOpen { get; set; }// allow opening a central model directly (unsafe for team workflows; default false)
         public object? Worksets { get; set; }            // "all" (default) | "none" | "editable" | string[] names/prefixes
         public bool Audit { get; set; }                  // OpenOptions.Audit
         public bool? SuppressDialogs { get; set; }       // default true when detachMode != "none"
@@ -56,6 +59,10 @@ namespace RevitMCP.Shared.Commands
         public string PathName { get; set; } = string.Empty;
         public bool IsActive { get; set; }
         public bool IsWorkshared { get; set; }
+        public bool IsDetached { get; set; }
+        /// <summary>Worksharing role: 'non_workshared', 'central', 'local', 'detached', or 'workshared_unknown'.</summary>
+        public string WorksharingRole { get; set; } = "non_workshared";
+        public string? CentralModelPath { get; set; }
         public bool IsModified { get; set; }
         public bool IsReadOnly { get; set; }
         public bool IsFamilyDocument { get; set; }
@@ -88,6 +95,9 @@ namespace RevitMCP.Shared.Commands
 
         /// <summary>True when the file was saved in an older Revit and was opened with an upgrade.</summary>
         public bool OpenedWithUpgrade { get; set; }
+
+        /// <summary>Path to the newly created local copy when 'open' was called with createLocal=true.</summary>
+        public string? LocalCopyPath { get; set; }
 
         /// <summary>Why the file version could not be read before opening (the open itself still proceeded).</summary>
         public string? VersionCheckError { get; set; }
