@@ -135,7 +135,9 @@ namespace RevitMCP.Tests
                 var props = schema["properties"]!.AsObject();
                 Assert.NotNull(props["code"]);
                 Assert.NotNull(props["scriptPath"]);
-                Assert.Null(schema["required"]);
+                var required = schema["required"]?.AsArray().Select(n => n!.GetValue<string>()).ToArray() ?? Array.Empty<string>();
+                Assert.DoesNotContain("code", required);
+                Assert.DoesNotContain("scriptPath", required);
 
                 var context = CreateToolContext(tempDir);
 
