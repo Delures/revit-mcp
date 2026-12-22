@@ -10,6 +10,7 @@
         <ProjectReference Include="..\RevitMCP.Shared\RevitMCP.Shared.csproj" />
     </ItemGroup>
     <ItemGroup>
+        <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
         <PackageReference Include="System.Text.Json" Version="8.0.5" />
     </ItemGroup>
 </Project>

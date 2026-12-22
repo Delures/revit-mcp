@@ -526,6 +526,92 @@ namespace RevitMCP.Cli.Client
                 ?? new ManageDimensionsResult();
         }
 
+        public async Task<SyncDbPluginResult> SyncDbAsync(SyncDbRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("sync_db", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                return new SyncDbPluginResult
+                {
+                    Success = false,
+                    ErrorCode = response.Error.Code.ToString(),
+                    ErrorMessage = response.Error.Message
+                };
+            }
+
+            if (response.Result == null)
+            {
+                return new SyncDbPluginResult
+                {
+                    Success = false,
+                    ErrorCode = "EMPTY_RESPONSE",
+                    ErrorMessage = "sync_db returned an empty response from Revit."
+                };
+            }
+
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<SyncDbPluginResult>(json, ResponseJsonOptions)
+                ?? new SyncDbPluginResult
+                {
+                    Success = false,
+                    ErrorCode = "DESERIALIZE_FAILED",
+                    ErrorMessage = "Failed to deserialize sync_db response."
+                };
+        }
+
+        public async Task<ApplyChangesPluginResult> ApplyChangesAsync(ApplyChangesPluginRequest request, CancellationToken cancellationToken = default)
+        {
+            var response = await SendRequestAsync("apply_changes", request, cancellationToken).ConfigureAwait(false);
+            if (response.Error != null)
+            {
+                return new ApplyChangesPluginResult
+                {
+                    Success = false,
+                    Status = "error",
+                    ErrorCode = response.Error.Code.ToString(),
+                    ErrorMessage = response.Error.Message,
+                    DryRun = request.DryRun
+                };
+            }
+
+            if (response.Result == null)
+            {
+                return new ApplyChangesPluginResult
+                {
+                    Success = false,
+                    Status = "error",
+                    ErrorCode = "EMPTY_RESPONSE",
+                    ErrorMessage = "apply_changes returned an empty response from Revit.",
+                    DryRun = request.DryRun
+                };
+            }
+
+            string json = JsonSerializer.Serialize(response.Result);
+            return JsonSerializer.Deserialize<ApplyChangesPluginResult>(json, ResponseJsonOptions)
+                ?? new ApplyChangesPluginResult
+                {
+                    Success = false,
+                    Status = "error",
+                    ErrorCode = "DESERIALIZE_FAILED",
+                    ErrorMessage = "Failed to deserialize apply_changes response.",
+                    DryRun = request.DryRun
+                };
+        }
+
+        public async Task LogActivityAsync(LogActivityRequest request, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(400);
+                await SendRequestAsync("log_activity", request, cts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort activity pane reporting; never fail or block local SQL tools.
+            }
+        }
+
         public void Dispose()
         {
             if (_disposed)

@@ -64,8 +64,8 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 ### Профили инструментов: Code Mode (по умолчанию) и Full
 
 Начиная с версии **2.0.0**, `RevitMCP.Cli` по умолчанию запускается в режиме **Code Mode (`code`)**:
-- **`code` (по умолчанию):** отдаёт клиенту **17 инструментов** в `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, инструменты экземпляров Revit, `manage_dialogs`, фоновых задач `get_job_status`/`cancel_job` и базы знаний). Остальные 14 инструментов моделирования и анализа вызываются внутри скриптов `execute_csharp` через встроенный фасад `Tools.*` (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), а их точные схемы и DTO-структуры подтягиваются через `describe_tool`.
-- **`full` (классический режим):** показывает все **31 инструмент** по отдельности в `tools/list`.
+- **`code` (по умолчанию):** отдаёт клиенту **21 инструмент** в `tools/list` (`sync_db`, `query_sql`, `stage_sql`, `apply_changes`, `execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, инструменты экземпляров Revit, `manage_dialogs`, фоновых задач `get_job_status`/`cancel_job` и базы знаний). Остальные 14 инструментов моделирования и анализа вызываются внутри скриптов `execute_csharp` через встроенный фасад `Tools.*` (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), а их точные схемы и DTO-структуры подтягиваются через `describe_tool`.
+- **`full` (классический режим):** показывает все **35 инструментов** по отдельности в `tools/list`.
 
 ```powershell
 # Постоянное переключение (%LocalAppData%\RevitMCP\settings.json)
@@ -92,6 +92,7 @@ RevitMCP.Cli.exe --profile full
 | **Несколько окон Revit** | **Да**, отдельные пул-клиенты по PID; занятый Revit не блокирует работу с другим окном |
 | **Защита от тайм-аутов, «локов» и диалогов** | **Двухфазная диспетчеризация** (`acquireTimeout` 5 с → быстрый `RevitUiBusy`), честные статусы `Starting`/`Busy`/`ModalActive`/`Processing`, автоперевод вызовов >25 с в фоновые задачи (`get_job_status`/`cancel_job`) и внешний инспектор модальных окон **`manage_dialogs`** с защитой опасных кнопок |
 | **Версии моделей и совместная работа** | **`inspect_model_file`** читает версию и роль `.rvt`/`.rfa` (`central`/`local`) без Revit; **`launch_revit`** запускает нужный релиз; **`manage_documents`** защищает от случайного апгрейда и прямого открытия файла хранилища (`createLocal: true`) |
+| **SQLite-модель и Staged Apply (3.0)** | Внешний снимок модели в SQLite (`sync_db` / `query_sql`) с поддержкой связанных RVT, видов/листов, геометрии/помещений и связей, мгновенным `up_to_date` и дельта-синком по `DocumentChanged`, а также безопасной пакетной правкой (`stage_sql` → `apply_changes`) с `v_staged_diff`, `dryRun`, проверкой занятости Worksharing и авто-батчингом |
 | **Произвольный код и Code Mode** | **Полный `IRevitScriptContext` + фасад `Tools.*`**: запуск инлайн-кода `code` (с автосохранением в `%TEMP%\RevitMCP\scripts` и автоочисткой) или `.cs`-файла через `scriptPath`, точный маппинг строк `#line` / Portable PDB, `WithTransactionGroup` и трассировка `toolCalls[]` |
 | **Roslyn** | **Изолированный `AssemblyLoadContext`** (.NET 8), SHA-256 кэш делегатов (net48), без утечек памяти между вызовами |
 | **Интерфейс** | **WPF DockablePane** с лентой действий агента, безопасным выделением элементов, статусом готовности и историей обновлений (RU / EN) |
@@ -104,10 +105,14 @@ RevitMCP.Cli.exe --profile full
 
 ---
 
-## Инструменты MCP (31 зарегистрировано; 17 в `code` по умолчанию, все 31 в `full`)
+## Инструменты MCP (35 зарегистрировано; 21 в `code` по умолчанию, все 35 в `full`)
 
 | Инструмент | Назначение |
 | :--- | :--- |
+| `sync_db` | Выгрузка активной модели Revit (и опционально связанных RVT, видов/листов, геометрии/помещений, связей) в локальную SQLite (`model.db`) с мгновенной проверкой `up_to_date` и дельта-синком по `DocumentChanged` |
+| `query_sql` | Read-only запросы `SELECT` / `WITH` к `model.db` и `v_staged_diff` (`elements`, `param_defs`, `parameters`, `v_element_params`, `v_sheet_views`, `geometry`, `spatial_elements`, `element_relations`) |
+| `stage_sql` | Подготовка массовых правок параметров, смены типоразмеров и удалений в `staging.db` (`staged_*`) с чтением `model.db` в режиме только чтения |
+| `apply_changes` | Безопасное применение `staging.db` к Revit в порядке `типы` → `параметры` → `удаления` с конвертацией единиц, проверкой занятости Worksharing, `dryRun`, `atomic`/`best_effort`, авто-батчингом и одним Undo |
 | `ping` | Неблокирующая проверка связи, статуса UI (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` и `lastIdlingUtc` |
 | `manage_dialogs` | Внешний Win32-инспектор и кликер модальных диалогов Revit (`inspect`/`click`); работает при заблокированном UI, помечает опасные кнопки (`isDangerous=true`) |
 | `get_job_status` | Опрос и получение результата фоновой задачи, запущенной при превышении 25-секундного порога |
@@ -166,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 2.2.0
+.\build-installer.ps1 -AppVersion 3.0.0
 ```
 
 ### Поддерживаемые версии Revit

@@ -2,6 +2,12 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [3.0.0] - 2026-12-22
+
+- **Instant SQL auditing & analytics on huge Revit models (`sync_db` + `query_sql`):** export the open model (and optionally loaded RVT links, views/sheets, geometry/rooms, and host/room relations) into a local SQLite database and query 90,000+ elements in milliseconds without writing C# scripts or blocking Revit's UI thread.
+- **Safe mass parameter editing without C# (`stage_sql` + `apply_changes`):** queue parameter edits, type swaps, or deletions in SQL, inspect the "before → after" diff in `v_staged_diff`, test with `dryRun`, and apply safely in chunks with worksharing checkout protection, unit conversion, and single-step Undo.
+- **Smart incremental sync (`up_to_date` & `delta`):** unchanged models return `up_to_date` in ~1–5 ms (even after local `Ctrl+S` or restarting the AI client), while local edits and deletions update only touched elements in milliseconds via a lightweight `DocumentChanged` tracker. Sync with Central and Reload Latest automatically trigger a clean refresh so multi-user models stay accurate.
+
 ## [2.2.0] - 2026-12-21
 
 - **Handle blocking Revit dialogs without freezing (`manage_dialogs`):** when Revit pops up a modal dialog during model opening, launch, or a long operation, the assistant now inspects the dialog out-of-process and reports its title, text, and buttons instead of timing out. Safe informational notices can be dismissed automatically, while risky actions (Delete, Save, Overwrite, Upgrade) are flagged and always require your confirmation.

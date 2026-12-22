@@ -160,6 +160,12 @@ namespace RevitMCP.Plugin
                 application.ControlledApplication.DocumentOpened += OnDocumentOpened;
                 application.ControlledApplication.DocumentCreated += OnDocumentCreated;
                 application.ControlledApplication.DocumentClosed += OnDocumentClosed;
+                application.ControlledApplication.DocumentChanged += DocumentChangeTracker.OnDocumentChanged;
+                application.ControlledApplication.DocumentSaved += DocumentChangeTracker.OnDocumentSaved;
+                application.ControlledApplication.DocumentSynchronizedWithCentral += DocumentChangeTracker.OnDocumentSynchronizedWithCentral;
+#if !(REVIT_2019 || REVIT_2020)
+                application.ControlledApplication.DocumentReloadedLatest += DocumentChangeTracker.OnDocumentReloadedLatest;
+#endif
                 application.Idling += OnIdling;
 
                 // 6. Write session file
@@ -188,6 +194,12 @@ namespace RevitMCP.Plugin
                     _uiApp.ControlledApplication.DocumentOpened -= OnDocumentOpened;
                     _uiApp.ControlledApplication.DocumentCreated -= OnDocumentCreated;
                     _uiApp.ControlledApplication.DocumentClosed -= OnDocumentClosed;
+                    _uiApp.ControlledApplication.DocumentChanged -= DocumentChangeTracker.OnDocumentChanged;
+                    _uiApp.ControlledApplication.DocumentSaved -= DocumentChangeTracker.OnDocumentSaved;
+                    _uiApp.ControlledApplication.DocumentSynchronizedWithCentral -= DocumentChangeTracker.OnDocumentSynchronizedWithCentral;
+#if !(REVIT_2019 || REVIT_2020)
+                    _uiApp.ControlledApplication.DocumentReloadedLatest -= DocumentChangeTracker.OnDocumentReloadedLatest;
+#endif
                     _uiApp.Idling -= OnIdling;
                 }
 

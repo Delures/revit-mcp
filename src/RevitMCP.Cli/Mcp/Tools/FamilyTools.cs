@@ -33,7 +33,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of family inspection in user's language for the Revit activity pane (e.g. 'Inspecting family parameters')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 sections = new
                 {
@@ -66,7 +66,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "boolean",
                     description = "Include parameter values for the current family type (default true)."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -234,10 +235,10 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary for the Revit activity pane."
+                    description = McpToolSchema.ActionSummaryDescription
                 }
             },
-            required = new[] { "action" }
+            required = new[] { "actionSummary", "action" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)

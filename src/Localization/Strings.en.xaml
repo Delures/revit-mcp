@@ -26,7 +26,7 @@
 
     <!-- Activity Cards -->
     <sys:String x:Key="Loc.Activity.Done">✅ Done</sys:String>
-    <sys:String x:Key="Loc.Activity.Error">❌ Error</sys:String>
+    <sys:String x:Key="Loc.Activity.Error">Not completed</sys:String>
     <sys:String x:Key="Loc.Activity.Running">⏳ Running...</sys:String>
     <sys:String x:Key="Loc.Activity.ItemsFormat">{0} items</sys:String>
     <sys:String x:Key="Loc.Activity.SelectFormat">🎯 Select ({0})</sys:String>

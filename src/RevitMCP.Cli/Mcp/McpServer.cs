@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -20,6 +21,8 @@ namespace RevitMCP.Cli.Mcp
     {
         private const string CodeModeLead =
             "CODE MODE ACTIVE: Individual model tools are hidden to save context and eliminate round-trips. " +
+            "For reading/searching/auditing the model or bulk parameter/type/delete edits, use the SQLite Model DB tools FIRST (sync_db -> query_sql / stage_sql -> apply_changes) — see the rule below. " +
+            "For other model operations (creation, geometry, visual overrides, exports, documents, or narrow API lookups not in model.db), " +
             "ALWAYS prefer the built-in 'Tools' facade inside ONE execute_csharp call over writing raw Revit API " +
             "(FilteredElementCollector, OverrideGraphicSettings, Parameter.Set, doc.ExportImage, etc.) whenever one of the 16 Tools covers the step — " +
             "Tools.* already handles mm/feet unit conversion, Revit 2019-2027 API differences, and nested transactions without compilation errors. " +
@@ -33,12 +36,12 @@ namespace RevitMCP.Cli.Mcp
             "var ids = q.Elements.Select(e => e.Id).ToList();\n" +
             "Tools.CallOrThrow(\"manage_parameters\", new { action = \"set\", elementIds = ids, parameters = new[] { new { builtInName = \"ALL_MODEL_INSTANCE_COMMENTS\", value = \"Done\" } } });\n" +
             "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
-            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
+            "sync_db, query_sql, stage_sql, apply_changes, recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT inside Tools — call them directly as MCP tools.\n";
 
         private const string FullModeLead =
-            "MULTI-STEP BATCHING RULE: Whenever a task needs 2+ model actions (e.g. query -> filter -> update parameters -> " +
-            "visual override -> select/export) or loops over elements, DO NOT call individual model tools one by one. " +
+            "MULTI-STEP BATCHING RULE: For reading/searching/auditing the model or bulk parameter/type/delete edits, use the SQLite Model DB tools FIRST (sync_db -> query_sql / stage_sql -> apply_changes) — see the rule below. " +
+            "Whenever a task needs 2+ other model actions (e.g. create -> transform -> visual override -> select/export) or loops over elements, DO NOT call individual model tools one by one. " +
             "Batch the entire chain into ONE execute_csharp call and ALWAYS prefer the built-in 'Tools' facade over writing raw Revit API " +
             "(FilteredElementCollector, OverrideGraphicSettings, Parameter.Set, doc.ExportImage, etc.) whenever one of the 16 Tools covers a step — " +
             "Tools.* handles mm/feet unit conversion, Revit 2019-2027 API differences, and nested transactions automatically. " +
@@ -48,8 +51,18 @@ namespace RevitMCP.Cli.Mcp
             "family_parameters, export_schedule, export_view_dxf, export_view_image, manage_documents. " +
             "Use individual model tools only for isolated single-step requests. " +
             "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
-            "recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
+            "sync_db, query_sql, stage_sql, apply_changes, recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
             "are NOT inside Tools — call them directly as MCP tools.\n";
+
+        private const string ModelDbInstructions =
+            "MODEL READING, AUDIT & BULK EDITS — USE SQLite Model DB FIRST (sync_db + query_sql / stage_sql -> apply_changes): " +
+            "1) For searching elements, counting/grouping, checking empty or duplicate parameter values, finding parameter references across the model, or auditing host + linked models, " +
+            "ALWAYS use sync_db (narrowed with categories/activeViewOnly/paramNames/includeLinks on large models) + query_sql instead of scanning the model in execute_csharp. " +
+            "2) For bulk parameter updates, type changes, or element deletions, use stage_sql -> inspect v_staged_diff via query_sql -> apply_changes (use dryRun=true when unsure) " +
+            "instead of writing C# parameter loops in execute_csharp. Use owner_unique_id from v_element_params as target_unique_id and filter link_row_id = 0 (linked elements are ReadOnly). " +
+            "3) NEVER run unfiltered full-model scans in execute_csharp (e.g. FilteredElementCollector(doc).WhereElementIsNotElementType() iterating el.Parameters across all elements) — " +
+            "on large models this hangs or crashes Revit. When you need Revit API metadata not stored in model.db (such as WorksharingUtils.GetWorksharingTooltipInfo, geometry, or view properties), " +
+            "restrict execute_csharp strictly to the specific narrow category or exact ElementIds obtained from query_sql.\n";
 
         private const string ToolsBehaviorNote =
             "Inside execute_csharp, pass inline 'code' for short one-off snippets or 'scriptPath' to run a .cs file from disk. " +
@@ -129,7 +142,7 @@ namespace RevitMCP.Cli.Mcp
         public static string BuildInstructions(McpToolProfile profile)
         {
             string lead = profile == McpToolProfile.Code ? CodeModeLead : FullModeLead;
-            return lead + ToolsBehaviorNote + SharedMemoryInstructions;
+            return lead + ModelDbInstructions + ToolsBehaviorNote + SharedMemoryInstructions;
         }
 
         private readonly RevitSessionRouter _router;
@@ -149,6 +162,7 @@ namespace RevitMCP.Cli.Mcp
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             PropertyNameCaseInsensitive = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             WriteIndented = false
         };
 
@@ -174,6 +188,7 @@ namespace RevitMCP.Cli.Mcp
             _toolRegistry = toolRegistry ?? McpToolRegistry.CreateDefault(_jobManager);
             _toolContext = new McpToolContext(_router, _knowledgeManager, _jsonOptions);
             _toolContext.ScriptStore.TryCleanupIfDue();
+            _toolContext.ModelDbStore.TryCleanupIfDue();
         }
 
         public McpJobManager JobManager => _jobManager;

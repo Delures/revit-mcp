@@ -19,7 +19,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of parameter modification in user's language for the Revit activity pane (e.g. 'Setting concrete cover parameters')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 transactionName = new
                 {
@@ -56,7 +56,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     }
                 }
             },
-            required = new[] { "elementIds" }
+            required = new[] { "actionSummary", "elementIds" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -90,7 +90,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of document operation in user's language for the Revit activity pane (e.g. 'Opening project model')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 action = new
                 {
@@ -195,7 +195,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     description = "For 'open': allow opening a model saved in an older Revit, which upgrades the file format irreversibly on save. Last resort only: default false makes the call fail with UPGRADE_REQUIRES_CONFIRMATION. Set true only when the user explicitly asked for the upgrade; never decide this on your own."
                 }
             },
-            required = new[] { "action" }
+            required = new[] { "actionSummary", "action" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -220,7 +220,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of schedule export in user's language for the Revit activity pane (e.g. 'Exporting rebar schedule')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 action = new
                 {
@@ -243,7 +243,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "integer",
                     description = "Maximum number of rows to return (default 500, max 5000)."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
