@@ -39,7 +39,9 @@ namespace RevitMCP.Tests
             "describe_tool",
             "get_job_status",
             "cancel_job",
-            "manage_dialogs"
+            "manage_dialogs",
+            "sync_db",
+            "query_sql"
         };
 
         private sealed class FakeRevitToolsFacade : RevitToolsFacadeBase
@@ -474,8 +476,10 @@ namespace RevitMCP.Tests
                     .Select(s => s["name"]!.GetValue<string>())
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-                Assert.Equal(17, visibleNames.Count);
+                Assert.Equal(19, visibleNames.Count);
                 Assert.Contains("execute_csharp", visibleNames);
+                Assert.Contains("sync_db", visibleNames);
+                Assert.Contains("query_sql", visibleNames);
                 Assert.Contains("describe_tool", visibleNames);
                 Assert.Contains("get_job_status", visibleNames);
                 Assert.Contains("cancel_job", visibleNames);
@@ -519,7 +523,7 @@ namespace RevitMCP.Tests
                 .Select(s => JsonNode.Parse(JsonSerializer.Serialize(s))!)
                 .ToArray();
 
-            Assert.Equal(31, schemas.Length);
+            Assert.Equal(33, schemas.Length);
 
             JsonNode querySchema = schemas.First(s => s["name"]!.GetValue<string>() == "query_elements");
             Assert.Contains("Tools.QueryElements", querySchema["description"]!.GetValue<string>());

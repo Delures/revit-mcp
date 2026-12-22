@@ -94,6 +94,9 @@ namespace RevitMCP.Plugin.Ipc
             dispatcher.Register(new InspectFamilyIpcHandler(context));
             dispatcher.Register(new FamilyParametersIpcHandler(context));
             dispatcher.Register(new QueryElementsIpcHandler(context));
+            dispatcher.Register(new SyncDbIpcHandler(context));
+            dispatcher.Register(new ApplyChangesIpcHandler(context));
+            dispatcher.Register(new LogActivityIpcHandler(context));
             dispatcher.Register(new InspectElementGeometryIpcHandler(context));
             dispatcher.Register(new CheckIntersectionsIpcHandler(context));
             dispatcher.Register(new ManageSelectionIpcHandler(context));

@@ -44,7 +44,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary in the user's conversation language for the Revit dockable activity pane."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 transactionName = new
                 {
@@ -270,7 +270,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     items = BuildAdjustmentItemSchema()
                 }
             },
-            required = new[] { "action" }
+            required = new[] { "actionSummary", "action" }
         };
 
         private static object BuildWitnessItemSchema() => new

@@ -19,7 +19,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary in the user's conversation language for the Revit dockable activity pane (e.g. 'Exporting 3D view snapshot')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 viewId = new
                 {
@@ -81,7 +81,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "number",
                     description = "Margin (mm) added on every side of the cropElementIds window. Default 500."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -146,7 +147,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary in the user's conversation language for the Revit dockable activity pane (e.g. 'Exporting plan view to DXF')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 viewId = new
                 {
@@ -187,7 +188,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "number",
                     description = "Margin (mm) added on every side of the cropElementIds window. Default 500."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -218,7 +220,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of clash check in user's conversation language for the Revit activity pane (e.g. 'Checking slab clashes with columns')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 targetElementId = new
                 {
@@ -296,7 +298,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "integer",
                     description = "For 'matrix': time budget in milliseconds before truncating (default 25000)."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -321,7 +324,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of selection in user's language for the Revit activity pane (e.g. 'Selecting slab in active view')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 action = new
                 {
@@ -335,7 +338,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     items = new { type = "integer" },
                     description = "Array of element IDs to select (for 'set')."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -360,7 +364,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of geometry inspection in user's language for the Revit activity pane (e.g. 'Inspecting slab geometry ID 2969454')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 elementId = new
                 {
@@ -373,7 +377,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     description = "Whether to extract detailed planar face loops and normals. Default false."
                 }
             },
-            required = new[] { "elementId" }
+            required = new[] { "actionSummary", "elementId" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -398,7 +402,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of this graphics operation in the user's conversation language for the Revit dockable activity pane (e.g. 'Highlighting rebar in red and making slab transparent')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 transactionName = new
                 {
@@ -455,7 +459,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     description = "For Rebar: display unobscured (visible through host concrete)."
                 }
             },
-            required = new[] { "action" }
+            required = new[] { "actionSummary", "action" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)

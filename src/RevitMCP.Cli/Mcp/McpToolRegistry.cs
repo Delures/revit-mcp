@@ -24,7 +24,9 @@ namespace RevitMCP.Cli.Mcp
             "consolidate_knowledge",
             "revit_api_lookup",
             "get_job_status",
-            "cancel_job"
+            "cancel_job",
+            "query_sql",
+            "stage_sql"
         };
 
         private readonly Dictionary<string, IMcpTool> _tools = new(StringComparer.OrdinalIgnoreCase);
@@ -151,8 +153,12 @@ namespace RevitMCP.Cli.Mcp
             registry.Register(new InspectFamilyTool());
             registry.Register(new FamilyParametersTool());
 
-            // Query tools
+            // Query & SQLite Model DB tools
             registry.Register(new QueryElementsTool());
+            registry.Register(new SyncDbTool());
+            registry.Register(new QuerySqlTool());
+            registry.Register(new StageSqlTool());
+            registry.Register(new ApplyChangesTool());
 
             // Modeling tools
             registry.Register(new TransformElementsTool());

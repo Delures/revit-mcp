@@ -2,6 +2,7 @@ using System;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RevitMCP.Cli.Database;
 using RevitMCP.Cli.Routing;
 using RevitMCP.Cli.Scripting;
 using RevitMCP.Shared.Knowledge;
@@ -17,17 +18,20 @@ namespace RevitMCP.Cli.Mcp.Tools
         public AgentKnowledgeManager KnowledgeManager { get; }
         public JsonSerializerOptions JsonOptions { get; }
         public ScriptScratchStore ScriptStore { get; }
+        public ModelDbStore ModelDbStore { get; }
 
         public McpToolContext(
             RevitSessionRouter router,
             AgentKnowledgeManager knowledgeManager,
             JsonSerializerOptions jsonOptions,
-            ScriptScratchStore? scriptStore = null)
+            ScriptScratchStore? scriptStore = null,
+            ModelDbStore? modelDbStore = null)
         {
             Router = router;
             KnowledgeManager = knowledgeManager;
             JsonOptions = jsonOptions;
             ScriptStore = scriptStore ?? new ScriptScratchStore();
+            ModelDbStore = modelDbStore ?? new ModelDbStore();
         }
 
         public IDisposable PushProgressReporter(Func<double, string?, CancellationToken, Task>? reporter)

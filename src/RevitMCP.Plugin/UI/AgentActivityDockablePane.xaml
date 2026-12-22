@@ -239,7 +239,6 @@
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <!-- Row 0: Agent name + Time + Duration + Status -->
@@ -259,13 +258,8 @@
                                 <!-- Row 1: Action Summary -->
                                 <TextBlock Grid.Row="1" Text="{Binding Summary}" TextWrapping="Wrap" Foreground="#CCCCCC" FontSize="12" Margin="0,0,0,4"/>
 
-                                <!-- Row 2: Error Message Banner (if error) -->
-                                <Border Grid.Row="2" Background="#381D1D" BorderBrush="#592525" BorderThickness="1" CornerRadius="3" Padding="6,4" Margin="0,2,0,6" Visibility="{Binding HasErrorVisibility}">
-                                    <TextBlock Text="{Binding ErrorMessage}" Foreground="#F48771" FontSize="10" TextWrapping="Wrap"/>
-                                </Border>
-
-                                <!-- Row 3: Interactive Selection Button -->
-                                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,2,0,0" Visibility="{Binding HasElementsVisibility}">
+                                <!-- Row 2: Interactive Selection Button -->
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,2,0,0" Visibility="{Binding HasElementsVisibility}">
                                     <Button Content="{Binding ButtonSelectText}" 
                                             Style="{StaticResource SelectElementsButtonStyle}"
                                             Click="OnSelectElementsClick"

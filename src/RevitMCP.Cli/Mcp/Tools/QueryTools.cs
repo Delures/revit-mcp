@@ -20,7 +20,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of schema inspection in user's language for the Revit activity pane (e.g. 'Inspecting wall types')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 category = new
                 {
@@ -47,7 +47,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     },
                     description = "Optional list of schema sections to collect: 'categories' (default), 'project_info', 'units', 'coordinates', 'grids_levels', 'worksets', 'links_imports', 'shared_params', 'warnings', 'rooms'. Use 'all' for every section."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -72,7 +73,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of element search in user's language for the Revit activity pane (e.g. 'Querying structural floors')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 category = new
                 {
@@ -162,7 +163,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                     type = "boolean",
                     description = "Whether to report elements missing a level and multi-level walls/columns (default false)."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)

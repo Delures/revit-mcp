@@ -209,8 +209,8 @@ namespace RevitMCP.Tests
             var registry = McpToolRegistry.CreateDefault();
             var allTools = registry.GetAllTools();
 
-            // Total 31 tools in complete roster
-            Assert.Equal(31, allTools.Count);
+            // Total 33 tools in complete roster
+            Assert.Equal(33, allTools.Count);
 
             var expectedToolNames = new[]
             {
@@ -227,8 +227,8 @@ namespace RevitMCP.Tests
                 "manage_documents", "inspect_schema", "manage_parameters", "export_schedule",
                 // Family (2)
                 "inspect_family", "family_parameters",
-                // Query (1)
-                "query_elements",
+                // Query & SQLite Model DB (3)
+                "query_elements", "sync_db", "query_sql",
                 // Modeling & Dimensions (3)
                 "transform_elements", "create_elements", "manage_dimensions",
                 // Analysis, UI & Vision (6)
@@ -244,7 +244,7 @@ namespace RevitMCP.Tests
             }
 
             var schemas = registry.GetToolsListSchema();
-            Assert.Equal(31, schemas.Length);
+            Assert.Equal(33, schemas.Length);
         }
     }
 }

@@ -84,16 +84,19 @@ namespace RevitMCP.Cli.Mcp.Tools
     {
         public string Name => "execute_csharp";
         public string Description =>
-            "Execute a C# workflow inside Revit, preferring the built-in 'Tools' facade for all standard model operations " +
+            "Execute a C# workflow inside Revit. DO NOT use execute_csharp for full-model element/parameter scans or bulk parameter/type/delete edits — " +
+            "use sync_db + query_sql (and stage_sql -> apply_changes) instead; unfiltered FilteredElementCollector + el.Parameters loops hang or crash large Revit models. " +
+            "For other operations, prefer the built-in 'Tools' facade for all standard model operations " +
             "(16 Revit model tools ONLY: InspectSchema, QueryElements, ManageParameters, CreateElements, TransformElements, " +
             "ManageDimensions, VisualOverride, CheckIntersections, InspectElementGeometry, ManageSelection, InspectFamily, " +
             "FamilyParameters, ExportSchedule, ExportViewDxf, ExportViewImage, ManageDocuments). " +
             "ALWAYS prefer Tools.* (e.g. Tools.Call<QueryElementsResult>(\"query_elements\", new { category = \"Walls\" }) or Tools.QueryElements(...)) " +
             "over writing raw FilteredElementCollector / OverrideGraphicSettings / Parameter.Set code — Tools.* handles unit conversion, " +
             "Revit 2019-2027 differences, and nested transactions automatically. Call describe_tool(names: [...]) if you need parameter names, " +
-            "and use raw Revit API (UIApplication, Document, UIDocument) ONLY as fallback for operations not covered by the 16 Tools. " +
-            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, recall_knowledge, " +
-            "record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool) are NOT on Tools and must be called as regular MCP tools. " +
+            "and use raw Revit API (UIApplication, Document, UIDocument) ONLY as fallback for narrow operations not covered by SQLite Model DB or the 16 Tools. " +
+            "Local/session tools (list_revit_instances, select_revit_instance, inspect_model_file, launch_revit, manage_dialogs, " +
+            "sync_db, query_sql, stage_sql, apply_changes, recall_knowledge, record_lesson, knowledge_health, consolidate_knowledge, revit_api_lookup, describe_tool, get_job_status, cancel_job) " +
+            "are NOT on Tools and must be called as regular MCP tools. " +
             "Every Tools call is recorded in toolCalls[] and images from Tools.ExportViewImage are returned as MCP image blocks. " +
             "By default Tools returns result objects even on failure (soft mode); set Tools.ThrowOnError=true or use Tools.CallOrThrow(...) to abort on error. " +
             "Pass inline C# via 'code' (best for short one-off snippets) OR a path to a .cs file via 'scriptPath' (best for longer/iterative scripts). " +
@@ -125,7 +128,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Brief human-readable summary of the action in the user's language (e.g. 'Creating levels and grids'). Displayed live in the Revit DockablePane."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 agentName = new
                 {
@@ -153,7 +156,8 @@ namespace RevitMCP.Cli.Mcp.Tools
                         "measurements[] (elementCount, formVolume in m3, pathLength in mm, changed family parameter values and formulas). " +
                         "changes[] and measurements[] show whether the script touched anything."
                 }
-            }
+            },
+            required = new[] { "actionSummary" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)

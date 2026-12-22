@@ -19,7 +19,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of this operation in the user's conversation language for the Revit dockable activity pane (e.g. 'Deleting test rebars (37 items)', 'Löschen von Bewehrungselementen')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 transactionName = new
                 {
@@ -77,7 +77,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     description = "Rotation axis vector (default vertical Z: 0, 0, 1)."
                 }
             },
-            required = new[] { "action", "elementIds" }
+            required = new[] { "actionSummary", "action", "elementIds" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
@@ -102,7 +102,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 actionSummary = new
                 {
                     type = "string",
-                    description = "Human-readable summary of what you are creating, written in the user's conversation language for the Revit dockable activity pane (e.g. 'Creating slab reinforcement mesh', 'Erstellen der Deckenbewehrung')."
+                    description = McpToolSchema.ActionSummaryDescription
                 },
                 transactionName = new
                 {
@@ -275,7 +275,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                     required = new[] { "startPoint", "endPoint" }
                 }
             },
-            required = new[] { "action" }
+            required = new[] { "actionSummary", "action" }
         };
 
         public async Task<JsonRpcResponse> ExecuteAsync(McpToolContext context, object? idValue, JsonNode? arguments, CancellationToken cancellationToken)
