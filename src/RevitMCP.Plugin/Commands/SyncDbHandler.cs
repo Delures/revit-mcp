@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Autodesk.Revit.DB;
+using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Utils;
 using RevitMCP.Shared.Commands;
 
@@ -186,6 +187,138 @@ namespace RevitMCP.Plugin.Commands
             }
 
             bool exportLinks = request.IncludeLinks || (scopeLinkNames != null && scopeLinkNames.Count > 0);
+
+            // Stage 4: compute document version, scope & units hashes, and consult DocumentChangeTracker
+            string? docVersionGuid = null;
+            int? docNumberOfSaves = null;
+            bool docIsModified = false;
+            try
+            {
+                DocumentVersion dv = Document.GetDocumentVersion(doc);
+                if (dv != null && dv.IsValidObject)
+                {
+                    docVersionGuid = dv.VersionGUID.ToString("D");
+                    docNumberOfSaves = dv.NumberOfSaves;
+                }
+            }
+            catch
+            {
+                // Non-fatal fallback
+            }
+            try { docIsModified = doc.IsModified; } catch { }
+
+            string scopeHash = ComputeScopeHash(
+                request.Categories,
+                request.ActiveViewOnly,
+                request.ActiveViewOnly ? activeViewId : null,
+                request.IncludeParams,
+                scopeParamNames,
+                exportLinks,
+                scopeLinkNames,
+                request.IncludeViews,
+                request.IncludeGeometry,
+                request.IncludeRelations);
+
+            Units hostUnitsForHash = doc.GetUnits();
+            string unitsHash = ComputeUnitsHash(hostUnitsForHash);
+            string pluginSessionId = DocumentChangeTracker.PluginSessionId;
+            DocumentChangeTracker.DocChangeSnapshot changeSnap = DocumentChangeTracker.GetSnapshot(docKey);
+
+            // Stage 4 Level 1 & 2 decision (when not forced full and CLI supplied matching KnownState)
+            SyncDbKnownState? known = !request.ForceFull ? request.KnownState : null;
+            if (known != null &&
+                string.Equals(known.DocKey, docKey, StringComparison.Ordinal) &&
+                string.Equals(known.ScopeHash, scopeHash, StringComparison.Ordinal) &&
+                string.Equals(known.UnitsHash, unitsHash, StringComparison.Ordinal) &&
+                !string.IsNullOrEmpty(docVersionGuid))
+            {
+                bool sameSession = string.Equals(known.PluginSessionId, pluginSessionId, StringComparison.Ordinal);
+                bool versionMatches = string.Equals(known.DocVersionGuid, docVersionGuid, StringComparison.Ordinal) &&
+                                      known.DocNumberOfSaves == docNumberOfSaves;
+#if REVIT_2019 || REVIT_2020
+                bool sameSessionTrusted = sameSession &&
+                                          !changeSnap.RequiresFullSync &&
+                                          (versionMatches || string.Equals(docVersionGuid, changeSnap.LastLocalSaveVersionGuid, StringComparison.Ordinal));
+#else
+                // Revit 2021+ has both DocumentSynchronizedWithCentral and DocumentReloadedLatest, so inside the same session
+                // a VersionGUID change on first edit (IsModified: false -> true) or local Ctrl+S is safe for up_to_date / delta.
+                bool sameSessionTrusted = sameSession && !changeSnap.RequiresFullSync;
+#endif
+
+                if (versionMatches || sameSessionTrusted)
+                {
+                    // Level 1: up_to_date (zero export)
+                    bool isUpToDate =
+                        (sameSession && known.PluginChangeSeq == changeSnap.ChangeSeq && !changeSnap.RequiresFullSync) ||
+                        (!sameSession && versionMatches && !docIsModified && !known.DocIsModified && !changeSnap.RequiresFullSync &&
+                         changeSnap.DirtyIds.Count == 0 && changeSnap.DeletedIds.Count == 0);
+
+                    if (isUpToDate)
+                    {
+                        sw.Stop();
+                        DocumentChangeTracker.AcknowledgeSynced(docKey, changeSnap.ChangeSeq, docVersionGuid);
+                        return new SyncDbPluginResult
+                        {
+                            Success = true,
+                            SyncMode = "up_to_date",
+                            DocKey = docKey,
+                            DocTitle = doc.Title ?? string.Empty,
+                            DocPath = doc.PathName ?? string.Empty,
+                            RevitVersion = doc.Application?.VersionNumber ?? string.Empty,
+                            IsWorkshared = doc.IsWorkshared,
+                            ActiveViewId = activeViewId,
+                            ActiveViewName = activeViewName,
+                            ExportDurationMs = sw.ElapsedMilliseconds,
+                            ScopeCategories = request.Categories != null && request.Categories.Count > 0 ? request.Categories : null,
+                            ActiveViewOnly = request.ActiveViewOnly,
+                            IncludeParams = request.IncludeParams,
+                            ScopeParamNames = scopeParamNames,
+                            IncludeLinks = exportLinks,
+                            ScopeLinkNames = scopeLinkNames,
+                            IncludeViews = request.IncludeViews,
+                            IncludeGeometry = request.IncludeGeometry,
+                            IncludeRelations = request.IncludeRelations,
+                            DocVersionGuid = docVersionGuid,
+                            DocNumberOfSaves = docNumberOfSaves,
+                            DocIsModified = docIsModified,
+                            PluginSessionId = pluginSessionId,
+                            PluginChangeSeq = changeSnap.ChangeSeq,
+                            ScopeHash = scopeHash,
+                            UnitsHash = unitsHash
+                        };
+                    }
+
+                    // Level 2: lazy delta export within the same Revit session
+                    if (sameSession &&
+                        !changeSnap.RequiresFullSync &&
+                        !exportLinks &&
+                        !request.ActiveViewOnly &&
+                        !request.IncludeViews &&
+                        (changeSnap.DirtyIds.Count > 0 || changeSnap.DeletedIds.Count > 0))
+                    {
+                        SyncDbPluginResult? deltaResult = TryExecuteDelta(
+                            doc,
+                            request,
+                            docKey,
+                            dumpFilePath,
+                            activeViewId,
+                            activeViewName,
+                            scopeParamNames,
+                            changeSnap,
+                            docVersionGuid,
+                            docNumberOfSaves,
+                            docIsModified,
+                            pluginSessionId,
+                            scopeHash,
+                            unitsHash,
+                            sw);
+                        if (deltaResult != null)
+                        {
+                            return deltaResult;
+                        }
+                    }
+                }
+            }
 
             try
             {
@@ -536,10 +669,12 @@ namespace RevitMCP.Plugin.Commands
                 }
 
                 sw.Stop();
+                DocumentChangeTracker.AcknowledgeSynced(docKey, changeSnap.ChangeSeq, docVersionGuid);
 
                 return new SyncDbPluginResult
                 {
                     Success = true,
+                    SyncMode = "full",
                     DocKey = docKey,
                     DocTitle = doc.Title ?? string.Empty,
                     DocPath = doc.PathName ?? string.Empty,
@@ -571,7 +706,14 @@ namespace RevitMCP.Plugin.Commands
                     ScopeLinkNames = scopeLinkNames,
                     IncludeViews = request.IncludeViews,
                     IncludeGeometry = request.IncludeGeometry,
-                    IncludeRelations = request.IncludeRelations
+                    IncludeRelations = request.IncludeRelations,
+                    DocVersionGuid = docVersionGuid,
+                    DocNumberOfSaves = docNumberOfSaves,
+                    DocIsModified = docIsModified,
+                    PluginSessionId = pluginSessionId,
+                    PluginChangeSeq = changeSnap.ChangeSeq,
+                    ScopeHash = scopeHash,
+                    UnitsHash = unitsHash
                 };
             }
             catch (Exception ex)
@@ -1769,6 +1911,393 @@ namespace RevitMCP.Plugin.Commands
             }
 
             return null;
+        }
+
+        private static SyncDbPluginResult? TryExecuteDelta(
+            Document doc,
+            SyncDbRequest request,
+            string docKey,
+            string dumpFilePath,
+            long? activeViewId,
+            string? activeViewName,
+            List<string>? scopeParamNames,
+            DocumentChangeTracker.DocChangeSnapshot changeSnap,
+            string? docVersionGuid,
+            int? docNumberOfSaves,
+            bool docIsModified,
+            string pluginSessionId,
+            string scopeHash,
+            string unitsHash,
+            Stopwatch sw)
+        {
+            var scopeCategories = new List<string>();
+            var requestedCategoryIdSet = new HashSet<long>();
+            if (request.Categories != null && request.Categories.Count > 0)
+            {
+                foreach (string rawCat in request.Categories)
+                {
+                    if (string.IsNullOrWhiteSpace(rawCat)) continue;
+                    ElementId? catId = CategoryResolver.ResolveCategoryId(doc, rawCat.Trim());
+                    if (catId != null)
+                    {
+                        requestedCategoryIdSet.Add(catId.ToLongId());
+                        scopeCategories.Add(rawCat.Trim());
+                    }
+                }
+                if (requestedCategoryIdSet.Count == 0)
+                {
+                    return null;
+                }
+            }
+
+            try
+            {
+                // 1. Levels (always refreshed in full — tiny table)
+                var levelIdToUniqueId = new Dictionary<long, string>();
+                var levels = new FilteredElementCollector(doc)
+                    .OfClass(typeof(Level))
+                    .Cast<Level>()
+                    .ToList();
+                foreach (var lvl in levels)
+                {
+                    levelIdToUniqueId[lvl.Id.ToLongId()] = lvl.UniqueId;
+                }
+
+                // 2. Worksets
+                var worksetNames = new Dictionary<int, string>();
+                var worksetLookups = new List<(string UniqueId, long Id, string Name)>();
+                if (doc.IsWorkshared)
+                {
+                    try
+                    {
+                        foreach (Workset ws in new FilteredWorksetCollector(doc).OfKind(WorksetKind.UserWorkset))
+                        {
+                            string wsName = ws.Name ?? string.Empty;
+                            worksetNames[ws.Id.IntegerValue] = wsName;
+                            worksetLookups.Add((ws.UniqueId.ToString("D"), ws.Id.IntegerValue, wsName));
+                        }
+                    }
+                    catch { }
+                }
+
+                // 3. Classify dirty elements
+                var deltaTypes = new Dictionary<long, ElementType>();
+                var deltaInstances = new List<Element>();
+                var deletedIds = new HashSet<long>(changeSnap.DeletedIds);
+
+                foreach (long idLong in changeSnap.DirtyIds)
+                {
+                    Element? elem = null;
+                    try { elem = doc.GetElement(ElementIdExtensions.FromLongId(idLong)); } catch { }
+                    if (elem == null)
+                    {
+                        deletedIds.Add(idLong);
+                        continue;
+                    }
+
+                    if (elem is Level) continue;
+
+                    Category? cat = elem.Category;
+                    if (cat == null) continue;
+
+                    long catIdLong = cat.Id.ToLongId();
+                    if (requestedCategoryIdSet.Count > 0)
+                    {
+                        if (!requestedCategoryIdSet.Contains(catIdLong)) continue;
+                    }
+                    else
+                    {
+                        if (cat.CategoryType != CategoryType.Model) continue;
+                        if (string.IsNullOrWhiteSpace(cat.Name)) continue;
+                        if (ExcludedDefaultCategoryIds.Contains(catIdLong)) continue;
+                    }
+
+                    if (elem is ElementType et)
+                    {
+                        deltaTypes[idLong] = et;
+                    }
+                    else
+                    {
+                        deltaInstances.Add(elem);
+                        ElementId typeId = elem.GetTypeId();
+                        if (typeId != null && typeId != ElementId.InvalidElementId)
+                        {
+                            long typeIdLong = typeId.ToLongId();
+                            if (!deltaTypes.ContainsKey(typeIdLong) && doc.GetElement(typeId) is ElementType instType)
+                            {
+                                deltaTypes[typeIdLong] = instType;
+                            }
+                        }
+                    }
+                }
+
+                ParamExportContext? paramCtx = request.IncludeParams
+                    ? new ParamExportContext(scopeParamNames)
+                    : null;
+
+                Units hostUnits = doc.GetUnits();
+                Phase? hostLastPhase = GetLastPhase(doc);
+
+                int levelCount = 0;
+                int lookupCount = 0;
+                int typeCount = 0;
+                int elementCount = 0;
+                int geometryCount = 0;
+                int spatialElementCount = 0;
+                int relationCount = 0;
+
+                using (var fs = new FileStream(dumpFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                using (var writer = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 65536))
+                {
+                    foreach (Level lvl in levels)
+                    {
+                        var rec = new ModelDbDumpRecord
+                        {
+                            Kind = "lvl",
+                            UniqueId = lvl.UniqueId,
+                            ElementId = lvl.Id.ToLongId(),
+                            Name = lvl.Name ?? string.Empty,
+                            ElevMm = Math.Round(lvl.Elevation * FeetToMm, 3)
+                        };
+                        writer.WriteLine(JsonSerializer.Serialize(rec, DumpJsonOptions));
+                        levelCount++;
+                    }
+
+                    foreach (Material mat in new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>())
+                    {
+                        var rec = new ModelDbDumpRecord
+                        {
+                            Kind = "lkp",
+                            UniqueId = mat.UniqueId,
+                            ElementId = mat.Id.ToLongId(),
+                            LookupKind = "material",
+                            Name = mat.Name ?? string.Empty
+                        };
+                        writer.WriteLine(JsonSerializer.Serialize(rec, DumpJsonOptions));
+                        lookupCount++;
+                    }
+
+                    if (doc.Phases != null)
+                    {
+                        foreach (Phase phase in doc.Phases)
+                        {
+                            if (phase == null) continue;
+                            var rec = new ModelDbDumpRecord
+                            {
+                                Kind = "lkp",
+                                UniqueId = phase.UniqueId,
+                                ElementId = phase.Id.ToLongId(),
+                                LookupKind = "phase",
+                                Name = phase.Name ?? string.Empty
+                            };
+                            writer.WriteLine(JsonSerializer.Serialize(rec, DumpJsonOptions));
+                            lookupCount++;
+                        }
+                    }
+
+                    foreach (var ws in worksetLookups)
+                    {
+                        var rec = new ModelDbDumpRecord
+                        {
+                            Kind = "lkp",
+                            UniqueId = ws.UniqueId,
+                            ElementId = ws.Id,
+                            LookupKind = "workset",
+                            Name = ws.Name
+                        };
+                        writer.WriteLine(JsonSerializer.Serialize(rec, DumpJsonOptions));
+                        lookupCount++;
+                    }
+
+                    foreach (var kvp in deltaTypes)
+                    {
+                        ElementType et = kvp.Value;
+                        var rec = new ModelDbDumpRecord
+                        {
+                            Kind = "el",
+                            UniqueId = et.UniqueId,
+                            ElementId = kvp.Key,
+                            IsType = true,
+                            Category = et.Category?.Name ?? string.Empty,
+                            CategoryId = et.Category?.Id.ToLongId() ?? 0,
+                            FamilyName = SafeGetFamilyName(et),
+                            TypeName = et.Name
+                        };
+                        writer.WriteLine(JsonSerializer.Serialize(rec, DumpJsonOptions));
+                        typeCount++;
+
+                        if (paramCtx != null)
+                        {
+                            ExportElementParameters(et, hostUnits, linkOrdinal: 0, writer, paramCtx);
+                        }
+                    }
+
+                    foreach (Element elem in deltaInstances)
+                    {
+                        EmitInstanceRecord(
+                            doc,
+                            elem,
+                            linkUniqueId: null,
+                            linkOrdinal: 0,
+                            docUnits: hostUnits,
+                            lastPhase: hostLastPhase,
+                            exportedTypes: deltaTypes,
+                            levelIdToUniqueId: levelIdToUniqueId,
+                            worksetNames: worksetNames,
+                            paramCtx: paramCtx,
+                            includeGeometry: request.IncludeGeometry,
+                            includeRelations: request.IncludeRelations,
+                            writer: writer,
+                            ref elementCount,
+                            ref geometryCount,
+                            ref spatialElementCount,
+                            ref relationCount);
+                    }
+                }
+
+                sw.Stop();
+                DocumentChangeTracker.AcknowledgeSynced(docKey, changeSnap.ChangeSeq, docVersionGuid);
+
+                return new SyncDbPluginResult
+                {
+                    Success = true,
+                    SyncMode = "delta",
+                    DocKey = docKey,
+                    DocTitle = doc.Title ?? string.Empty,
+                    DocPath = doc.PathName ?? string.Empty,
+                    RevitVersion = doc.Application?.VersionNumber ?? string.Empty,
+                    IsWorkshared = doc.IsWorkshared,
+                    ActiveViewId = activeViewId,
+                    ActiveViewName = activeViewName,
+                    DumpFilePath = dumpFilePath,
+                    LevelCount = levelCount,
+                    TypeCount = typeCount,
+                    ElementCount = elementCount,
+                    LookupCount = lookupCount,
+                    ParamDefCount = paramCtx?.ParamDefCount ?? 0,
+                    ParameterCount = paramCtx?.ParameterCount ?? 0,
+                    GeometryCount = geometryCount,
+                    SpatialElementCount = spatialElementCount,
+                    RelationCount = relationCount,
+                    ExportDurationMs = sw.ElapsedMilliseconds,
+                    ScopeCategories = scopeCategories.Count > 0 ? scopeCategories : null,
+                    ActiveViewOnly = request.ActiveViewOnly,
+                    IncludeParams = request.IncludeParams,
+                    ScopeParamNames = scopeParamNames,
+                    IncludeLinks = false,
+                    IncludeViews = request.IncludeViews,
+                    IncludeGeometry = request.IncludeGeometry,
+                    IncludeRelations = request.IncludeRelations,
+                    DocVersionGuid = docVersionGuid,
+                    DocNumberOfSaves = docNumberOfSaves,
+                    DocIsModified = docIsModified,
+                    PluginSessionId = pluginSessionId,
+                    PluginChangeSeq = changeSnap.ChangeSeq,
+                    ScopeHash = scopeHash,
+                    UnitsHash = unitsHash,
+                    DeletedElementIds = deletedIds.Count > 0 ? deletedIds.ToList() : null
+                };
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(dumpFilePath)) File.Delete(dumpFilePath);
+                }
+                catch { }
+                return null; // Fallback to full sync
+            }
+        }
+
+        private static string ComputeScopeHash(
+            List<string>? categories,
+            bool activeViewOnly,
+            long? activeViewId,
+            bool includeParams,
+            List<string>? paramNames,
+            bool includeLinks,
+            List<string>? linkNames,
+            bool includeViews,
+            bool includeGeometry,
+            bool includeRelations)
+        {
+            var sb = new StringBuilder();
+            sb.Append("cat=");
+            if (categories != null && categories.Count > 0)
+            {
+                sb.Append(string.Join("|", categories
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .Select(c => c.Trim().ToLowerInvariant())
+                    .Distinct()
+                    .OrderBy(c => c, StringComparer.Ordinal)));
+            }
+            sb.Append(";avo=").Append(activeViewOnly ? "1" : "0");
+            if (activeViewOnly && activeViewId.HasValue) sb.Append(':').Append(activeViewId.Value);
+            sb.Append(";ip=").Append(includeParams ? "1" : "0");
+            sb.Append(";pn=");
+            if (paramNames != null && paramNames.Count > 0)
+            {
+                sb.Append(string.Join("|", paramNames
+                    .Select(p => p.Trim().ToLowerInvariant())
+                    .Distinct()
+                    .OrderBy(p => p, StringComparer.Ordinal)));
+            }
+            sb.Append(";il=").Append(includeLinks ? "1" : "0");
+            sb.Append(";ln=");
+            if (linkNames != null && linkNames.Count > 0)
+            {
+                sb.Append(string.Join("|", linkNames
+                    .Select(l => l.Trim().ToLowerInvariant())
+                    .Distinct()
+                    .OrderBy(l => l, StringComparer.Ordinal)));
+            }
+            sb.Append(";iv=").Append(includeViews ? "1" : "0");
+            sb.Append(";ig=").Append(includeGeometry ? "1" : "0");
+            sb.Append(";ir=").Append(includeRelations ? "1" : "0");
+
+            return ComputeShortSha256(sb.ToString());
+        }
+
+        private static string ComputeUnitsHash(Units units)
+        {
+            try
+            {
+                var sb = new StringBuilder();
+#if REVIT_2019 || REVIT_2020
+                UnitType[] types = { UnitType.UT_Length, UnitType.UT_Area, UnitType.UT_Volume, UnitType.UT_Angle };
+                foreach (UnitType ut in types)
+                {
+                    FormatOptions fo = units.GetFormatOptions(ut);
+                    sb.Append((int)ut).Append('=').Append((int)fo.DisplayUnits).Append(';');
+                }
+#else
+                ForgeTypeId[] specs = { SpecTypeId.Length, SpecTypeId.Area, SpecTypeId.Volume, SpecTypeId.Angle };
+                foreach (ForgeTypeId spec in specs)
+                {
+                    FormatOptions fo = units.GetFormatOptions(spec);
+                    sb.Append(spec.TypeId).Append('=').Append(fo.GetUnitTypeId()?.TypeId ?? string.Empty).Append(';');
+                }
+#endif
+                return ComputeShortSha256(sb.ToString());
+            }
+            catch
+            {
+                return "units_unknown";
+            }
+        }
+
+        private static string ComputeShortSha256(string input)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(input));
+                var sb = new StringBuilder(32);
+                for (int i = 0; i < 16; i++)
+                {
+                    sb.Append(hash[i].ToString("x2"));
+                }
+                return sb.ToString();
+            }
         }
     }
 }

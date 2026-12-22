@@ -37,6 +37,40 @@ namespace RevitMCP.Shared.Commands
 
         [JsonPropertyName("forceFull")]
         public bool ForceFull { get; set; }
+
+        /// <summary>
+        /// Stage 4: freshness metadata read from local model.db by CLI before calling plugin.
+        /// Used to skip export ("up_to_date") or perform delta export ("delta").
+        /// </summary>
+        [JsonPropertyName("knownState")]
+        public SyncDbKnownState? KnownState { get; set; }
+    }
+
+    public class SyncDbKnownState
+    {
+        [JsonPropertyName("docKey")]
+        public string? DocKey { get; set; }
+
+        [JsonPropertyName("docVersionGuid")]
+        public string? DocVersionGuid { get; set; }
+
+        [JsonPropertyName("docNumberOfSaves")]
+        public int? DocNumberOfSaves { get; set; }
+
+        [JsonPropertyName("docIsModified")]
+        public bool DocIsModified { get; set; }
+
+        [JsonPropertyName("pluginSessionId")]
+        public string? PluginSessionId { get; set; }
+
+        [JsonPropertyName("pluginChangeSeq")]
+        public long PluginChangeSeq { get; set; }
+
+        [JsonPropertyName("scopeHash")]
+        public string? ScopeHash { get; set; }
+
+        [JsonPropertyName("unitsHash")]
+        public string? UnitsHash { get; set; }
     }
 
     public class SyncDbPluginResult
@@ -155,6 +189,34 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("includeRelations")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IncludeRelations { get; set; }
+
+        // Stage 4: freshness & delta metadata
+        [JsonPropertyName("syncMode")]
+        public string SyncMode { get; set; } = "full";
+
+        [JsonPropertyName("docVersionGuid")]
+        public string? DocVersionGuid { get; set; }
+
+        [JsonPropertyName("docNumberOfSaves")]
+        public int? DocNumberOfSaves { get; set; }
+
+        [JsonPropertyName("docIsModified")]
+        public bool DocIsModified { get; set; }
+
+        [JsonPropertyName("pluginSessionId")]
+        public string? PluginSessionId { get; set; }
+
+        [JsonPropertyName("pluginChangeSeq")]
+        public long PluginChangeSeq { get; set; }
+
+        [JsonPropertyName("scopeHash")]
+        public string? ScopeHash { get; set; }
+
+        [JsonPropertyName("unitsHash")]
+        public string? UnitsHash { get; set; }
+
+        [JsonPropertyName("deletedElementIds")]
+        public List<long>? DeletedElementIds { get; set; }
     }
 
     public class SyncDbResult
@@ -285,6 +347,18 @@ namespace RevitMCP.Shared.Commands
         [JsonPropertyName("includeRelations")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IncludeRelations { get; set; }
+
+        // Stage 4: sync mode & delta stats
+        [JsonPropertyName("syncMode")]
+        public string SyncMode { get; set; } = "full";
+
+        [JsonPropertyName("deltaUpdatedElements")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int DeltaUpdatedElements { get; set; }
+
+        [JsonPropertyName("deltaDeletedElements")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int DeltaDeletedElements { get; set; }
     }
 
     /// <summary>

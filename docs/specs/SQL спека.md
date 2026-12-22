@@ -53,34 +53,17 @@ SQLite — это **не 3D-движок и не полное зеркало Rev
 
 ## 3. Текущий статус и оставшиеся работы
 
-### Реализовано (схема `model.db` v3)
-* **Чтение и аналитика:** `sync_db` (NDJSON-поток, скоупы `categories`, `activeViewOnly`, `includeParams`, `paramNames` с масками, `includeLinks`/`linkNames`) + `query_sql` (`ReadOnly`, `limit` до 1000).
+### Реализовано (полный контур SQLite v3 + Этап 4)
+* **Чтение и аналитика:** `sync_db` (NDJSON-поток, скоупы `categories`, `activeViewOnly`, `includeParams`, `paramNames` с масками, `includeLinks`/`linkNames`, подсказка `mode=ro` для внешнего чтения `dbPath`) + `query_sql` (`ReadOnly`, `limit` до 1000, краткая шпаргалка ключевых колонок в описании инструмента).
 * **Связанные модели:** `links` и `link_row_id` (строго `ReadOnly`).
 * **Табличная запись:** `stage_sql` (`staging.db` + `ATTACH model.db?mode=ro` + `sqlite3_set_authorizer`) → `apply_changes` (`staged_type_changes` → `staged_param_updates` → `staged_deletes`, конвертация единиц, проверка `WorksharingUtils.GetCheckoutStatus`, `dryRun`, `atomic`/`best_effort`, авто-батчинг 25/500/100, компактные `warnings`, панель активности `AgentActivityDockablePane`).
 * **Модульные расширения 5А–5В (выключены по умолчанию):**
   * `includeViews`: `views`, `sheets`, `viewports`, `schedule_instances`, `v_sheet_views`.
   * `includeGeometry`: `geometry` (координаты и `BoundingBox` в мм, Internal Origin), `spatial_elements` (`Room`/`Space`/`Area`).
   * `includeRelations`: `element_relations` (хост, вложенное семейство, группа, сборка, `Room`/`FromRoom`/`ToRoom` по стадии создания).
-
-### Оставшиеся работы
-
-#### A. Улучшения описаний MCP-инструментов
-1. **`query_sql`:** добавить компактную шпаргалку по ключевым колонкам (`elements.row_id`, `elements.unique_id`, `elements.element_id`, `param_defs.param_id`, `parameters.element_row_id`, и т. д.), чтобы агент не падал на первом запросе (`no such column: id`) и не тратил шаг на `sqlite_master`.
-2. **`sync_db`:** явно указать в описании, что при прямом подключении к `dbPath` из внешних скриптов (например, Python `sqlite3` для генерации Excel-отчётов) файл нужно открывать в режиме только чтения (`file:<dbPath>?mode=ro`), чтобы не блокировать следующий `sync_db`.
-
-#### B. Проверка актуальности снимка и ленивый дельта-синк (Этап 4)
-* **Уровень 1 — Мгновенная проверка актуальности (`syncMode: "up_to_date"`, < 50 мс):**
-  * В `meta` сохраняются: `doc_version_guid` и `doc_number_of_saves` (`Document.GetDocumentVersion(doc)` — есть во всех версиях Revit 2019–2027), `doc_is_modified`, `plugin_session_id`, `plugin_change_seq`, `scope_hash`, `units_hash`.
-  * При вызове `sync_db` (при `forceFull: false`) CLI передаёт сохранённое состояние `meta` в плагин. Если совпадают `doc_version_guid`, `doc_number_of_saves`, `scope_hash`, `units_hash` и (либо та же сессия Revit и `plugin_change_seq` не вырос, либо документ открыт с `IsModified == false`) — экспорт не запускается, возвращается `syncMode: "up_to_date"`.
-* **Уровень 2 — Ленивый дельта-синк через `Application.DocumentChanged` (без узкого горла):**
-  * **Трекер в памяти плагина (`DocumentChangeTracker`):** подписывается на `DocumentChanged` и `DocumentClosed`. Внутри обработчика **запрещено** читать параметры, обращаться к диску или IPC — он только за < 1 мс инкрементирует `change_seq` и добавляет `ElementId` в `DirtyIds` (`Added ∪ Modified`) и `DeletedIds` (удаляя `Deleted` из `DirtyIds`).
-  * **Предохранитель переполнения:** если `DirtyIds.Count + DeletedIds.Count > 10 000` (крупный `Undo`, массовый SWC), выставляется `RequiresFullSync = true`, `HashSet` очищается, и следующий `sync_db` делает полный снимок.
-  * **Гранулярность обновления — уровень элемента:** `DocumentChanged` не сообщает конкретные изменённые параметры, только `ElementId`. При `syncMode: "delta"`:
-    * `DeletedElementIds` удаляются из `elements` (`WHERE link_row_id = 0 AND element_id IN (...)`) — `ON DELETE CASCADE` автоматически чистит `parameters`, `geometry`, `views`, `element_relations`.
-    * `DirtyIds` (включая их типоразмеры при необходимости) выгружаются заново в рамках текущего скоупа и обновляются через `UPSERT` по `(link_row_id, unique_id)` с сохранением `row_id` и заменой их строк в `parameters` / таблицах 5А–5В.
-    * `levels` и `lookup_elements` обновляются целиком (объём минимальный).
-  * **Совместная работа с `apply_changes`:** после коммита `apply_changes` либо прогоняет накопленный за транзакцию список `DocumentChanged` через тот же дельта-конвейер (ловя каскадные пересчёты Revit: формулы, зависимые элементы, авто-удаление марок/размеров), либо синхронизирует `plugin_change_seq` в `meta`, чтобы следующий `sync_db` не перевыгружал уже применённые правки.
-  * **Защита от смены связей / скоупа:** при изменении `scope_hash`, `units_hash`, смене `doc_version_guid` (после чужого SWC или переоткрытия изменённого файла) или при `includeLinks: true` (изменения внутри связанных RVT не стреляют `DocumentChanged` хоста) выполняется полный `sync_db`.
+* **Проверка актуальности и ленивый дельта-синк (Этап 4):**
+  * **Уровень 1 (`syncMode: "up_to_date"`, < 50 мс):** метаданные `doc_version_guid`, `doc_number_of_saves` (`Document.GetDocumentVersion(doc)`, Revit 2019–2027), `doc_is_modified`, `plugin_session_id`, `plugin_change_seq`, `scope_hash`, `units_hash` в `meta`; при совпадении экспорт не запускается (переживает даже перезапуск CLI и переоткрытие неизменённого файла).
+  * **Уровень 2 (`syncMode: "delta"`):** легковесный `DocumentChangeTracker` на `DocumentChanged` / `DocumentSynchronizedWithCentral` (< 1 мс в памяти, порог сброса на `full` > 10 000 элементов). При дельта-синке удалённые `element_id` удаляются каскадом, а изменённые/новые элементы обновляются через `UPSERT` по `(link_row_id, unique_id)` с сохранением `row_id` и разрешением FK на неизменённые строки `model.db`.
 
 ---
 

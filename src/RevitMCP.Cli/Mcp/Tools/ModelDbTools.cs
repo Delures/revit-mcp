@@ -103,6 +103,11 @@ namespace RevitMCP.Cli.Mcp.Tools
             string json = arguments?.ToJsonString() ?? "{}";
             var req = JsonSerializer.Deserialize<SyncDbRequest>(json, ModelDbToolJson.CompactOptions) ?? new SyncDbRequest();
 
+            if (!req.ForceFull)
+            {
+                req.KnownState = context.ModelDbStore.TryReadKnownState();
+            }
+
             SyncDbPluginResult pluginResult = await client.SyncDbAsync(req, cancellationToken).ConfigureAwait(false);
             SyncDbResult result = context.ModelDbStore.ImportDump(pluginResult, forceFull: req.ForceFull);
 

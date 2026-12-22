@@ -125,6 +125,18 @@ namespace RevitMCP.Cli.Database
                 };
             }
 
+            if (string.Equals(pluginResult.SyncMode, "up_to_date", StringComparison.OrdinalIgnoreCase))
+            {
+                return BuildUpToDateResult(pluginResult);
+            }
+
+            if (string.Equals(pluginResult.SyncMode, "delta", StringComparison.OrdinalIgnoreCase) &&
+                !forceFull &&
+                File.Exists(GetModelDbPath(pluginResult.DocKey)))
+            {
+                return ImportDeltaDump(pluginResult, deleteDumpFile);
+            }
+
             if (string.IsNullOrWhiteSpace(pluginResult.DumpFilePath) || !File.Exists(pluginResult.DumpFilePath))
             {
                 return new SyncDbResult
@@ -920,6 +932,7 @@ namespace RevitMCP.Cli.Database
                                 includeGeometry = pluginResult.IncludeGeometry,
                                 includeRelations = pluginResult.IncludeRelations
                             }, MetaJsonOptions));
+                            WriteFreshnessMeta(conn, tx, pluginResult);
 
                             tx.Commit();
                         }
@@ -942,6 +955,7 @@ namespace RevitMCP.Cli.Database
                     return new SyncDbResult
                     {
                         Success = true,
+                        SyncMode = "full",
                         DocKey = pluginResult.DocKey,
                         DocTitle = pluginResult.DocTitle ?? string.Empty,
                         DocPath = pluginResult.DocPath ?? string.Empty,
