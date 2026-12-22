@@ -2,6 +2,18 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [3.0.0] - 2026-12-22
+
+### Added
+- **SQLite Model Read-Model & Staged Apply architecture (`sync_db`, `query_sql`, `stage_sql`, `apply_changes`)** — introduces a three-tier hybrid workflow (SQLite analytics → Staged tabular writes → Roslyn C# modeling) registered in both `code` and `full` profiles (35 tools total, 21 in `code` mode). SQLite runs out-of-process inside `RevitMCP.Cli` (.NET 8) to avoid native `e_sqlite3.dll` conflicts inside `Revit.exe`; `SyncDbHandler` streams compact NDJSON dumps to `%TEMP%` (< 20 MB RAM) and `ModelDbStore` bulk-imports them in a single transaction.
+- **Core schema & linked RVT models (schema v3)** — `meta`, `links`, `levels`, `elements` (instances + types with stable triple keys `row_id` / `unique_id` / `element_id` surviving SWC renumbering), `param_defs` (canonical `unit_type_id` / `guid`), `parameters`, `lookup_elements` (materials, phases, worksets), plus `v_types` and `v_element_params` (`owner_unique_id`). Supports scoped sync (`categories`, `activeViewOnly`, `includeParams`, wildcard `paramNames` like `ADSK_*`) and read-only linked Revit models (`includeLinks`, `linkNames`).
+- **Modular Stage 5 extensions (opt-in flags on `sync_db`)** — `includeViews` (`views`, `sheets`, `viewports`, `schedule_instances`, `v_sheet_views`), `includeGeometry` (`geometry` coordinates & BoundingBox in mm, `spatial_elements` for Room/Space/Area status), and `includeRelations` (`element_relations`: host, super-component, group, assembly, `Room`/`FromRoom`/`ToRoom` by creation phase).
+- **Safe staged tabular writes (`stage_sql` → `apply_changes`)** — isolated `staging.db` (`staged_param_updates`, `staged_type_changes`, `staged_deletes`) with `ATTACH 'file:model.db?mode=ro' AS model`, `sqlite3_set_authorizer`, and `v_staged_diff` ("before → after" preview). `apply_changes` enforces `doc_key` matching, strict order (`type_changes` → `param_updates` → `deletes`), unit/StorageType conversion, `WorksharingUtils.GetCheckoutStatus` guards, `onlyEmpty`, `dryRun`, `atomic`/`best_effort`, automatic safe batching (25 types / 500 params / 100 deletes), compact deduplicated warnings, live `AgentActivityDockablePane` reporting (`log_activity`), and immediate `model.db` updates.
+- **Freshness check & lazy `DocumentChanged` delta sync (Stage 4)** — `DocumentChangeTracker` listens to `DocumentChanged`, `DocumentSaved`, `DocumentSynchronizedWithCentral`, and `DocumentReloadedLatest` (2021+) in memory (< 1 ms, 10k-element safety threshold). `sync_db` now skips export in ~1–5 ms (`syncMode: "up_to_date"`) when nothing changed (even across CLI/Revit restarts and local `Ctrl+S`), performs element-level incremental updates (`syncMode: "delta"`, ~25–40 ms) on local edits/deletions while preserving `row_id` and existing FKs, and automatically falls back to `full` sync when external central changes arrive via SWC or `Reload Latest`.
+
+### Tests
+- Added `ModelDbStage1Tests`, `ModelDbStage2Tests`, `ModelDbStage2BAnd3Tests`, `ModelDbStage4Tests`, and `ModelDbStage5Tests` (19 SQL pipeline tests), verified cross-version builds for R2019–R2027, and updated tool-roster assertions to 35 total / 21 in `code` profile.
+
 ## [2.2.0] - 2026-12-21
 
 ### Added

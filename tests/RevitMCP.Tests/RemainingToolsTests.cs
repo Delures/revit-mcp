@@ -210,7 +210,7 @@ namespace RevitMCP.Tests
             var allTools = registry.GetAllTools();
 
             // Total 33 tools in complete roster
-            Assert.Equal(33, allTools.Count);
+            Assert.Equal(35, allTools.Count);
 
             var expectedToolNames = new[]
             {
@@ -244,7 +244,7 @@ namespace RevitMCP.Tests
             }
 
             var schemas = registry.GetToolsListSchema();
-            Assert.Equal(33, schemas.Length);
+            Assert.Equal(35, schemas.Length);
         }
     }
 }

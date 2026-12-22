@@ -64,8 +64,8 @@ Restart the client after editing the configuration: the tool list is cached at s
 ### Tool profiles: Code Mode (default) vs Full
 
 Starting with **2.0.0**, `RevitMCP.Cli` defaults to **Code Mode (`code`)**:
-- **`code` (default):** exposes **17 tools** in `tools/list` (`execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, `manage_dialogs`, job tools `get_job_status`/`cancel_job`, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
-- **`full` (classic mode):** advertises all **31 tools** individually in `tools/list`.
+- **`code` (default):** exposes **21 tools** in `tools/list` (`sync_db`, `query_sql`, `stage_sql`, `apply_changes`, `execute_csharp`, `describe_tool`, `manage_documents`, `export_view_image`, `revit_api_lookup`, `ping`, instance tools, `manage_dialogs`, job tools `get_job_status`/`cancel_job`, and knowledge tools). The 14 individual model tools stay hidden from `tools/list` and are called inside `execute_csharp` via the in-script `Tools.*` facade (`Tools.QueryElements(...)`, `Tools.Call<T>(...)`), with full schema/DTO inspection via `describe_tool`.
+- **`full` (classic mode):** advertises all **35 tools** individually in `tools/list`.
 
 ```powershell
 # Switch permanently (%LocalAppData%\RevitMCP\settings.json)
@@ -92,6 +92,7 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | **Several Revit instances** | **Yes**, pooled per-pipe clients routed by PID; a busy Revit never blocks another instance |
 | **Timeout, busy & dialog resilience** | **2-phase dispatch** (`acquireTimeout` 5s → fast `RevitUiBusy`), honest `Starting`/`Busy`/`ModalActive`/`Processing` states, auto-promotion >25s to background jobs (`get_job_status`/`cancel_job`), and out-of-process **`manage_dialogs`** inspection/dismissal with dangerous-button guards |
 | **Model versions & worksharing** | **`inspect_model_file`** reads the `.rvt`/`.rfa` release and worksharing role (`central`/`local`) without Revit; **`launch_revit`** starts the required release; **`manage_documents`** blocks accidental upgrades and direct central opens (`createLocal: true` supported) |
+| **SQLite Read-Model & Staged Apply (3.0)** | Out-of-process SQLite snapshot (`sync_db` / `query_sql`) with linked RVT, views/sheets, geometry/rooms & relations extensions, smart `up_to_date` / `DocumentChanged` delta sync, and safe SQL-staged parameter/type/delete writes (`stage_sql` → `apply_changes`) with `v_staged_diff`, `dryRun`, worksharing checkout guards & auto-batching |
 | **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: pass inline `code` (auto-saved to `%TEMP%\RevitMCP\scripts` with auto-cleanup) or `scriptPath`, with exact `#line` / Portable PDB diagnostics, `WithTransactionGroup`, and `toolCalls[]` tracing |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
 | **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
@@ -104,10 +105,14 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 
 ---
 
-## MCP tools (31 registered; 17 shown in default `code` profile, all 31 in `full`)
+## MCP tools (35 registered; 21 shown in default `code` profile, all 35 in `full`)
 
 | Tool | Purpose |
 | :--- | :--- |
+| `sync_db` | Export the active Revit model (and optional RVT links, views/sheets, geometry/rooms, relations) into local SQLite (`model.db`) with instant `up_to_date` freshness check and `DocumentChanged` delta sync |
+| `query_sql` | Run read-only `SELECT` / `WITH` queries over `model.db` and `v_staged_diff` (`elements`, `param_defs`, `parameters`, `v_element_params`, `v_sheet_views`, `geometry`, `spatial_elements`, `element_relations`) |
+| `stage_sql` | Stage mass parameter edits, type changes, or element deletions into `staging.db` (`staged_*`) while reading `model.db` read-only |
+| `apply_changes` | Apply pending `staging.db` changes to Revit in strict order (`types` → `params` → `deletes`) with unit conversion, worksharing checkout guards, `dryRun`, `atomic`/`best_effort`, auto-batching, and single Undo |
 | `ping` | Non-blocking connectivity, UI readiness state (`Ready`/`Starting`/`Busy`/`ModalActive`/`Processing`), `busyReason` and `lastIdlingUtc` check |
 | `manage_dialogs` | Out-of-process Win32 modal dialog inspector & clicker (`inspect`/`click`); works while Revit UI is blocked, flags dangerous buttons (`isDangerous=true`) |
 | `get_job_status` | Poll and retrieve the final result of a background job started when a tool call exceeded the 25s synchronous threshold |
@@ -166,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 2.2.0
+.\build-installer.ps1 -AppVersion 3.0.0
 ```
 
 ### Supported Revit versions
