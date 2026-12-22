@@ -188,6 +188,7 @@ namespace RevitMCP.Cli.Mcp
             _toolRegistry = toolRegistry ?? McpToolRegistry.CreateDefault(_jobManager);
             _toolContext = new McpToolContext(_router, _knowledgeManager, _jsonOptions);
             _toolContext.ScriptStore.TryCleanupIfDue();
+            _toolContext.ModelDbStore.TryCleanupIfDue();
         }
 
         public McpJobManager JobManager => _jobManager;

@@ -950,6 +950,7 @@ namespace RevitMCP.Cli.Database
                     }
 
                     _lastSyncedDocKey = pluginResult.DocKey;
+                    TryCleanupIfDue(pluginResult.DocKey);
                     sw.Stop();
 
                     return new SyncDbResult

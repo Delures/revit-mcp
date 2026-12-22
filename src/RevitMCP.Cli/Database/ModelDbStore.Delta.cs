@@ -895,5 +895,185 @@ namespace RevitMCP.Cli.Database
             object? val = cmd.ExecuteScalar();
             return val != null && val != DBNull.Value ? Convert.ToInt32(val, CultureInfo.InvariantCulture) : 0;
         }
+
+        public static readonly TimeSpan DefaultDbMaxAge = TimeSpan.FromDays(7);
+        public const int DefaultMaxDbCount = 10;
+        public const long DefaultMaxTotalBytes = 1024L * 1024L * 1024L; // 1 GB
+        private static readonly TimeSpan DefaultCleanupInterval = TimeSpan.FromHours(1);
+        private static readonly TimeSpan OrphanDumpMaxAge = TimeSpan.FromHours(1);
+
+        private readonly object _cleanupLock = new();
+        private DateTime _lastCleanupUtc = DateTime.MinValue;
+
+        /// <summary>
+        /// Runs <see cref="CleanupStaleDatabases"/> at most once per hour (or on first call).
+        /// Safe to invoke at CLI startup and after sync_db.
+        /// </summary>
+        public int TryCleanupIfDue(string? protectedDocKey = null, DateTime? utcNow = null)
+        {
+            DateTime now = utcNow ?? DateTime.UtcNow;
+            lock (_cleanupLock)
+            {
+                if (_lastCleanupUtc != DateTime.MinValue && (now - _lastCleanupUtc) < DefaultCleanupInterval)
+                {
+                    return 0;
+                }
+                _lastCleanupUtc = now;
+            }
+
+            return CleanupStaleDatabases(
+                DefaultDbMaxAge,
+                DefaultMaxDbCount,
+                DefaultMaxTotalBytes,
+                protectedDocKey,
+                now);
+        }
+
+        /// <summary>
+        /// Prunes old per-document SQLite cache directories strictly inside <see cref="_rootDirectory"/>
+        /// by age (default 7 days), count (default 10), and total size (default 1 GB), plus orphaned
+        /// NDJSON dump files older than 1 hour. Never removes <paramref name="protectedDocKey"/> or the
+        /// most recently synced document.
+        /// </summary>
+        public int CleanupStaleDatabases(
+            TimeSpan? maxAge = null,
+            int? maxCount = null,
+            long? maxTotalBytes = null,
+            string? protectedDocKey = null,
+            DateTime? utcNow = null,
+            string? dumpsDirectory = null)
+        {
+            DateTime now = utcNow ?? DateTime.UtcNow;
+            TimeSpan ageLimit = maxAge ?? DefaultDbMaxAge;
+            int countLimit = maxCount ?? DefaultMaxDbCount;
+            long sizeLimit = maxTotalBytes ?? DefaultMaxTotalBytes;
+
+            string? activeKey = !string.IsNullOrWhiteSpace(protectedDocKey) ? protectedDocKey : LastSyncedDocKey;
+            string? protectedFolderName = !string.IsNullOrWhiteSpace(activeKey) ? SanitizePathSegment(activeKey!) : null;
+
+            int removed = 0;
+
+            try
+            {
+                if (Directory.Exists(_rootDirectory))
+                {
+                    var entries = new List<(string Path, string Name, DateTime LastWriteUtc, long Bytes, bool IsProtected)>();
+                    foreach (string dir in Directory.GetDirectories(_rootDirectory))
+                    {
+                        string name = Path.GetFileName(dir);
+                        bool isProtected = protectedFolderName != null &&
+                                           string.Equals(name, protectedFolderName, StringComparison.OrdinalIgnoreCase);
+
+                        DateTime lastWrite = Directory.GetLastWriteTimeUtc(dir);
+                        long bytes = 0;
+                        try
+                        {
+                            foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                            {
+                                var fi = new FileInfo(file);
+                                bytes += fi.Length;
+                                if (fi.LastWriteTimeUtc > lastWrite)
+                                {
+                                    lastWrite = fi.LastWriteTimeUtc;
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            // Best-effort size/timestamp scan
+                        }
+
+                        entries.Add((dir, name, lastWrite, bytes, isProtected));
+                    }
+
+                    // Newest first so eviction always removes oldest directories first
+                    entries.Sort((a, b) => b.LastWriteUtc.CompareTo(a.LastWriteUtc));
+
+                    var kept = new List<(string Path, string Name, DateTime LastWriteUtc, long Bytes, bool IsProtected)>(entries.Count);
+                    foreach (var entry in entries)
+                    {
+                        if (!entry.IsProtected && (now - entry.LastWriteUtc) > ageLimit)
+                        {
+                            if (TryDeleteDirectory(entry.Path))
+                            {
+                                removed++;
+                                continue;
+                            }
+                        }
+                        kept.Add(entry);
+                    }
+
+                    long runningBytes = 0;
+                    for (int i = 0; i < kept.Count; i++)
+                    {
+                        runningBytes += kept[i].Bytes;
+                    }
+
+                    int remainingCount = kept.Count;
+                    for (int i = kept.Count - 1; i >= 0 && (remainingCount > countLimit || runningBytes > sizeLimit); i--)
+                    {
+                        var candidate = kept[i];
+                        if (candidate.IsProtected) continue;
+
+                        if (TryDeleteDirectory(candidate.Path))
+                        {
+                            removed++;
+                            remainingCount--;
+                            runningBytes -= candidate.Bytes;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup; never fail MCP operations
+            }
+
+            // Clean up orphaned NDJSON dump files older than 1 hour (e.g. after a crash mid-sync)
+            try
+            {
+                string dumpDir = !string.IsNullOrWhiteSpace(dumpsDirectory)
+                    ? dumpsDirectory!
+                    : Path.Combine(Path.GetTempPath(), "RevitMCP", "db-dumps");
+
+                if (Directory.Exists(dumpDir))
+                {
+                    foreach (string file in Directory.GetFiles(dumpDir, "sync_*.ndjson"))
+                    {
+                        try
+                        {
+                            if ((now - File.GetLastWriteTimeUtc(file)) > OrphanDumpMaxAge)
+                            {
+                                File.Delete(file);
+                                removed++;
+                            }
+                        }
+                        catch
+                        {
+                            // File may be in use by an active sync
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort
+            }
+
+            return removed;
+        }
+
+        private static bool TryDeleteDirectory(string path)
+        {
+            try
+            {
+                Directory.Delete(path, recursive: true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
     }
 }

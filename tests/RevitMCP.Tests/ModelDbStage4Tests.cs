@@ -238,5 +238,61 @@ namespace RevitMCP.Tests
             Assert.Equal(9, knownAfter!.PluginChangeSeq);
             Assert.True(knownAfter.DocIsModified);
         }
+
+        [Fact]
+        public void Stage4_CleanupStaleDatabases_RemovesExpiredOverCountOverSizeAndOrphanDumps()
+        {
+            string dbRoot = Path.Combine(_tempRoot, "cleanup-db");
+            string dumpRoot = Path.Combine(_tempRoot, "cleanup-dumps");
+            Directory.CreateDirectory(dbRoot);
+            Directory.CreateDirectory(dumpRoot);
+
+            var now = new DateTime(2026, 12, 22, 15, 0, 0, DateTimeKind.Utc);
+            var store = new ModelDbStore(dbRoot);
+
+            void CreateFakeDb(string docKey, int sizeBytes, TimeSpan age)
+            {
+                string dbPath = store.GetModelDbPath(docKey);
+                Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+                File.WriteAllBytes(dbPath, new byte[sizeBytes]);
+                DateTime ts = now - age;
+                File.SetLastWriteTimeUtc(dbPath, ts);
+                Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(dbPath)!, ts);
+            }
+
+            // 1. Expired (>7d), should be deleted
+            CreateFakeDb("doc-expired", 1024, TimeSpan.FromDays(10));
+            // 2. Oldest non-expired, will be evicted by maxCount=2 / sizeLimit
+            CreateFakeDb("doc-old-evict", 4096, TimeSpan.FromDays(3));
+            // 3. Recent, should stay
+            CreateFakeDb("doc-recent", 2048, TimeSpan.FromHours(2));
+            // 4. Protected active doc even if older/larger
+            CreateFakeDb("doc-active", 8192, TimeSpan.FromDays(12));
+
+            // Orphan dump >1h (deleted) vs fresh dump <1h (kept)
+            string orphanDump = Path.Combine(dumpRoot, "sync_orphan.ndjson");
+            File.WriteAllText(orphanDump, "{}");
+            File.SetLastWriteTimeUtc(orphanDump, now - TimeSpan.FromHours(2));
+
+            string freshDump = Path.Combine(dumpRoot, "sync_fresh.ndjson");
+            File.WriteAllText(freshDump, "{}");
+            File.SetLastWriteTimeUtc(freshDump, now - TimeSpan.FromMinutes(10));
+
+            int removed = store.CleanupStaleDatabases(
+                maxAge: TimeSpan.FromDays(7),
+                maxCount: 2,
+                maxTotalBytes: 12000,
+                protectedDocKey: "doc-active",
+                utcNow: now,
+                dumpsDirectory: dumpRoot);
+
+            Assert.Equal(3, removed); // doc-expired + doc-old-evict + sync_orphan.ndjson
+            Assert.False(Directory.Exists(Path.GetDirectoryName(store.GetModelDbPath("doc-expired"))!));
+            Assert.False(Directory.Exists(Path.GetDirectoryName(store.GetModelDbPath("doc-old-evict"))!));
+            Assert.True(Directory.Exists(Path.GetDirectoryName(store.GetModelDbPath("doc-recent"))!));
+            Assert.True(Directory.Exists(Path.GetDirectoryName(store.GetModelDbPath("doc-active"))!));
+            Assert.False(File.Exists(orphanDump));
+            Assert.True(File.Exists(freshDump));
+        }
     }
 }
