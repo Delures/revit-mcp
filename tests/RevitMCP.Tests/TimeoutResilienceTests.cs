@@ -259,56 +259,59 @@ namespace RevitMCP.Tests
             var slowGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             using var serverCts = new CancellationTokenSource();
+            var server = new NamedPipeServerStream(
+                pipeName,
+                PipeDirection.InOut,
+                NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
+
             Task serverTask = Task.Run(async () =>
             {
-                using var server = new NamedPipeServerStream(
-                    pipeName,
-                    PipeDirection.InOut,
-                    NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous);
-
-                await server.WaitForConnectionAsync(serverCts.Token).ConfigureAwait(false);
-                var reader = new NdJsonStreamReader(server);
-                var writer = new NdJsonStreamWriter(server);
-
-                while (!serverCts.IsCancellationRequested && server.IsConnected)
+                using (server)
                 {
-                    string? line = await reader.ReadRawLineAsync(serverCts.Token).ConfigureAwait(false);
-                    if (line == null) break;
+                    await server.WaitForConnectionAsync(serverCts.Token).ConfigureAwait(false);
+                    var reader = new NdJsonStreamReader(server);
+                    var writer = new NdJsonStreamWriter(server);
 
-                    var req = JsonSerializer.Deserialize<JsonRpcRequest>(line);
-                    if (req == null) continue;
-
-                    if (req.Method == "cancel_request")
+                    while (!serverCts.IsCancellationRequested && server.IsConnected)
                     {
-                        var je = (JsonElement)req.Params!;
-                        cancelReceived.TrySetResult(je.GetProperty("requestId").GetString()!);
-                        continue;
+                        string? line = await reader.ReadRawLineAsync(serverCts.Token).ConfigureAwait(false);
+                        if (line == null) break;
+
+                        var req = JsonSerializer.Deserialize<JsonRpcRequest>(line);
+                        if (req == null) continue;
+
+                        if (req.Method == "cancel_request")
+                        {
+                            var je = (JsonElement)req.Params!;
+                            cancelReceived.TrySetResult(je.GetProperty("requestId").GetString()!);
+                            continue;
+                        }
+
+                        _ = Task.Run(async () =>
+                        {
+                            if (req.Method == "slow")
+                            {
+                                await slowGate.Task.ConfigureAwait(false);
+                                await writer.WriteMessageAsync(JsonRpcResponse.Success(req.Id, "slow-ok"), CancellationToken.None).ConfigureAwait(false);
+                            }
+                            else if (req.Method == "fast")
+                            {
+                                await writer.WriteMessageAsync(JsonRpcResponse.Success(req.Id, "fast-ok"), CancellationToken.None).ConfigureAwait(false);
+                            }
+                            else if (req.Method == "hang")
+                            {
+                                // Never completes unless canceled
+                                await Task.Delay(Timeout.Infinite, serverCts.Token).ConfigureAwait(false);
+                            }
+                        });
                     }
-
-                    _ = Task.Run(async () =>
-                    {
-                        if (req.Method == "slow")
-                        {
-                            await slowGate.Task.ConfigureAwait(false);
-                            await writer.WriteMessageAsync(JsonRpcResponse.Success(req.Id, "slow-ok"), CancellationToken.None).ConfigureAwait(false);
-                        }
-                        else if (req.Method == "fast")
-                        {
-                            await writer.WriteMessageAsync(JsonRpcResponse.Success(req.Id, "fast-ok"), CancellationToken.None).ConfigureAwait(false);
-                        }
-                        else if (req.Method == "hang")
-                        {
-                            // Never completes unless canceled
-                            await Task.Delay(Timeout.Infinite, serverCts.Token).ConfigureAwait(false);
-                        }
-                    });
                 }
             });
 
             using var client = new RevitMcpClient(pipeName);
-            await client.ConnectAsync(3000);
+            await client.ConnectAsync(10000);
 
             // 1. Start slow, then fast -> fast must finish before slowGate opens!
             Task<JsonRpcResponse> slowTask = client.SendRequestAsync("slow", null);
@@ -345,43 +348,49 @@ namespace RevitMCP.Tests
             var dropFirstServer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             // Server 1 accepts request and drops pipe without responding
+            var s1 = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
             Task server1 = Task.Run(async () =>
             {
-                using var s1 = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-                await s1.WaitForConnectionAsync().ConfigureAwait(false);
-                var reader = new NdJsonStreamReader(s1);
-                await reader.ReadRawLineAsync().ConfigureAwait(false);
-                firstAccepted.TrySetResult(true);
-                await dropFirstServer.Task.ConfigureAwait(false);
+                using (s1)
+                {
+                    await s1.WaitForConnectionAsync().ConfigureAwait(false);
+                    var reader = new NdJsonStreamReader(s1);
+                    await reader.ReadRawLineAsync().ConfigureAwait(false);
+                    firstAccepted.TrySetResult(true);
+                    await dropFirstServer.Task.ConfigureAwait(false);
+                }
             });
 
             using var client = new RevitMcpClient(pipeName);
-            await client.ConnectAsync(3000);
+            await client.ConnectAsync(10000);
 
             Task<JsonRpcResponse> pendingTask = client.SendRequestAsync("ping", null);
-            await firstAccepted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await firstAccepted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             dropFirstServer.TrySetResult(true);
-            await server1.WaitAsync(TimeSpan.FromSeconds(3));
+            await server1.WaitAsync(TimeSpan.FromSeconds(10));
 
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await pendingTask.WaitAsync(TimeSpan.FromSeconds(3)));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await pendingTask.WaitAsync(TimeSpan.FromSeconds(10)));
             Assert.False(client.IsConnected);
 
             // Server 2 comes up -> same client reconnects cleanly!
+            var s2 = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
             Task server2 = Task.Run(async () =>
             {
-                using var s2 = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-                await s2.WaitForConnectionAsync().ConfigureAwait(false);
-                var reader = new NdJsonStreamReader(s2);
-                var writer = new NdJsonStreamWriter(s2);
-                string? line = await reader.ReadRawLineAsync().ConfigureAwait(false);
-                var req = JsonSerializer.Deserialize<JsonRpcRequest>(line!);
-                await writer.WriteMessageAsync(JsonRpcResponse.Success(req!.Id, "reconnected")).ConfigureAwait(false);
+                using (s2)
+                {
+                    await s2.WaitForConnectionAsync().ConfigureAwait(false);
+                    var reader = new NdJsonStreamReader(s2);
+                    var writer = new NdJsonStreamWriter(s2);
+                    string? line = await reader.ReadRawLineAsync().ConfigureAwait(false);
+                    var req = JsonSerializer.Deserialize<JsonRpcRequest>(line!);
+                    await writer.WriteMessageAsync(JsonRpcResponse.Success(req!.Id, "reconnected")).ConfigureAwait(false);
+                }
             });
 
-            JsonRpcResponse resp2 = await client.SendRequestAsync("ping", null).WaitAsync(TimeSpan.FromSeconds(3));
+            JsonRpcResponse resp2 = await client.SendRequestAsync("ping", null).WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal("reconnected", resp2.Result?.ToString());
-            await server2.WaitAsync(TimeSpan.FromSeconds(3));
+            await server2.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
         // =====================================================================

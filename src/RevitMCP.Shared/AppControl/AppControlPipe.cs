@@ -113,7 +113,32 @@ namespace RevitMCP.Shared.AppControl
         {
             if (_cts != null) return;
             _cts = new CancellationTokenSource();
-            _loopTask = Task.Run(() => ListenLoopAsync(_cts.Token));
+            NamedPipeServerStream? initialServer = null;
+            try
+            {
+                initialServer = CreateServerStream();
+            }
+            catch
+            {
+                initialServer = null;
+            }
+
+            CancellationToken ct = _cts.Token;
+            _loopTask = Task.Factory.StartNew(
+                () => ListenLoopAsync(initialServer, ct),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default).Unwrap();
+        }
+
+        private NamedPipeServerStream CreateServerStream()
+        {
+            return new NamedPipeServerStream(
+                _pipeName,
+                PipeDirection.In,
+                NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
         }
 
         public void Stop()
@@ -131,19 +156,23 @@ namespace RevitMCP.Shared.AppControl
             Stop();
         }
 
-        private async Task ListenLoopAsync(CancellationToken ct)
+        private async Task ListenLoopAsync(NamedPipeServerStream? initialServer, CancellationToken ct)
         {
+            NamedPipeServerStream? pendingServer = initialServer;
             while (!ct.IsCancellationRequested)
             {
                 NamedPipeServerStream? server = null;
                 try
                 {
-                    server = new NamedPipeServerStream(
-                        _pipeName,
-                        PipeDirection.In,
-                        NamedPipeServerStream.MaxAllowedServerInstances,
-                        PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous);
+                    if (pendingServer != null)
+                    {
+                        server = pendingServer;
+                        pendingServer = null;
+                    }
+                    else
+                    {
+                        server = CreateServerStream();
+                    }
 
                     await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
 
