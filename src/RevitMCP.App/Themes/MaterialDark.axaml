@@ -1,0 +1,183 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Styles.Resources>
+        <!-- Material Design 3 Dark Tonal Surfaces -->
+        <SolidColorBrush x:Key="MdSurface" Color="#111318" />
+        <SolidColorBrush x:Key="MdSurfaceLow" Color="#171A21" />
+        <SolidColorBrush x:Key="MdSurfaceCard" Color="#1E222B" />
+        <SolidColorBrush x:Key="MdSurfaceHigh" Color="#272C37" />
+        <SolidColorBrush x:Key="MdOutline" Color="#2B303C" />
+
+        <SolidColorBrush x:Key="MdOnSurface" Color="#ECEFF4" />
+        <SolidColorBrush x:Key="MdOnSurfaceMuted" Color="#8E95A6" />
+
+        <SolidColorBrush x:Key="MdPrimary" Color="#60A5FA" />
+        <SolidColorBrush x:Key="MdPrimaryHover" Color="#93C5FD" />
+        <SolidColorBrush x:Key="MdOnPrimary" Color="#0B192C" />
+        <SolidColorBrush x:Key="MdPrimaryContainer" Color="#1E3A5F" />
+        <SolidColorBrush x:Key="MdOnPrimaryContainer" Color="#DBEAFE" />
+
+        <SolidColorBrush x:Key="MdSuccess" Color="#34D399" />
+        <SolidColorBrush x:Key="MdSuccessBg" Color="#14332A" />
+        <SolidColorBrush x:Key="MdWarning" Color="#FBBF24" />
+        <SolidColorBrush x:Key="MdWarningBg" Color="#382B14" />
+        <SolidColorBrush x:Key="MdError" Color="#F87171" />
+        <SolidColorBrush x:Key="MdErrorBg" Color="#3B1B1E" />
+        <SolidColorBrush x:Key="MdMutedBg" Color="#252932" />
+    </Styles.Resources>
+
+    <!-- Thin modern Material ScrollBar -->
+    <Style Selector="ScrollBar">
+        <Setter Property="AllowAutoHide" Value="True" />
+    </Style>
+    <Style Selector="ScrollBar:vertical">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="MinWidth" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ Thumb">
+        <Setter Property="Background" Value="#3A4050" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Margin" Value="1,2" />
+    </Style>
+    <Style Selector="ScrollBar:vertical /template/ Thumb:pointerover">
+        <Setter Property="Background" Value="#555E75" />
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- MD3 Card -->
+    <Style Selector="Border.md-card">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceCard}" />
+        <Setter Property="BorderBrush" Value="{StaticResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="16" />
+        <Setter Property="BoxShadow" Value="0 2 10 0 #22000000" />
+    </Style>
+
+    <!-- Navigation Drawer Pill Button -->
+    <Style Selector="Button.nav-item">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="20" />
+        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.15" />
+                <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Button.nav-item:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceHigh}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurface}" />
+    </Style>
+    <Style Selector="Button.nav-item.active">
+        <Setter Property="Background" Value="{StaticResource MdPrimaryContainer}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimaryContainer}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.nav-item.active:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#254875" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimaryContainer}" />
+    </Style>
+
+    <!-- MD3 Filled Pill Button -->
+    <Style Selector="Button.md-filled">
+        <Setter Property="Background" Value="{StaticResource MdPrimary}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimary}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="18" />
+        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-filled:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource MdPrimaryHover}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimary}" />
+    </Style>
+
+    <!-- MD3 Tonal Pill Button -->
+    <Style Selector="Button.md-tonal">
+        <Setter Property="Background" Value="{StaticResource MdPrimaryContainer}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimaryContainer}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="18" />
+        <Setter Property="Padding" Value="14,7" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-tonal:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#284C7A" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- MD3 Outlined Pill Button -->
+    <Style Selector="Button.md-outlined">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="18" />
+        <Setter Property="Padding" Value="14,7" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-outlined:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceHigh}" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- MD3 Filter Chip -->
+    <Style Selector="Button.md-chip">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceCard}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderBrush" Value="{StaticResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="11,6" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-chip:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceHigh}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurface}" />
+    </Style>
+    <Style Selector="Button.md-chip.selected">
+        <Setter Property="Background" Value="{StaticResource MdPrimaryContainer}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimaryContainer}" />
+        <Setter Property="BorderBrush" Value="#2F598F" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- MD3 Segmented Button -->
+    <Style Selector="Button.md-segment">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceLow}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurfaceMuted}" />
+        <Setter Property="BorderBrush" Value="{StaticResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Padding" Value="16,7" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.md-segment.active">
+        <Setter Property="Background" Value="{StaticResource MdPrimaryContainer}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnPrimaryContainer}" />
+        <Setter Property="BorderBrush" Value="#2F598F" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+</Styles>

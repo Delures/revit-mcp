@@ -1,6 +1,5 @@
 using System;
 using RevitMCP.Plugin.Core;
-using RevitMCP.Plugin.UI;
 using RevitMCP.Shared.Session;
 
 namespace RevitMCP.Plugin.Ipc
@@ -11,16 +10,16 @@ namespace RevitMCP.Plugin.Ipc
     public class IpcContext
     {
         public RevitTaskDispatcher Dispatcher { get; }
-        public AgentActivityDockablePane? DockablePane { get; }
+        public ActivityEventPublisher? ActivityPublisher { get; }
         public Func<RevitSessionInfo> SessionInfoProvider { get; }
 
         public IpcContext(
             RevitTaskDispatcher dispatcher,
-            AgentActivityDockablePane? dockablePane,
+            ActivityEventPublisher? activityPublisher,
             Func<RevitSessionInfo> sessionInfoProvider)
         {
             Dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
-            DockablePane = dockablePane;
+            ActivityPublisher = activityPublisher;
             SessionInfoProvider = sessionInfoProvider ?? throw new ArgumentNullException(nameof(sessionInfoProvider));
         }
     }

@@ -171,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 3.0.2
+.\build-installer.ps1 -AppVersion 4.0.0
 ```
 
 ### Supported Revit versions
@@ -204,9 +204,9 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 ├── docs/
 └── src/
     ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTOs, Roslyn engine
-    ├── RevitMCP.Plugin/       # Revit add-in: pane, Named Pipe server, model operations
-    ├── RevitMCP.Cli/          # MCP stdio server
-    └── RevitMCP.Updater/      # Standalone thin client for auto-updates (net48 WPF)
+    ├── RevitMCP.Plugin/       # Headless Revit add-in: Named Pipe server, model operations, ribbon launcher
+    ├── RevitMCP.Cli/          # MCP stdio server + direct CLI tool runner
+    └── RevitMCP.App/          # Standalone desktop & tray app (Avalonia 11): activity, AI apps, updates, settings
 ```
 
 ## Storage layout
@@ -216,7 +216,8 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 | `%APPDATA%\Autodesk\Revit\Addins\<year>\RevitMCP.addin` | the only file inside the Revit folder |
 | `%LocalAppData%\RevitMCP\bin\<year>\` | plugin assemblies |
 | `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
-| `%LocalAppData%\RevitMCP\bin\updater\` | `RevitMCP.Updater.exe` and `update-config.json` |
+| `%LocalAppData%\RevitMCP\bin\app\` | `RevitMCP.App.exe` and `update-config.json` |
+| `%LocalAppData%\RevitMCP\activity.jsonl` | cross-process agent activity history |
 | `%LocalAppData%\RevitMCP\knowledge\` | agent knowledge base (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | files of active Revit sessions |
 | `%LocalAppData%\RevitMCP\update-state.json` | update check cache and applied release history |
@@ -235,6 +236,13 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
+
+## Code Signing Policy
+
+Free code signing is provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application in progress).
+
+- **Committers and reviewers:** repository maintainers listed on [GitHub](https://github.com/Delures/revit-mcp).
+- **Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it (such as checking GitHub Releases for updates or connecting to a user-configured AI client).
 
 ## License
 

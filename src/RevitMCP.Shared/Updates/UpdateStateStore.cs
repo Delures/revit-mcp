@@ -28,11 +28,27 @@ namespace RevitMCP.Shared.Updates
         public static string GetPendingInstallPath(string rootDirectory) =>
             Path.Combine(rootDirectory, "pending-install.json");
 
-        public static string GetUpdaterExePath(string rootDirectory) =>
-            Path.Combine(rootDirectory, "bin", "updater", "RevitMCP.Updater.exe");
+        public static string GetAppExePath(string rootDirectory) =>
+            Path.Combine(rootDirectory, "bin", "app", "RevitMCP.App.exe");
 
-        public static string GetUpdaterConfigPath(string rootDirectory) =>
-            Path.Combine(rootDirectory, "bin", "updater", "update-config.json");
+        public static string GetAppConfigPath(string rootDirectory) =>
+            Path.Combine(rootDirectory, "bin", "app", "update-config.json");
+
+        public static string GetUpdaterExePath(string rootDirectory)
+        {
+            string appExe = GetAppExePath(rootDirectory);
+            if (File.Exists(appExe))
+                return appExe;
+            return Path.Combine(rootDirectory, "bin", "updater", "RevitMCP.Updater.exe");
+        }
+
+        public static string GetUpdaterConfigPath(string rootDirectory)
+        {
+            string appCfg = GetAppConfigPath(rootDirectory);
+            if (File.Exists(appCfg))
+                return appCfg;
+            return Path.Combine(rootDirectory, "bin", "updater", "update-config.json");
+        }
 
         public static UpdateState LoadState(string stateFilePath)
         {

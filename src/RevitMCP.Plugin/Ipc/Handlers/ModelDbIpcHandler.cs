@@ -166,13 +166,13 @@ namespace RevitMCP.Plugin.Ipc.Handlers
 
             try
             {
-                _context.DockablePane?.AddActivity(
+                _context.ActivityPublisher?.AddActivity(
                     agentName,
                     summary,
                     status,
-                    logReq.AffectedElementIds,
-                    logReq.DurationMs,
-                    logReq.ErrorMessage);
+                    durationMs: (long)logReq.DurationMs,
+                    affectedElementIds: logReq.AffectedElementIds,
+                    errorMessage: logReq.ErrorMessage);
 
                 AuditLogger.LogAction(
                     agentName,

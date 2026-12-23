@@ -9,7 +9,6 @@ using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Ipc.Handlers;
 using RevitMCP.Plugin.Logging;
-using RevitMCP.Plugin.UI;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
 using RevitMCP.Shared.Session;
@@ -43,7 +42,6 @@ namespace RevitMCP.Plugin.Ipc
         };
 
         private readonly string _pipeName;
-        private readonly AgentActivityDockablePane? _dockablePane;
         private readonly JsonRpcDispatcher _rpcDispatcher;
         private readonly ConcurrentDictionary<long, ActiveClientSession> _activeClients = new ConcurrentDictionary<long, ActiveClientSession>();
 
@@ -51,19 +49,17 @@ namespace RevitMCP.Plugin.Ipc
         private Task? _serverTask;
         private NamedPipeServerStream? _listeningStream;
         private long _sessionSeq;
-        private int _connectedClients;
         private int _stopped;
 
         public NamedPipeIpcServer(
             string pipeName,
             RevitTaskDispatcher dispatcher,
-            AgentActivityDockablePane? dockablePane,
+            ActivityEventPublisher? activityPublisher,
             Func<RevitSessionInfo> sessionInfoProvider)
         {
             _pipeName = pipeName ?? throw new ArgumentNullException(nameof(pipeName));
-            _dockablePane = dockablePane;
 
-            var context = new IpcContext(dispatcher, dockablePane, sessionInfoProvider);
+            var context = new IpcContext(dispatcher, activityPublisher, sessionInfoProvider);
             _rpcDispatcher = CreateDefaultDispatcher(context);
         }
 
@@ -173,8 +169,6 @@ namespace RevitMCP.Plugin.Ipc
 
         private async Task ServerLoopAsync(CancellationToken cancellationToken)
         {
-            _dockablePane?.UpdatePipeStatus("Waiting for client");
-
             while (!cancellationToken.IsCancellationRequested)
             {
                 NamedPipeServerStream? serverStream = null;
@@ -241,12 +235,6 @@ namespace RevitMCP.Plugin.Ipc
 
         private async Task RunClientSessionAsync(ActiveClientSession session)
         {
-            int count = Interlocked.Increment(ref _connectedClients);
-            if (count == 1)
-            {
-                _dockablePane?.UpdatePipeStatus("Client connected");
-            }
-
             try
             {
                 await HandleClientSessionAsync(session.Stream, session.Cts.Token).ConfigureAwait(false);
@@ -256,11 +244,6 @@ namespace RevitMCP.Plugin.Ipc
                 _activeClients.TryRemove(session.Id, out _);
                 session.Cts.Dispose();
                 DisposePipeStream(session.Stream);
-
-                if (Interlocked.Decrement(ref _connectedClients) <= 0)
-                {
-                    _dockablePane?.UpdatePipeStatus("Waiting for client");
-                }
             }
         }
 

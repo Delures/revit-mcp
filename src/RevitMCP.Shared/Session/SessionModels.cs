@@ -31,6 +31,9 @@ namespace RevitMCP.Shared.Session
         [JsonPropertyName("activeDocumentTitle")]
         public string? ActiveDocumentTitle { get; set; }
 
+        [JsonPropertyName("activeDocumentKey")]
+        public string? ActiveDocumentKey { get; set; }
+
         [JsonPropertyName("isDocumentOpen")]
         public bool IsDocumentOpen { get; set; }
 

@@ -16,6 +16,11 @@ namespace RevitMCP.Plugin.Ipc
     /// </summary>
     public static class IpcRequestHelper
     {
+        private static readonly JsonSerializerOptions ParamsJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         public static bool TryParseParams<T>(
             JsonRpcRequest request,
             string methodName,
@@ -33,12 +38,12 @@ namespace RevitMCP.Plugin.Ipc
             {
                 if (request.Params is JsonElement je)
                 {
-                    result = JsonSerializer.Deserialize<T>(je.GetRawText()) ?? new T();
+                    result = JsonSerializer.Deserialize<T>(je.GetRawText(), ParamsJsonOptions) ?? new T();
                 }
                 else
                 {
                     string json = JsonSerializer.Serialize(request.Params);
-                    result = JsonSerializer.Deserialize<T>(json) ?? new T();
+                    result = JsonSerializer.Deserialize<T>(json, ParamsJsonOptions) ?? new T();
                 }
 
                 errorResponse = null;
@@ -98,7 +103,7 @@ namespace RevitMCP.Plugin.Ipc
             CancellationToken cancellationToken,
             bool readOnly = false)
         {
-            string activityId = context.DockablePane?.BeginActivity(agentName, summary) ?? string.Empty;
+            string activityId = context.ActivityPublisher?.BeginActivity(agentName, summary) ?? string.Empty;
             var sw = Stopwatch.StartNew();
 
             try
@@ -114,7 +119,7 @@ namespace RevitMCP.Plugin.Ipc
 
                 var typedResult = (TResult)rawResult!;
                 var (success, affectedIds, errorMessage) = outcomeExtractor(typedResult);
-                context.DockablePane?.CompleteActivity(
+                context.ActivityPublisher?.CompleteActivity(
                     activityId,
                     success ? "Success" : "Error",
                     sw.ElapsedMilliseconds,
@@ -128,7 +133,7 @@ namespace RevitMCP.Plugin.Ipc
             catch (RevitUiBusyException ex)
             {
                 sw.Stop();
-                context.DockablePane?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, ex.Message);
+                context.ActivityPublisher?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, ex.Message);
                 AuditLogger.LogAction(agentName, summary, false, sw.ElapsedMilliseconds, ex.Message);
 
                 return JsonRpcResponse.CreateError(requestId, JsonRpcErrorCodes.RevitUiBusy, ex.Message);
@@ -136,14 +141,14 @@ namespace RevitMCP.Plugin.Ipc
             catch (OperationCanceledException)
             {
                 sw.Stop();
-                context.DockablePane?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, "Canceled");
+                context.ActivityPublisher?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, "Canceled");
                 AuditLogger.LogAction(agentName, summary, false, sw.ElapsedMilliseconds, "Canceled");
                 throw;
             }
             catch (Exception ex)
             {
                 sw.Stop();
-                context.DockablePane?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, ex.Message);
+                context.ActivityPublisher?.CompleteActivity(activityId, "Error", sw.ElapsedMilliseconds, null, ex.Message);
                 AuditLogger.LogAction(agentName, summary, false, sw.ElapsedMilliseconds, ex.Message);
 
                 return JsonRpcResponse.CreateError(requestId, JsonRpcErrorCodes.InternalError, ex.Message);

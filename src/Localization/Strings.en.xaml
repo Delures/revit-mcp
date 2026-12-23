@@ -12,7 +12,22 @@
     <sys:String x:Key="Loc.Pane.Title">Revit MCP Agent Activity</sys:String>
     <sys:String x:Key="Loc.Ribbon.ShowPaneToolTip">Open the Revit MCP agent activity pane</sys:String>
     <sys:String x:Key="Loc.Pane.Clear">Clear</sys:String>
+    <sys:String x:Key="Loc.Pane.ConnectAi">Connect AI</sys:String>
+    <sys:String x:Key="Loc.Pane.ConnectAiToolTip">Auto-configure installed AI apps for Revit MCP</sys:String>
     <sys:String x:Key="Loc.Pane.VersionToolTip">Updates and release notes</sys:String>
+
+    <!-- Connect AI Apps Panel -->
+    <sys:String x:Key="Loc.Connect.Header">Connect AI Apps</sys:String>
+    <sys:String x:Key="Loc.Connect.Refresh">Refresh</sys:String>
+    <sys:String x:Key="Loc.Connect.StatusConnected">Connected</sys:String>
+    <sys:String x:Key="Loc.Connect.StatusNotConnected">Not connected</sys:String>
+    <sys:String x:Key="Loc.Connect.StatusNotInstalled">Not installed</sys:String>
+    <sys:String x:Key="Loc.Connect.ConnectButton">Connect</sys:String>
+    <sys:String x:Key="Loc.Connect.DisconnectButton">Disconnect</sys:String>
+    <sys:String x:Key="Loc.Connect.RestartHint">Restart the AI app after connecting so it loads Revit MCP.</sys:String>
+    <sys:String x:Key="Loc.Connect.ConnectedMessageFormat">Connected {0}. Restart the app to apply.</sys:String>
+    <sys:String x:Key="Loc.Connect.DisconnectedMessageFormat">Disconnected {0}. Restart the app to apply.</sys:String>
+    <sys:String x:Key="Loc.Connect.ErrorFormat">Could not update {0}: {1}</sys:String>
 
     <!-- Status Bar -->
     <sys:String x:Key="Loc.State.Ready">Ready</sys:String>
