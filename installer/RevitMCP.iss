@@ -314,6 +314,10 @@ begin
   end
   else if CurStep = ssPostInstall then
   begin
+    // Clean up legacy RevitMCP.Updater files & Start Menu shortcut when upgrading from <= 3.0.2
+    DelTree(ExpandConstant('{app}\bin\updater'), True, True, True);
+    DeleteFile(ExpandConstant('{group}\{#McpTitle} Updater.lnk'));
+
     Years[0] := '2019';
     Years[1] := '2020';
     Years[2] := '2021';
