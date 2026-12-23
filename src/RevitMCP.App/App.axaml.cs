@@ -22,6 +22,7 @@ namespace RevitMCP.App
         private NativeMenuItem? _trayClientsItem;
         private NativeMenuItem? _trayUpdatesItem;
         private NativeMenuItem? _trayExitItem;
+        private string? _availableUpdateVersion;
 
         public override void Initialize()
         {
@@ -112,8 +113,23 @@ namespace RevitMCP.App
         {
             if (_trayOpenItem != null) _trayOpenItem.Header = AppStrings.Get("Tray.Open", lang);
             if (_trayClientsItem != null) _trayClientsItem.Header = AppStrings.Get("Tray.Clients", lang);
-            if (_trayUpdatesItem != null) _trayUpdatesItem.Header = AppStrings.Get("Tray.Updates", lang);
+            if (_trayUpdatesItem != null)
+            {
+                _trayUpdatesItem.Header = string.IsNullOrWhiteSpace(_availableUpdateVersion)
+                    ? AppStrings.Get("Tray.Updates", lang)
+                    : AppStrings.Format("Tray.InstallUpdate", lang, _availableUpdateVersion!);
+            }
             if (_trayExitItem != null) _trayExitItem.Header = AppStrings.Get("Tray.Exit", lang);
+        }
+
+        public void UpdateTrayAvailableVersion(string? version, string lang)
+        {
+            _availableUpdateVersion = string.IsNullOrWhiteSpace(version) ? null : version;
+            UpdateTrayLocalization(lang);
+            if (_trayIcon != null && !string.IsNullOrWhiteSpace(_availableUpdateVersion))
+            {
+                _trayIcon.ToolTipText = AppStrings.Format("Updates.ToastTitle", lang, _availableUpdateVersion!);
+            }
         }
 
         public void UpdateTrayTooltip(string tooltip)

@@ -37,6 +37,7 @@ namespace RevitMCP.App
         private readonly List<ActivityEvent> _activities = new();
         private readonly DispatcherTimer _sessionPollTimer;
         private readonly DispatcherTimer _snackbarTimer;
+        private readonly DispatcherTimer _periodicUpdateTimer;
 
         private string _lang = "ru";
         private string _activeTab = "activity";
@@ -78,6 +79,23 @@ namespace RevitMCP.App
                 _snackbarTimer.Stop();
                 SnackbarBorder.IsVisible = false;
             };
+
+            _periodicUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(12) };
+            _periodicUpdateTimer.Tick += (_, _) => _ = RunScheduledUpdateCheckIfDueAsync();
+            _periodicUpdateTimer.Start();
+
+            if (Program.LaunchOptions.PostInstallNotify)
+            {
+                string ver = ResolveAppVersion();
+                UpdateNotifier.ShowToast(
+                    AppStrings.Format("Updates.ToastUpdatedTitle", _lang, ver),
+                    AppStrings.Get("Updates.ToastUpdatedBody", _lang));
+            }
+            else if (!Program.LaunchOptions.AutoCheckUpdates && !Program.LaunchOptions.AutoInstallUpdate)
+            {
+                _ = Task.Delay(TimeSpan.FromSeconds(15))
+                    .ContinueWith(_ => Dispatcher.UIThread.Post(() => _ = RunScheduledUpdateCheckIfDueAsync()));
+            }
 
             Closing += OnWindowClosing;
         }
@@ -198,6 +216,7 @@ namespace RevitMCP.App
             UpdatesTitleText.Text = AppStrings.Get("Updates.Title", _lang);
             UpdatesSubtitleText.Text = AppStrings.Get("Updates.Subtitle", _lang);
             CheckUpdatesBtn.Content = AppStrings.Get("Updates.CheckBtn", _lang);
+            SkipUpdateBtn.Content = AppStrings.Get("Updates.SkipBtn", _lang);
             OpenReleasesBtn.Content = AppStrings.Get("Updates.OpenReleases", _lang);
 
             SettingsTitleText.Text = AppStrings.Get("Settings.Title", _lang);
@@ -709,13 +728,20 @@ namespace RevitMCP.App
                 UpdatesStatusLabel.Text = AppStrings.Format("Updates.Available", _lang, validAvail.Version);
                 InstallUpdateBtn.Content = AppStrings.Format("Updates.InstallBtn", _lang, validAvail.Version);
                 InstallUpdateBtn.IsVisible = true;
+                SkipUpdateBtn.IsVisible = true;
                 UpdateDot.IsVisible = true;
+                SidebarUpdateBannerBtn.Content = AppStrings.Format("Updates.SidebarBadge", _lang, validAvail.Version);
+                SidebarUpdateBannerBtn.IsVisible = true;
+                _app.UpdateTrayAvailableVersion(validAvail.Version, _lang);
             }
             else
             {
                 UpdatesStatusLabel.Text = AppStrings.Get("Updates.UpToDate", _lang);
                 InstallUpdateBtn.IsVisible = false;
+                SkipUpdateBtn.IsVisible = false;
                 UpdateDot.IsVisible = false;
+                SidebarUpdateBannerBtn.IsVisible = false;
+                _app.UpdateTrayAvailableVersion(null, _lang);
             }
 
             ReleaseNotesPanel.Children.Clear();
@@ -1065,7 +1091,22 @@ namespace RevitMCP.App
 
                 if (hasUpdate)
                 {
-                    ShowSnackbar(AppStrings.Format("Updates.Available", _lang, manifest.LatestVersion));
+                    bool alreadyNotified = string.Equals(state.LastNotifiedVersion, manifest.LatestVersion, StringComparison.OrdinalIgnoreCase);
+                    bool skipped = string.Equals(state.SkippedVersion, manifest.LatestVersion, StringComparison.OrdinalIgnoreCase);
+                    if (!alreadyNotified && !skipped)
+                    {
+                        state.LastNotifiedVersion = manifest.LatestVersion;
+                        state.LastNotifiedUtc = DateTime.UtcNow;
+                        UpdateStateStore.SaveState(ctx.StateFilePath, state);
+                        UpdateNotifier.ShowToast(
+                            AppStrings.Format("Updates.ToastTitle", _lang, manifest.LatestVersion),
+                            AppStrings.Get("Updates.ToastBody", _lang));
+                    }
+
+                    if (!silentIfUpToDate)
+                    {
+                        ShowSnackbar(AppStrings.Format("Updates.Available", _lang, manifest.LatestVersion));
+                    }
                 }
                 else if (!silentIfUpToDate)
                 {
@@ -1085,6 +1126,38 @@ namespace RevitMCP.App
                 _isUpdateBusy = false;
                 CheckUpdatesBtn.IsEnabled = true;
             }
+        }
+
+        private void OnSidebarUpdateBannerClick(object? sender, RoutedEventArgs e)
+        {
+            SwitchTab("updates");
+        }
+
+        private void OnSkipUpdateClick(object? sender, RoutedEventArgs e)
+        {
+            UpdaterRuntimeContext ctx = UpdateService.ResolveContext();
+            UpdateState state = UpdateStateStore.LoadState(ctx.StateFilePath);
+            if (state.AvailableUpdate != null && !string.IsNullOrWhiteSpace(state.AvailableUpdate.Version))
+            {
+                state.SkippedVersion = state.AvailableUpdate.Version;
+                UpdateStateStore.SaveState(ctx.StateFilePath, state);
+            }
+            RefreshUpdatesPage();
+        }
+
+        private async Task RunScheduledUpdateCheckIfDueAsync()
+        {
+            try
+            {
+                UpdaterRuntimeContext ctx = UpdateService.ResolveContext();
+                UpdateState state = UpdateStateStore.LoadState(ctx.StateFilePath);
+                if (!state.AutoCheckEnabled) return;
+                if (state.LastCheckedUtc.HasValue && DateTime.UtcNow - state.LastCheckedUtc.Value < TimeSpan.FromHours(6))
+                    return;
+
+                await CheckForUpdatesAsync(silentIfUpToDate: true);
+            }
+            catch { }
         }
 
         private async void OnInstallUpdateClick(object? sender, RoutedEventArgs e)

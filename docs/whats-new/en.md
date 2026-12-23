@@ -6,6 +6,7 @@ Release highlights written for Revit architects and engineers. For technical cha
 
 - **Fixed installer hang on closing applications:** updates and reinstalls no longer stall waiting for background Revit MCP processes or the tray app to close.
 - **Automatic activity cleanup:** activity records are now cleared automatically when a project is closed, when Revit exits, or after a PC restart — no stale historical clutter.
+- **Native update notifications:** when a new version is released, Revit MCP notifies you once via a clean Windows toast, highlights it in the system tray menu and sidebar, and lets you skip a version if desired.
 
 ## [4.0.0] - 2026-12-23
 
