@@ -147,19 +147,28 @@ namespace RevitMCP.Shared.AppControl
 
                     await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
 
-                    using (server)
-                    using (var reader = new StreamReader(server, Utf8NoBom))
+                    NamedPipeServerStream accepted = server;
+                    server = null;
+                    _ = Task.Run(async () =>
                     {
-                        string? line = await reader.ReadLineAsync().ConfigureAwait(false);
-                        if (!string.IsNullOrWhiteSpace(line))
+                        try
                         {
-                            var msg = JsonSerializer.Deserialize<AppControlMessage>(line!, JsonOptions);
-                            if (msg != null)
+                            using (accepted)
+                            using (var reader = new StreamReader(accepted, Utf8NoBom))
                             {
-                                try { _onMessage(msg); } catch { }
+                                string? line = await reader.ReadLineAsync().ConfigureAwait(false);
+                                if (!string.IsNullOrWhiteSpace(line))
+                                {
+                                    var msg = JsonSerializer.Deserialize<AppControlMessage>(line!, JsonOptions);
+                                    if (msg != null)
+                                    {
+                                        try { _onMessage(msg); } catch { }
+                                    }
+                                }
                             }
                         }
-                    }
+                        catch { }
+                    }, CancellationToken.None);
                 }
                 catch (OperationCanceledException)
                 {
