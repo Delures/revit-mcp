@@ -71,6 +71,7 @@ namespace RevitMCP.App.Services
             ["Updates.ToastBody"] = ("Open Revit MCP from the system tray to view changes and install.", "Откройте Revit MCP в трее, чтобы посмотреть изменения и установить."),
             ["Updates.ToastUpdatedTitle"] = ("Revit MCP updated to v{0}", "Revit MCP обновлён до v{0}"),
             ["Updates.ToastUpdatedBody"] = ("Open Revit MCP from the system tray to see what's new.", "Откройте Revit MCP в трее, чтобы посмотреть, что нового."),
+            ["Updates.ReadyWaitingRevit"] = ("Update v{0} is downloaded and will install automatically once Revit closes.", "Обновление v{0} скачано и установится автоматически после закрытия Revit."),
             ["Updates.Downloading"] = ("Downloading v{0}... {1}%", "Загрузка v{0}... {1}%"),
             ["Updates.Verifying"] = ("Verifying SHA-256...", "Проверка SHA-256..."),
             ["Updates.WaitingRevit"] = ("Close Revit ({0} running) to start installer...", "Закройте Revit (открыто: {0}) для установки..."),
@@ -81,6 +82,7 @@ namespace RevitMCP.App.Services
             ["Updates.ShowAllHistory"] = ("Show full changelog ({0})", "Показать всю историю ({0})"),
             ["Updates.HideOlderHistory"] = ("Show recent only", "Скрыть старые версии"),
             ["Settings.AutoCheckUpdates"] = ("Check for updates automatically (Windows schedule)", "Проверять обновления автоматически (расписание Windows)"),
+            ["Settings.AutoInstallUpdates"] = ("Install updates automatically when Revit is closed", "Устанавливать обновления автоматически (когда Revit закрыт)"),
 
             ["Settings.Title"] = ("Settings", "Настройки"),
             ["Settings.Subtitle"] = ("Language, MCP tool profile, tray behavior, and cache", "Язык интерфейса, профиль инструментов MCP, трей и кэш"),

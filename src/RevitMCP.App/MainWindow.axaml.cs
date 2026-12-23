@@ -47,6 +47,10 @@ namespace RevitMCP.App
         private bool _suppressSwitchEvents;
         private bool _isUpdateBusy;
         private bool _showFullChangelog;
+        private string? _readyAutoInstallPath;
+        private string? _readyAutoInstallVersion;
+        private bool _autoInstallTriggered;
+        private DateTime? _noRevitSinceUtc;
         private List<RevitSessionInfo> _sessions = new();
         private string _lastActiveProjectsSignature = string.Empty;
 
@@ -148,6 +152,7 @@ namespace RevitMCP.App
             {
                 _selectedProjectKey = key;
                 RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
                 RenderActivityList();
             }
         }
@@ -171,6 +176,7 @@ namespace RevitMCP.App
             if (_activeTab == "activity")
             {
                 RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
                 RenderActivityList();
             }
         }
@@ -226,6 +232,7 @@ namespace RevitMCP.App
             SettingsMinimizeTrayLabel.Text = AppStrings.Get("Settings.MinimizeToTray", _lang);
             SettingsAutostartLabel.Text = AppStrings.Get("Settings.StartWithWindows", _lang);
             SettingsAutoCheckLabel.Text = AppStrings.Get("Settings.AutoCheckUpdates", _lang);
+            SettingsAutoInstallLabel.Text = AppStrings.Get("Settings.AutoInstallUpdates", _lang);
             SettingsCacheTitle.Text = AppStrings.Get("Settings.CacheTitle", _lang);
             ClearCacheBtn.Content = AppStrings.Get("Settings.CacheClear", _lang);
 
@@ -250,6 +257,7 @@ namespace RevitMCP.App
             if (removed > 0 || _activeTab == "activity")
             {
                 RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
                 RenderActivityList();
             }
         }
@@ -313,6 +321,7 @@ namespace RevitMCP.App
             }
 
             RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
 
             string sig = string.Join("|", _sessions
                 .Select(s => $"{s.ProcessId}:{ResolveProjectKey(s.ActiveDocumentKey, s.ActiveDocumentTitle)}")
@@ -386,6 +395,7 @@ namespace RevitMCP.App
             {
                 _selectedProjectKey = null;
                 RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
                 RenderActivityList();
             };
             SessionsChipsPanel.Children.Add(allBtn);
@@ -436,6 +446,7 @@ namespace RevitMCP.App
                         ? null
                         : projectKey;
                     RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
                     RenderActivityList();
                 };
                 SessionsChipsPanel.Children.Add(chipBtn);
@@ -725,7 +736,11 @@ namespace RevitMCP.App
             AvailableUpdateInfo? validAvail = GetValidAvailableUpdate(state, currentVer);
             if (validAvail != null)
             {
-                UpdatesStatusLabel.Text = AppStrings.Format("Updates.Available", _lang, validAvail.Version);
+                bool waitingForRevit = !string.IsNullOrEmpty(_readyAutoInstallPath) &&
+                                       string.Equals(_readyAutoInstallVersion, validAvail.Version, StringComparison.OrdinalIgnoreCase);
+                UpdatesStatusLabel.Text = waitingForRevit
+                    ? AppStrings.Format("Updates.ReadyWaitingRevit", _lang, validAvail.Version)
+                    : AppStrings.Format("Updates.Available", _lang, validAvail.Version);
                 InstallUpdateBtn.Content = AppStrings.Format("Updates.InstallBtn", _lang, validAvail.Version);
                 InstallUpdateBtn.IsVisible = true;
                 SkipUpdateBtn.IsVisible = true;
@@ -954,6 +969,7 @@ namespace RevitMCP.App
                 AutostartSwitch.IsChecked = IsWindowsAutostartEnabled();
                 UpdateState uState = UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory));
                 AutoCheckUpdatesSwitch.IsChecked = uState.AutoCheckEnabled;
+                AutoInstallUpdatesSwitch.IsChecked = uState.AutoInstallEnabled;
                 SettingsCacheSizeText.Text = FormatCacheStats();
             }
             finally
@@ -1006,6 +1022,7 @@ namespace RevitMCP.App
             }
 
             RefreshProjectChips();
+            TryTriggerDeferredAutoInstall();
             RenderActivityList();
         }
 
@@ -1106,6 +1123,11 @@ namespace RevitMCP.App
                     if (!silentIfUpToDate)
                     {
                         ShowSnackbar(AppStrings.Format("Updates.Available", _lang, manifest.LatestVersion));
+                    }
+
+                    if (state.AutoInstallEnabled && !skipped && state.AvailableUpdate != null)
+                    {
+                        _ = PrepareAutoInstallAsync(ctx, state.AvailableUpdate);
                     }
                 }
                 else if (!silentIfUpToDate)
@@ -1248,6 +1270,97 @@ namespace RevitMCP.App
             if (enabled) UpdateTaskRegistrar.Register(ctx);
             else UpdateTaskRegistrar.Unregister(ctx);
             ShowSnackbar(AppStrings.Get("Settings.Saved", _lang));
+        }
+
+        private void OnAutoInstallUpdatesChanged(object? sender, RoutedEventArgs e)
+        {
+            if (_suppressSwitchEvents) return;
+            bool enabled = AutoInstallUpdatesSwitch.IsChecked == true;
+            UpdaterRuntimeContext ctx = UpdateService.ResolveContext();
+            UpdateState state = UpdateStateStore.LoadState(ctx.StateFilePath);
+            state.AutoInstallEnabled = enabled;
+            UpdateStateStore.SaveState(ctx.StateFilePath, state);
+            ShowSnackbar(AppStrings.Get("Settings.Saved", _lang));
+
+            if (enabled)
+            {
+                AvailableUpdateInfo? avail = GetValidAvailableUpdate(state, ResolveAppVersion());
+                if (avail != null)
+                {
+                    _ = PrepareAutoInstallAsync(ctx, avail);
+                }
+            }
+            else
+            {
+                _readyAutoInstallPath = null;
+                _readyAutoInstallVersion = null;
+                _noRevitSinceUtc = null;
+                RefreshUpdatesPage();
+            }
+        }
+
+        private async Task PrepareAutoInstallAsync(UpdaterRuntimeContext ctx, AvailableUpdateInfo avail)
+        {
+            if (_autoInstallTriggered || string.IsNullOrWhiteSpace(avail.InstallerUrl)) return;
+            try
+            {
+                string installerPath = await UpdateService.DownloadInstallerAsync(
+                    avail,
+                    ctx.UpdatesDirectory,
+                    ResolveAppVersion(),
+                    ctx.Config.McpName,
+                    progress: null,
+                    CancellationToken.None);
+
+                _readyAutoInstallPath = installerPath;
+                _readyAutoInstallVersion = avail.Version;
+                _noRevitSinceUtc = null;
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    RefreshUpdatesPage();
+                    TryTriggerDeferredAutoInstall();
+                });
+            }
+            catch (Exception ex)
+            {
+                UpdateLog.Write(ctx.RootDirectory, $"Background auto-install download failed: {ex.Message}");
+            }
+        }
+
+        private void TryTriggerDeferredAutoInstall()
+        {
+            if (_autoInstallTriggered || string.IsNullOrEmpty(_readyAutoInstallPath) || !File.Exists(_readyAutoInstallPath))
+                return;
+
+            if (UpdateService.CountRunningRevitProcesses() > 0)
+            {
+                _noRevitSinceUtc = null;
+                return;
+            }
+
+            if (!_noRevitSinceUtc.HasValue)
+            {
+                _noRevitSinceUtc = DateTime.UtcNow;
+                return;
+            }
+
+            // Wait 5 seconds after Revit exits so we don't collide with a quick Revit restart
+            if (DateTime.UtcNow - _noRevitSinceUtc.Value < TimeSpan.FromSeconds(5))
+                return;
+
+            _autoInstallTriggered = true;
+            try
+            {
+                UpdaterRuntimeContext ctx = UpdateService.ResolveContext();
+                UpdateLog.Write(ctx.RootDirectory, $"Auto-installing verified update v{_readyAutoInstallVersion} (Revit closed).");
+                UpdateService.LaunchSilentInstaller(_readyAutoInstallPath!, ctx.RootDirectory, verySilent: true);
+                _app.ExitApplication();
+            }
+            catch (Exception ex)
+            {
+                UpdateLog.Write(McpStorageContext.RootDirectory, $"Auto-install launch failed: {ex.Message}");
+            }
         }
 
         private void OnOpenReleasesClick(object? sender, RoutedEventArgs e)

@@ -206,6 +206,11 @@
                                     <TextBlock x:Name="SettingsAutoCheckLabel" Text="Check for updates automatically (Windows schedule)" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                                     <ToggleSwitch x:Name="AutoCheckUpdatesSwitch" Grid.Column="1" OnContent="" OffContent="" IsCheckedChanged="OnAutoCheckUpdatesChanged" />
                                 </Grid>
+                                <Border Height="1" Background="{StaticResource MdOutline}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock x:Name="SettingsAutoInstallLabel" Text="Install updates automatically when Revit is closed" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
+                                    <ToggleSwitch x:Name="AutoInstallUpdatesSwitch" Grid.Column="1" OnContent="" OffContent="" IsCheckedChanged="OnAutoInstallUpdatesChanged" />
+                                </Grid>
                             </StackPanel>
                         </Border>
 
