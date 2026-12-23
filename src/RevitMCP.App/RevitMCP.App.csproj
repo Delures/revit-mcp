@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <UseRevitApi>false</UseRevitApi>
+        <UseWPF>false</UseWPF>
+        <AssemblyName>RevitMCP.App</AssemblyName>
+        <RootNamespace>RevitMCP.App</RootNamespace>
+        <ApplicationIcon>..\..\design\icons\RevitMCP.ico</ApplicationIcon>
+        <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia" Version="11.2.5" />
+        <PackageReference Include="Avalonia.Desktop" Version="11.2.5" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.5" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\RevitMCP.Shared\RevitMCP.Shared.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AvaloniaResource Include="..\..\design\icons\RevitMCP.ico" Link="Assets\RevitMCP.ico" />
+        <AvaloniaResource Include="..\RevitMCP.Plugin\Resources\icon32.png" Link="Assets\icon32.png" />
+        <AvaloniaResource Include="..\..\docs\whats-new\en.md" Link="Assets\whats-new-en.md" />
+        <AvaloniaResource Include="..\..\docs\whats-new\ru.md" Link="Assets\whats-new-ru.md" />
+    </ItemGroup>
+</Project>

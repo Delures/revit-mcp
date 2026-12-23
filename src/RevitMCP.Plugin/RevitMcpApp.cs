@@ -10,11 +10,11 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
-using RevitMCP.Localization;
+using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Core;
 using RevitMCP.Plugin.Ipc;
-using RevitMCP.Plugin.UI;
 using RevitMCP.Shared;
+using RevitMCP.Shared.AppControl;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Session;
 using RevitMCP.Shared.Updates;
@@ -58,7 +58,7 @@ namespace RevitMCP.Plugin
         private UIControlledApplication? _uiApp;
         private RevitTaskDispatcher? _taskDispatcher;
         private NamedPipeIpcServer? _pipeServer;
-        private AgentActivityDockablePane? _dockablePane;
+        private ActivityEventPublisher? _activityPublisher;
 
         private readonly object _stateLock = new object();
         private int _processId;
@@ -75,6 +75,7 @@ namespace RevitMCP.Plugin
         private volatile string? _editMode;
         private string? _activeDocTitle;
         private string? _activeDocPath;
+        private string? _activeDocKey;
         private bool _isDocOpen;
         private DateTime _lastHeartbeatUtc = DateTime.UtcNow;
 
@@ -156,21 +157,17 @@ namespace RevitMCP.Plugin
                 string uiLanguage = UpdateLanguage.ResolveLanguage(
                     UpdateStateStore.LoadState(UpdateStateStore.GetStateFilePath(McpStorageContext.RootDirectory)).PreferredLanguage);
 
-                // 2. Register Dockable Pane
-                _dockablePane = new AgentActivityDockablePane();
-                application.RegisterDockablePane(
-                    AgentActivityDockablePane.DockablePaneId,
-                    UiLocalization.Get("Loc.Pane.Title", uiLanguage),
-                    _dockablePane);
+                // 2. Activity Event Publisher (headless JSONL + live push to RevitMCP.App)
+                _activityPublisher = new ActivityEventPublisher(GetCurrentSessionInfo);
 
-                // 3. Register Ribbon Panel & Button to show Dockable Pane
+                // 3. Register Ribbon Panel & Button to open/focus RevitMCP.App
                 CreateRibbon(application, uiLanguage);
 
                 // 4. Start Named Pipe IPC Server
                 _pipeServer = new NamedPipeIpcServer(
                     _pipeName,
                     _taskDispatcher,
-                    _dockablePane,
+                    _activityPublisher,
                     GetFreshSessionInfo);
                 _pipeServer.Start();
 
@@ -205,7 +202,6 @@ namespace RevitMCP.Plugin
             {
                 _pipeServer?.Stop();
                 _idlingSignal.Set();
-                _dockablePane?.DisposeWatcher();
                 SessionRegistry.UnregisterSession(_revitVersion, _processId);
 
                 if (_uiApp != null)
@@ -246,18 +242,20 @@ namespace RevitMCP.Plugin
             var panel = application.CreateRibbonPanel(tabName, "Agent Control");
             string assemblyPath = Assembly.GetExecutingAssembly().Location;
 
-            var showPaneButton = new PushButtonData(
-                "ShowAgentActivityPane",
-                "Agent\nActivity",
+            var openAppButton = new PushButtonData(
+                "OpenRevitMcpApp",
+                "Revit\nMCP",
                 assemblyPath,
-                typeof(ShowAgentPaneCommand).FullName)
+                typeof(OpenRevitMcpAppCommand).FullName)
             {
-                ToolTip = UiLocalization.Get("Loc.Ribbon.ShowPaneToolTip", uiLanguage),
+                ToolTip = string.Equals(uiLanguage, "ru", StringComparison.OrdinalIgnoreCase)
+                    ? "Открыть настольное приложение Revit MCP (активность, AI-клиенты, обновления)"
+                    : "Open the Revit MCP desktop app (activity, AI clients, updates)",
                 LargeImage = LoadRibbonImage("icon32.png"),
                 Image = LoadRibbonImage("icon16.png")
             };
 
-            panel.AddItem(showPaneButton);
+            panel.AddItem(openAppButton);
         }
 
         private static System.Windows.Media.ImageSource? LoadRibbonImage(string fileName)
@@ -339,10 +337,10 @@ namespace RevitMCP.Plugin
         {
             _activeDocTitle = null;
             _activeDocPath = null;
+            _activeDocKey = null;
             _isDocOpen = false;
             _editMode = null;
             RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
-            _dockablePane?.UpdateUiState(_uiState, "No document open");
             UpdateSessionRegistry();
         }
 
@@ -367,7 +365,6 @@ namespace RevitMCP.Plugin
                     _lastMainWindowCacheUtc = DateTime.UtcNow;
                     RefreshMainWindowCacheOnUiThread(uiapp.MainWindowHandle);
                 }
-                _dockablePane?.Initialize(uiapp);
 
                 // Revit does not deliver ExternalEvent while an edit mode is active, but
                 // Idling still fires. Service read-only requests from here so inspection
@@ -406,20 +403,9 @@ namespace RevitMCP.Plugin
                     }
                 }
 
-                if (doc != null)
+                if (doc != null && _activeDocTitle != doc.Title)
                 {
-                    if (_activeDocTitle != doc.Title)
-                    {
-                        UpdateDocState(doc);
-                    }
-                    else
-                    {
-                        _dockablePane?.UpdateUiState(_uiState, doc.Title);
-                    }
-                }
-                else
-                {
-                    _dockablePane?.UpdateUiState(_uiState, "No document open");
+                    UpdateDocState(doc);
                 }
             }
 
@@ -435,9 +421,9 @@ namespace RevitMCP.Plugin
         {
             _activeDocTitle = doc.Title;
             _activeDocPath = doc.IsModelInCloud ? doc.GetCloudModelPath()?.GetModelGUID().ToString() : doc.PathName;
+            _activeDocKey = SyncDbHandler.ResolveDocKey(doc);
             _isDocOpen = true;
             RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
-            _dockablePane?.UpdateUiState(_uiState, _activeDocTitle);
             UpdateSessionRegistry();
         }
 
@@ -676,6 +662,7 @@ namespace RevitMCP.Plugin
                 MainWindowTitle = mainWindowTitle,
                 ActiveDocumentPath = _activeDocPath,
                 ActiveDocumentTitle = _activeDocTitle,
+                ActiveDocumentKey = _activeDocKey,
                 IsDocumentOpen = _isDocOpen,
                 UiState = uiState,
                 BusyReason = busyReason,
@@ -688,24 +675,40 @@ namespace RevitMCP.Plugin
     }
 
     [Autodesk.Revit.Attributes.Transaction(Autodesk.Revit.Attributes.TransactionMode.Manual)]
-    public class ShowAgentPaneCommand : IExternalCommand
+    public class OpenRevitMcpAppCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             try
             {
-                var pane = commandData.Application.GetDockablePane(AgentActivityDockablePane.DockablePaneId);
-                if (pane != null)
+                int currentPid = Process.GetCurrentProcess().Id;
+                bool signaled = AppControlPipe.TrySend(new AppControlMessage
                 {
-                    if (pane.IsShown())
-                    {
-                        pane.Hide();
-                    }
-                    else
-                    {
-                        pane.Show();
-                    }
+                    Command = AppControlCommands.Show,
+                    Tab = "activity",
+                    ProcessId = currentPid
+                }, timeoutMs: 150);
+
+                if (signaled)
+                {
+                    return Result.Succeeded;
                 }
+
+                string appExe = UpdateStateStore.GetAppExePath(McpStorageContext.RootDirectory);
+                if (File.Exists(appExe))
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = appExe,
+                        Arguments = $"--show --tab activity --pid {currentPid}",
+                        UseShellExecute = true
+                    });
+                    return Result.Succeeded;
+                }
+
+                TaskDialog.Show(
+                    "Revit MCP",
+                    $"Revit MCP desktop app was not found at:\n{appExe}\n\nInstall or update Revit MCP using the official installer.");
                 return Result.Succeeded;
             }
             catch (Exception ex)

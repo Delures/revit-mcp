@@ -2,6 +2,24 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [4.0.0] - 2026-12-23
+
+### Added
+- **Standalone Revit MCP Desktop App (`RevitMCP.App`, Avalonia 11 + Material Design 3)** — replaces both the in-Revit `AgentActivityDockablePane` and `RevitMCP.Updater` with a modern, independent `.NET 8` desktop & system tray application (`TrayIcon` + single-instance `AppControlPipe`). Works without Revit running, launches automatically in the system tray, and can be raised from the Revit ribbon button.
+  - **Activity & Project Filter:** cross-process `activity.jsonl` feed (`ActivityFeedStore`) with live push via `RevitMCP-App-Control`, project-level filtering by canonical `DocumentKey` (showing chips only for projects with activity), smart `Clear project` / `Clear all`, active Revit status tooltip, and IPC-powered `Select in Revit (N)` (enabled only when the matching project is currently active in Revit).
+  - **One-click AI Apps setup (#5):** `AiClientConfigRegistrar` with auto-detection (`Connected` / `Not connected` / `Not installed`) and safe `.revitmcp.bak` config patching for 10 popular AI clients: Claude Desktop, Claude Code, Cursor, Antigravity, Windsurf, Gemini CLI, VS Code (Copilot), OpenCode, Codex (OpenAI), and DSH — available both in the Desktop App and via `RevitMCP.Cli connect`.
+  - **Built-in Updates & Changelog:** real manifest check, download progress, SHA-256 verification, Revit-close wait, Windows Task Scheduler auto-checks, and embedded RU/EN release notes history sorted by `SemVersion`.
+  - **Settings:** instant RU/EN language switching, `Code` / `Full` MCP tool profile switcher, tray & Windows autostart toggles, and temporary cache cleanup.
+- **Direct CLI Tool Mode (#1)** — `RevitMCP.Cli` now supports direct subcommands without starting the MCP stdio server or loading all tool schemas into context: `RevitMCP.Cli tools [--json]`, `RevitMCP.Cli <tool-name> --help` (both `snake_case` and `kebab-case`), `RevitMCP.Cli <tool-name> [--param val | --json '<obj>'|@file|-] [--raw]`, and `RevitMCP.Cli connect [--list | <client> | --all]`.
+
+### Changed
+- **Headless `RevitMCP.Plugin`** — removed `AgentActivityDockablePane` and all in-Revit WPF/XAML localization overhead. The plugin now publishes activity via `ActivityEventPublisher` and exposes a single ribbon button (`OpenRevitMcpAppCommand`) that focuses or launches `RevitMCP.App`.
+- **Installer & CI** — updated `build-installer.ps1`, `installer/RevitMCP.iss` (now checks for `.NET 8 Runtime`, installs `RevitMCP.App` to `bin\app`, enables tray autostart by default, and opens the AI Apps tab after interactive setup), and `.github/workflows/ci.yml`. Removed the legacy `RevitMCP.Updater` project.
+- **Case-insensitive IPC parameter deserialization** — `IpcRequestHelper.TryParseParams` now uses `PropertyNameCaseInsensitive = true`.
+
+### Tests
+- Added `CliToolRunnerTests`, `AiClientConfigRegistrarTests`, and `ActivityAndAppControlTests`.
+
 ## [3.0.2] - 2026-12-23
 
 ### Fixed

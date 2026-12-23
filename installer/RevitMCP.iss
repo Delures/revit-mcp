@@ -1,6 +1,6 @@
 ; Inno Setup Script for RevitMCP and forks (e.g. BimCore)
 ; Can be parametrized via ISCC command line:
-; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=3.0.2 installer\RevitMCP.iss
+; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=4.0.0 installer\RevitMCP.iss
 
 #ifndef McpName
   #define McpName "RevitMCP"
@@ -11,7 +11,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "3.0.2"
+  #define AppVersion "4.0.0"
 #endif
 
 #ifndef AppPublisher
@@ -46,7 +46,7 @@ RestartApplications=no
 WizardStyle=modern
 UninstallDisplayName={#McpTitle}
 SetupIconFile=..\design\icons\RevitMCP.ico
-UninstallDisplayIcon={app}\bin\updater\RevitMCP.Updater.exe
+UninstallDisplayIcon={app}\bin\app\RevitMCP.App.exe
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -55,8 +55,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 ; CLI application binaries
 Source: "{#DistDir}\bin\cli\*"; DestDir: "{app}\bin\cli"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; Standalone auto-updater client
-Source: "{#DistDir}\bin\updater\*"; DestDir: "{app}\bin\updater"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; Standalone Desktop App (Activity Monitor, AI Apps setup, Auto-Updater)
+Source: "{#DistDir}\bin\app\*"; DestDir: "{app}\bin\app"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 ; Revit Plugins for all built versions
 Source: "{#DistDir}\bin\2019\*"; DestDir: "{app}\bin\2019"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
@@ -70,16 +70,22 @@ Source: "{#DistDir}\bin\2026\*"; DestDir: "{app}\bin\2026"; Flags: ignoreversion
 Source: "{#DistDir}\bin\2027\*"; DestDir: "{app}\bin\2027"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
-; Start-menu updater: works without Revit; waits for Revit to close only when an install is requested.
-Name: "{group}\{#McpTitle} Updater"; Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--manual"; WorkingDir: "{app}\bin\updater"; Comment: "Check for updates and install them without starting Revit"; Flags: createonlyiffileexists
+; Start-menu shortcut for the standalone Revit MCP Desktop App
+Name: "{group}\{#McpTitle}"; Filename: "{app}\bin\app\RevitMCP.App.exe"; Parameters: "--show"; WorkingDir: "{app}\bin\app"; Comment: "Open Revit MCP (Activity monitor, AI apps setup, and updates)"; Flags: createonlyiffileexists
+
+[Registry]
+; Start Revit MCP in the system tray when Windows starts (can be toggled in Settings)
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#McpName}"; ValueData: """{app}\bin\app\RevitMCP.App.exe"" --tray"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--post-install"; Flags: nowait runhidden skipifdoesntexist; Check: WizardSilent
+Filename: "{app}\bin\app\RevitMCP.App.exe"; Parameters: "--post-install"; Flags: nowait runhidden skipifdoesntexist; Check: WizardSilent
 ; Register the per-user Task Scheduler check (works without Revit, no elevation).
-Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--register-task"; Flags: nowait runhidden skipifdoesntexist
+Filename: "{app}\bin\app\RevitMCP.App.exe"; Parameters: "--register-task"; Flags: nowait runhidden skipifdoesntexist
+; Launch Revit MCP after interactive install so user can connect AI apps right away
+Filename: "{app}\bin\app\RevitMCP.App.exe"; Parameters: "--show --tab clients"; Flags: nowait postinstall skipifsilent skipifdoesntexist; Description: "Запустить {#McpTitle}"
 
 [UninstallRun]
-Filename: "{app}\bin\updater\RevitMCP.Updater.exe"; Parameters: "--unregister-task"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "UnregisterUpdateTask"
+Filename: "{app}\bin\app\RevitMCP.App.exe"; Parameters: "--unregister-task"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "UnregisterUpdateTask"
 
 [Code]
 
@@ -141,14 +147,47 @@ begin
   end;
 end;
 
+// Check whether .NET 8 Runtime (x64) is installed
+function IsDotNet8RuntimeInstalled(): Boolean;
+var
+  FindRec: TFindRec;
+  DotNetDir: string;
+begin
+  Result := False;
+  DotNetDir := ExpandConstant('{pf64}\dotnet\shared\Microsoft.NETCore.App');
+  if FindFirst(DotNetDir + '\8.*', FindRec) then
+  begin
+    try
+      Result := True;
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
 // Pre-install checks and preparation
 function InitializeSetup(): Boolean;
+var
+  ErrorCode: Integer;
 begin
   Result := True;
 
-  // Kill background server CLI and updater processes so they do not lock the files
+  if (not WizardSilent()) and (not IsDotNet8RuntimeInstalled()) then
+  begin
+    if MsgBox('Revit MCP requires Microsoft .NET 8 Runtime (x64), which was not found on this computer.' + #13#10#13#10 +
+              'Click Yes to open the official Microsoft download page now (recommended), or No to continue installation anyway.',
+              mbConfirmation, MB_YESNO or MB_DEFBUTTON1) = IDYES then
+    begin
+      ShellExec('open', 'https://dotnet.microsoft.com/en-us/download/dotnet/8.0', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+      Result := False;
+      Exit;
+    end;
+  end;
+
+  // Kill background server CLI, desktop app, and legacy updater processes so they do not lock files
   KillProcess('{#McpName}.Cli.exe');
   KillProcess('RevitMCP.Cli.exe');
+  KillProcess('RevitMCP.App.exe');
   KillProcess('RevitMCP.Updater.exe');
 
   // If Revit is running: abort immediately in silent mode to avoid an infinite prompt loop,
@@ -179,9 +218,10 @@ function InitializeUninstall(): Boolean;
 begin
   Result := True;
 
-  // Kill background CLI and updater processes
+  // Kill background CLI, desktop app, and legacy updater processes
   KillProcess('{#McpName}.Cli.exe');
   KillProcess('RevitMCP.Cli.exe');
+  KillProcess('RevitMCP.App.exe');
   KillProcess('RevitMCP.Updater.exe');
 
   // If Revit is running, ask the user to close it
@@ -274,6 +314,10 @@ begin
   end
   else if CurStep = ssPostInstall then
   begin
+    // Clean up legacy RevitMCP.Updater files & Start Menu shortcut when upgrading from <= 3.0.2
+    DelTree(ExpandConstant('{app}\bin\updater'), True, True, True);
+    DeleteFile(ExpandConstant('{group}\{#McpTitle} Updater.lnk'));
+
     Years[0] := '2019';
     Years[1] := '2020';
     Years[2] := '2021';

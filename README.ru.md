@@ -171,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 3.0.2
+.\build-installer.ps1 -AppVersion 4.0.0
 ```
 
 ### Поддерживаемые версии Revit
@@ -204,9 +204,9 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 ├── docs/
 └── src/
     ├── RevitMCP.Shared/       # JSON-RPC, NDJSON IPC, DTO, движок Roslyn
-    ├── RevitMCP.Plugin/       # Плагин Revit: панель активности, Named Pipe сервер, операции в модели
-    ├── RevitMCP.Cli/          # MCP stdio-сервер
-    └── RevitMCP.Updater/      # Отдельный тонкий клиент автообновлений (net48 WPF)
+    ├── RevitMCP.Plugin/       # Headless-плагин Revit: Named Pipe сервер, операции в модели, кнопка запуска приложения
+    ├── RevitMCP.Cli/          # MCP stdio-сервер + прямой CLI-режим инструментов
+    └── RevitMCP.App/          # Настольное приложение в трее (Avalonia 11): активность, AI-клиенты, обновления, настройки
 ```
 
 ## Структура хранения данных
@@ -216,7 +216,8 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 | `%APPDATA%\Autodesk\Revit\Addins\<year>\RevitMCP.addin` | Единственный файл в папке Revit |
 | `%LocalAppData%\RevitMCP\bin\<year>\` | Сборки плагина |
 | `%LocalAppData%\RevitMCP\bin\cli\` | `RevitMCP.Cli.exe` |
-| `%LocalAppData%\RevitMCP\bin\updater\` | `RevitMCP.Updater.exe` и `update-config.json` |
+| `%LocalAppData%\RevitMCP\bin\app\` | `RevitMCP.App.exe` и `update-config.json` |
+| `%LocalAppData%\RevitMCP\activity.jsonl` | Межпроцессная история активности агента |
 | `%LocalAppData%\RevitMCP\knowledge\` | База знаний агента (Markdown) |
 | `%LocalAppData%\RevitMCP\sessions\` | Файлы активных сессий Revit |
 | `%LocalAppData%\RevitMCP\update-state.json` | Кэш проверки обновлений, язык и история установленных версий |
@@ -235,6 +236,13 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
+
+## Политика подписи кода (Code Signing Policy)
+
+Бесплатная подпись кода предоставляется [SignPath.io](https://about.signpath.io/), сертификат — [SignPath Foundation](https://signpath.org/) (заявка на подключении).
+
+- **Разработчики и ревьюеры:** мейнтейнеры репозитория [Delures/revit-mcp](https://github.com/Delures/revit-mcp).
+- **Приватность:** приложение не передаёт никакие данные по сети без явного запроса пользователя (проверка обновлений на GitHub Releases или работа с выбранным пользователем AI-клиентом).
 
 ## Лицензия
 

@@ -92,17 +92,15 @@ if (-not $SkipBuild) {
         exit 1
     }
 
-    # 4. Build Auto-Updater (net48 WPF thin client)
-    Write-Host "`n[2/4] Building Auto-Updater..." -ForegroundColor Yellow
-    $updaterProj = Join-Path $scriptRoot "src\RevitMCP.Updater\RevitMCP.Updater.csproj"
-    $updaterOut = Join-Path $distDir "bin\updater"
-    dotnet build $updaterProj -c Release --nologo -v q -p:Version=$AppVersion
+    # 4. Publish Desktop App (.NET 8 Avalonia 11: Activity Monitor + AI Apps + Updater)
+    Write-Host "`n[2/4] Publishing Desktop App..." -ForegroundColor Yellow
+    $appProj = Join-Path $scriptRoot "src\RevitMCP.App\RevitMCP.App.csproj"
+    $appOut = Join-Path $distDir "bin\app"
+    dotnet publish $appProj -c Release -o $appOut --nologo -v q -p:Version=$AppVersion
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "Failed to build Auto-Updater"
+        Write-Error "Failed to publish Desktop App"
         exit 1
     }
-    New-Item -ItemType Directory -Path $updaterOut -Force | Out-Null
-    Copy-Item -Path "$scriptRoot\src\RevitMCP.Updater\bin\Release\*" -Destination $updaterOut -Recurse -Force
 
     # 5. Build Plugins for each Revit version
     Write-Host "`n[3/4] Building Revit Plugins..." -ForegroundColor Yellow
@@ -128,12 +126,12 @@ if (-not $SkipBuild) {
     }
 }
 
-# Ensure update-config.json is present next to the updater binaries even when -SkipBuild is passed
+# Ensure update-config.json is present next to the app binaries even when -SkipBuild is passed
 $manifestScript = Join-Path $scriptRoot "scripts\generate-update-manifest.ps1"
 $whatsNewDir = Join-Path $scriptRoot "docs\whats-new"
-$updaterOutDir = Join-Path $distDir "bin\updater"
-if ((Test-Path $manifestScript) -and (Test-Path $updaterOutDir)) {
-    $configOut = Join-Path $updaterOutDir "update-config.json"
+$appOutDir = Join-Path $distDir "bin\app"
+if ((Test-Path $manifestScript) -and (Test-Path $appOutDir)) {
+    $configOut = Join-Path $appOutDir "update-config.json"
     & $manifestScript `
         -AppVersion $AppVersion `
         -ChangelogPath (Join-Path $scriptRoot "CHANGELOG.md") `

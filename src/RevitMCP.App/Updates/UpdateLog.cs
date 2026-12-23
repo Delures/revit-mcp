@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace RevitMCP.Updater
+namespace RevitMCP.App.Updates
 {
     internal static class UpdateLog
     {
@@ -19,7 +19,7 @@ namespace RevitMCP.Updater
             }
             catch
             {
-                // Logging must never break the updater.
+                // Logging must never break the app.
             }
         }
     }

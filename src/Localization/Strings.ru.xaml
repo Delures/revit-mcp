@@ -12,7 +12,22 @@
     <sys:String x:Key="Loc.Pane.Title">Активность агента Revit MCP</sys:String>
     <sys:String x:Key="Loc.Ribbon.ShowPaneToolTip">Открыть панель активности агента Revit MCP</sys:String>
     <sys:String x:Key="Loc.Pane.Clear">Очистить</sys:String>
+    <sys:String x:Key="Loc.Pane.ConnectAi">AI-клиенты</sys:String>
+    <sys:String x:Key="Loc.Pane.ConnectAiToolTip">Подключить установленные AI-приложения к Revit MCP</sys:String>
     <sys:String x:Key="Loc.Pane.VersionToolTip">Обновления и список изменений</sys:String>
+
+    <!-- Connect AI Apps Panel -->
+    <sys:String x:Key="Loc.Connect.Header">Подключение AI-приложений</sys:String>
+    <sys:String x:Key="Loc.Connect.Refresh">Обновить</sys:String>
+    <sys:String x:Key="Loc.Connect.StatusConnected">Подключено</sys:String>
+    <sys:String x:Key="Loc.Connect.StatusNotConnected">Не подключено</sys:String>
+    <sys:String x:Key="Loc.Connect.StatusNotInstalled">Не установлено</sys:String>
+    <sys:String x:Key="Loc.Connect.ConnectButton">Подключить</sys:String>
+    <sys:String x:Key="Loc.Connect.DisconnectButton">Отключить</sys:String>
+    <sys:String x:Key="Loc.Connect.RestartHint">После подключения перезапустите AI-приложение, чтобы оно подхватило Revit MCP.</sys:String>
+    <sys:String x:Key="Loc.Connect.ConnectedMessageFormat">Подключено: {0}. Перезапустите приложение.</sys:String>
+    <sys:String x:Key="Loc.Connect.DisconnectedMessageFormat">Отключено: {0}. Перезапустите приложение.</sys:String>
+    <sys:String x:Key="Loc.Connect.ErrorFormat">Ошибка настройки {0}: {1}</sys:String>
 
     <!-- Status Bar -->
     <sys:String x:Key="Loc.State.Ready">Готов</sys:String>

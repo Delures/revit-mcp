@@ -2,6 +2,13 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [4.0.0] - 2026-12-23
+
+- **New standalone Revit MCP Desktop App (Material Design 3 + System Tray):** replaces both the old Revit dockable pane and the separate updater window. Runs independently in the system tray, opens instantly from the Revit ribbon button, and keeps the Revit plugin completely lightweight and lag-free.
+- **One-click setup for 10 AI apps (#5):** automatically detects and connects Claude Desktop, Claude Code, Cursor, Antigravity, Windsurf, Gemini CLI, VS Code (Copilot), OpenCode, Codex, and DSH with automatic `.revitmcp.bak` backups.
+- **Project-based Activity Monitor:** filter agent actions by Revit project (`DocumentKey`), clear history per project, inspect errors, and highlight affected elements in Revit with one click.
+- **Direct CLI mode to save tokens (#1):** call any tool straight from the terminal (`RevitMCP.Cli tools`, `RevitMCP.Cli query-elements --help`, `RevitMCP.Cli connect --list`) without loading full MCP schemas into context.
+
 ## [3.0.2] - 2026-12-23
 
 - **Zero-overhead idle Revit (#35):** stopped the plugin's `Idling` handler from repeatedly redrawing the status bar and keeping Revit awake at high CPU while idle; readiness is now checked on demand via a lightweight window wake probe when an MCP request arrives.

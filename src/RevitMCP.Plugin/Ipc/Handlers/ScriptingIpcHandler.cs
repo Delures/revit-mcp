@@ -46,7 +46,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
             string summary = HumanFriendlyNaming.ResolveActivitySummary(scriptReq.ActionSummary, null, "execute_csharp");
             if (scriptReq.DryRun) summary += " (dry run, rolled back)";
 
-            string activityId = _context.DockablePane?.BeginActivity(agentName, summary) ?? string.Empty;
+            string activityId = _context.ActivityPublisher?.BeginActivity(agentName, summary, "execute_csharp") ?? string.Empty;
 
             try
             {
@@ -118,7 +118,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     ReturnValue = resultObj
                 };
 
-                _context.DockablePane?.CompleteActivity(
+                _context.ActivityPublisher?.CompleteActivity(
                     activityId,
                     scriptResult.Success ? "Success" : "Error",
                     scriptResult.ExecutionTimeMs,
@@ -131,7 +131,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
             }
             catch (RevitUiBusyException ex)
             {
-                _context.DockablePane?.CompleteActivity(activityId, "Error", 0, null, ex.Message);
+                _context.ActivityPublisher?.CompleteActivity(activityId, "Error", 0, null, ex.Message);
                 AuditLogger.LogAction(agentName, summary, false, 0, ex.Message);
 
                 return JsonRpcResponse.CreateError(
@@ -141,13 +141,13 @@ namespace RevitMCP.Plugin.Ipc.Handlers
             }
             catch (OperationCanceledException)
             {
-                _context.DockablePane?.CompleteActivity(activityId, "Error", 0, null, "Canceled");
+                _context.ActivityPublisher?.CompleteActivity(activityId, "Error", 0, null, "Canceled");
                 AuditLogger.LogAction(agentName, summary, false, 0, "Canceled");
                 throw;
             }
             catch (Exception ex)
             {
-                _context.DockablePane?.CompleteActivity(activityId, "Error", 0, null, ex.Message);
+                _context.ActivityPublisher?.CompleteActivity(activityId, "Error", 0, null, ex.Message);
                 AuditLogger.LogAction(agentName, summary, false, 0, ex.Message);
 
                 return JsonRpcResponse.CreateError(

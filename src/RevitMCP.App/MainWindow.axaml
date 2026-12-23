@@ -1,0 +1,234 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RevitMCP.App.MainWindow"
+        Title="Revit MCP"
+        Icon="avares://RevitMCP.App/Assets/RevitMCP.ico"
+        Width="940" Height="640"
+        MinWidth="740" MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource MdSurface}"
+        Foreground="{StaticResource MdOnSurface}">
+
+    <Grid ColumnDefinitions="210,*">
+        <!-- Left MD3 Navigation Drawer -->
+        <Border Grid.Column="0"
+                Background="{StaticResource MdSurfaceLow}"
+                BorderBrush="{StaticResource MdOutline}"
+                BorderThickness="0,0,1,0"
+                Padding="14,18">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Brand Header -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="8,2,8,22">
+                    <Image Source="avares://RevitMCP.App/Assets/icon32.png" Width="26" Height="26" VerticalAlignment="Center" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Revit MCP" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource MdOnSurface}" />
+                        <TextBlock x:Name="SidebarVersionText" Text="v3.0.2" FontSize="11" Foreground="{StaticResource MdOnSurfaceMuted}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Navigation Items -->
+                <StackPanel Grid.Row="1" Spacing="4">
+                    <Button x:Name="NavActivityBtn" Classes="nav-item active" Click="OnNavClick" Tag="activity">
+                        <TextBlock x:Name="NavActivityText" Text="Activity" />
+                    </Button>
+                    <Button x:Name="NavClientsBtn" Classes="nav-item" Click="OnNavClick" Tag="clients">
+                        <TextBlock x:Name="NavClientsText" Text="AI Apps" />
+                    </Button>
+                    <Button x:Name="NavUpdatesBtn" Classes="nav-item" Click="OnNavClick" Tag="updates">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock x:Name="NavUpdatesText" Text="Updates" VerticalAlignment="Center" />
+                            <Ellipse x:Name="UpdateDot" Grid.Column="1" Width="7" Height="7" Fill="{StaticResource MdSuccess}" IsVisible="False" VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NavSettingsBtn" Classes="nav-item" Click="OnNavClick" Tag="settings">
+                        <TextBlock x:Name="NavSettingsText" Text="Settings" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Bottom Revit Status Pill -->
+                <Border x:Name="SidebarRevitStatusBorder"
+                        Grid.Row="2"
+                        Background="{StaticResource MdSurfaceCard}"
+                        BorderBrush="{StaticResource MdOutline}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="12,10">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Ellipse x:Name="SidebarRevitDot" Width="8" Height="8" Fill="{StaticResource MdOnSurfaceMuted}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SidebarRevitStatusText" Text="No Revit running" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Right Main Content Area -->
+        <Grid Grid.Column="1" RowDefinitions="*,Auto">
+            <!-- PAGE 1: ACTIVITY -->
+            <Grid x:Name="PageActivity" Grid.Row="0" RowDefinitions="Auto,Auto,Auto,*" Margin="28,24,28,16">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock x:Name="ActivityTitleText" Text="Activity" FontSize="22" FontWeight="SemiBold" />
+                        <TextBlock x:Name="ActivitySubtitleText" Text="Live agent actions across all open Revit windows" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" Margin="0,3,0,0" />
+                    </StackPanel>
+                    <Button x:Name="ClearActivityBtn" Grid.Column="1" Classes="md-outlined" Content="Clear" VerticalAlignment="Center" Click="OnClearActivityClick" />
+                </Grid>
+
+                <!-- Active Revit Session Filter Chips -->
+                <WrapPanel x:Name="SessionsChipsPanel" Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12" />
+
+                <!-- Status Filter Chips -->
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,14">
+                    <Button x:Name="FilterAllBtn" Classes="md-chip selected" Content="All" Tag="all" Click="OnActivityFilterClick" />
+                    <Button x:Name="FilterRunningBtn" Classes="md-chip" Content="Running" Tag="running" Click="OnActivityFilterClick" />
+                    <Button x:Name="FilterErrorsBtn" Classes="md-chip" Content="Errors" Tag="errors" Click="OnActivityFilterClick" />
+                </StackPanel>
+
+                <!-- Activity Feed -->
+                <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="10">
+                        <Border x:Name="ActivityEmptyCard" Classes="md-card" IsVisible="False">
+                            <TextBlock x:Name="ActivityEmptyText" Text="No agent activity yet." Foreground="{StaticResource MdOnSurfaceMuted}" FontSize="13" TextWrapping="Wrap" />
+                        </Border>
+                        <StackPanel x:Name="ActivityListPanel" Spacing="10" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- PAGE 2: AI CLIENTS -->
+            <Grid x:Name="PageClients" Grid.Row="0" RowDefinitions="Auto,*" Margin="28,24,28,16" IsVisible="False">
+                <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,18">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="ClientsTitleText" Text="AI Apps" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="RefreshClientsBtn" Classes="md-outlined" Content="Refresh" Click="OnRefreshClientsClick" />
+                            <Button x:Name="ConnectDetectedBtn" Classes="md-filled" Content="Connect detected" Click="OnConnectDetectedClick" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="ClientsSubtitleText" Text="One-click MCP setup for installed AI clients" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <UniformGrid x:Name="ClientsGridPanel" Columns="2" Margin="0,0,6,8" />
+                </ScrollViewer>
+            </Grid>
+
+            <!-- PAGE 3: UPDATES -->
+            <Grid x:Name="PageUpdates" Grid.Row="0" RowDefinitions="Auto,*" Margin="28,24,28,16" IsVisible="False">
+                <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                    <TextBlock x:Name="UpdatesTitleText" Text="Updates" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock x:Name="UpdatesSubtitleText" Text="Installed version, automatic checks, and release notes" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" Margin="0,3,0,0" />
+                </StackPanel>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="14" Margin="0,0,6,8">
+                        <Border Classes="md-card">
+                            <StackPanel Spacing="12">
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Name="UpdatesVersionLabel" Text="Installed version: v3.0.2" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="UpdatesStatusLabel" Text="You are running the latest known build." FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button x:Name="InstallUpdateBtn" Classes="md-filled" Content="Update" IsVisible="False" Click="OnInstallUpdateClick" Margin="0,0,8,4" />
+                                    <Button x:Name="CheckUpdatesBtn" Classes="md-tonal" Content="Check for updates" Click="OnCheckUpdatesClick" Margin="0,0,8,4" />
+                                    <Button x:Name="OpenReleasesBtn" Classes="md-outlined" Content="Open GitHub Releases" Click="OnOpenReleasesClick" Margin="0,0,8,4" />
+                                </WrapPanel>
+
+                                <StackPanel x:Name="UpdateProgressPanel" Spacing="6" IsVisible="False">
+                                    <TextBlock x:Name="UpdateProgressText" FontSize="12" Foreground="{StaticResource MdPrimary}" />
+                                    <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Height="6" Foreground="{StaticResource MdPrimary}" Background="{StaticResource MdSurfaceHigh}" CornerRadius="3" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel x:Name="ReleaseNotesPanel" Spacing="10" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- PAGE 4: SETTINGS -->
+            <Grid x:Name="PageSettings" Grid.Row="0" RowDefinitions="Auto,*" Margin="28,24,28,16" IsVisible="False">
+                <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                    <TextBlock x:Name="SettingsTitleText" Text="Settings" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock x:Name="SettingsSubtitleText" Text="Language, MCP tool profile, tray behavior, and cache" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" Margin="0,3,0,0" />
+                </StackPanel>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="12" Margin="0,0,6,8">
+                        <!-- Language -->
+                        <Border Classes="md-card">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock x:Name="SettingsLangLabel" Text="Language" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="LangRuBtn" Classes="md-segment" Content="Русский" Tag="ru" Click="OnLanguageSegmentClick" />
+                                    <Button x:Name="LangEnBtn" Classes="md-segment" Content="English" Tag="en" Click="OnLanguageSegmentClick" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Tool Profile -->
+                        <Border Classes="md-card">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Spacing="4" Margin="0,0,16,0">
+                                    <TextBlock x:Name="SettingsProfileLabel" Text="MCP Tool Profile" FontSize="14" FontWeight="Medium" />
+                                    <TextBlock x:Name="SettingsProfileDesc" Text="" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button x:Name="ProfileCodeBtn" Classes="md-segment" Content="Code" Tag="code" Click="OnProfileSegmentClick" />
+                                    <Button x:Name="ProfileFullBtn" Classes="md-segment" Content="Full" Tag="full" Click="OnProfileSegmentClick" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Tray & Autostart -->
+                        <Border Classes="md-card">
+                            <StackPanel Spacing="14">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock x:Name="SettingsMinimizeTrayLabel" Text="Minimize to system tray when closing window" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
+                                    <ToggleSwitch x:Name="MinimizeToTraySwitch" Grid.Column="1" IsChecked="True" OnContent="" OffContent="" IsCheckedChanged="OnTrayBehaviorChanged" />
+                                </Grid>
+                                <Border Height="1" Background="{StaticResource MdOutline}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock x:Name="SettingsAutostartLabel" Text="Start in system tray when Windows starts" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
+                                    <ToggleSwitch x:Name="AutostartSwitch" Grid.Column="1" OnContent="" OffContent="" IsCheckedChanged="OnAutostartChanged" />
+                                </Grid>
+                                <Border Height="1" Background="{StaticResource MdOutline}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock x:Name="SettingsAutoCheckLabel" Text="Check for updates automatically (Windows schedule)" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
+                                    <ToggleSwitch x:Name="AutoCheckUpdatesSwitch" Grid.Column="1" OnContent="" OffContent="" IsCheckedChanged="OnAutoCheckUpdatesChanged" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Cache Maintenance -->
+                        <Border Classes="md-card">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Spacing="3" Margin="0,0,16,0">
+                                    <TextBlock x:Name="SettingsCacheTitle" Text="Temporary cache (model.db, scripts, outputs)" FontSize="14" FontWeight="Medium" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="SettingsCacheSizeText" Text="0 MB" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" />
+                                </StackPanel>
+                                <Button x:Name="ClearCacheBtn" Grid.Column="1" Classes="md-outlined" Content="Clear cache" VerticalAlignment="Center" Click="OnClearCacheClick" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- MD3 Snackbar -->
+            <Border x:Name="SnackbarBorder"
+                    Grid.Row="1"
+                    Background="{StaticResource MdSurfaceHigh}"
+                    BorderBrush="{StaticResource MdOutline}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="16,10"
+                    Margin="28,0,28,16"
+                    IsVisible="False">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="SnackbarText" FontSize="12" Foreground="{StaticResource MdOnSurface}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Classes="md-outlined" Content="OK" Padding="10,4" Margin="12,0,0,0" Click="OnDismissSnackbarClick" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
