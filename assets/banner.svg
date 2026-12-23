@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" fill="none">
+  <title>DraftCode Revit MCP Banner</title>
+
+  <!-- Deep Navy base -->
+  <rect width="1280" height="640" fill="#111725" />
+
+  <!-- Subtle architectural blueprint accent lines -->
+  <g stroke="#1E293B" stroke-width="1">
+    <line x1="0" y1="160" x2="1280" y2="160" />
+    <line x1="0" y1="320" x2="1280" y2="320" />
+    <line x1="0" y1="480" x2="1280" y2="480" />
+    <line x1="450" y1="0" x2="450" y2="640" />
+    <line x1="865" y1="0" x2="865" y2="640" />
+  </g>
+
+  <!-- Subtle outer frame -->
+  <rect x="24" y="24" width="1232" height="592" rx="24" stroke="#26324A" stroke-width="1.5" fill="none" />
+
+  <!-- Top accent bar -->
+  <rect x="490" y="160" width="56" height="4" rx="2" fill="#02DDF9" />
+  <rect x="554" y="160" width="24" height="4" rx="2" fill="#FE6505" />
+
+  <!-- Left: DraftCode Mark -->
+  <g transform="translate(86, 130) scale(0.63)">
+    <path
+      d="M 171 114 H 290.5 A 215.5 215.5 0 0 1 290.5 545 H 171 V 466 H 290.5 A 136.5 136.5 0 0 0 290.5 193 H 171 Z"
+      fill="#FE6505"
+    />
+    <path
+      d="M 60 114 H 172 V 545 H 60 A 14 14 0 0 1 46 531 V 480 A 14 14 0 0 1 60 466 H 85 A 8 8 0 0 0 93 458 V 201 A 8 8 0 0 0 85 193 H 60 A 14 14 0 0 1 46 179 V 128 A 14 14 0 0 1 60 114 Z"
+      fill="#02DDF9"
+    />
+    <path
+      d="M 294 247 H 338 A 10 10 0 0 1 345 264 L 281 329.5 L 345 395 A 10 10 0 0 1 338 412 H 294 A 12 12 0 0 1 285.5 408.5 L 214.5 337.5 A 11.3 11.3 0 0 1 214.5 321.5 L 285.5 250.5 A 12 12 0 0 1 294 247 Z"
+      fill="#FFFFFF"
+    />
+    <g>
+      <polygon points="490,56 555,93.5 555,168.5 490,206 425,168.5 425,93.5" fill="#FE6505" />
+      <polygon points="490,56 555,93.5 490,131 425,93.5" fill="#FF8838" />
+      <polygon points="425,93.5 490,131 490,206 425,168.5" fill="#FE6505" />
+      <polygon points="490,131 555,93.5 555,168.5 490,206" fill="#D75309" />
+    </g>
+  </g>
+
+  <!-- Right: Brand + Product Title + Subtitle + Feature Pills -->
+  <g transform="translate(490, 0)">
+    <!-- Brand kicker -->
+    <text x="0" y="218" fill="#02DDF9" font-family="'Montserrat', 'Inter', 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="700" letter-spacing="3.5">DRAFTCODE</text>
+
+    <!-- Main Product Title -->
+    <text x="0" y="302" fill="#FFFFFF" font-family="'Montserrat', 'Inter', 'Segoe UI', Arial, sans-serif" font-size="88" font-weight="700" letter-spacing="-2">Revit MCP</text>
+
+    <!-- Subtitle -->
+    <text x="0" y="362" fill="#94A3B8" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="400">Open-source MCP server for Autodesk Revit 2019–2027</text>
+
+    <!-- Feature badges -->
+    <g transform="translate(0, 408)">
+      <rect x="0" y="0" width="214" height="46" rx="10" fill="#1A2336" stroke="#26324A" stroke-width="1.5" />
+      <circle cx="22" cy="23" r="5" fill="#02DDF9" />
+      <text x="38" y="29" fill="#ECEFF4" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="18" font-weight="600">SQLite Model DB</text>
+
+      <rect x="230" y="0" width="184" height="46" rx="10" fill="#1A2336" stroke="#26324A" stroke-width="1.5" />
+      <circle cx="252" cy="23" r="5" fill="#FE6505" />
+      <text x="268" y="29" fill="#ECEFF4" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="18" font-weight="600">C# Scripting</text>
+
+      <rect x="430" y="0" width="194" height="46" rx="10" fill="#1A2336" stroke="#26324A" stroke-width="1.5" />
+      <circle cx="452" cy="23" r="5" fill="#02DDF9" />
+      <text x="468" y="29" fill="#ECEFF4" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="18" font-weight="600">10+ AI Clients</text>
+    </g>
+
+    <!-- Footer handle -->
+    <text x="0" y="534" fill="#94A3B8" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="20" font-weight="500">t.me/draftcodelab  ·  github.com/Delures/revit-mcp</text>
+  </g>
+</svg>

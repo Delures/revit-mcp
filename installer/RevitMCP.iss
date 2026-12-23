@@ -7,15 +7,15 @@
 #endif
 
 #ifndef McpTitle
-  #define McpTitle "Revit MCP"
+  #define McpTitle "DraftCode Revit MCP"
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "4.0.1"
+  #define AppVersion "4.0.2"
 #endif
 
 #ifndef AppPublisher
-  #define AppPublisher "Delures"
+  #define AppPublisher "DraftCode"
 #endif
 
 #ifndef AddInGuid

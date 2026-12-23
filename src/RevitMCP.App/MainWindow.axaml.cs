@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -102,6 +103,54 @@ namespace RevitMCP.App
             }
 
             Closing += OnWindowClosing;
+            PropertyChanged += OnWindowPropertyChanged;
+        }
+
+        private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == WindowStateProperty)
+            {
+                bool isMax = WindowState == WindowState.Maximized;
+                Padding = isMax ? OffScreenMargin : new Thickness(0);
+                MaximizeIconPath.Data = Geometry.Parse(isMax
+                    ? "M 2.5,0.5 L 9.5,0.5 L 9.5,7.5 M 0.5,2.5 L 7.5,2.5 L 7.5,9.5 L 0.5,9.5 Z"
+                    : "M 0.5,0.5 L 9.5,0.5 L 9.5,9.5 L 0.5,9.5 Z");
+            }
+        }
+
+        private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                BeginMoveDrag(e);
+            }
+        }
+
+        private void OnTitleBarDoubleTapped(object? sender, TappedEventArgs e)
+        {
+            ToggleMaximize();
+        }
+
+        private void OnMinimizeWindowClick(object? sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState.Minimized;
+        }
+
+        private void OnMaximizeWindowClick(object? sender, RoutedEventArgs e)
+        {
+            ToggleMaximize();
+        }
+
+        private void ToggleMaximize()
+        {
+            WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+        }
+
+        private void OnCloseWindowClick(object? sender, RoutedEventArgs e)
+        {
+            Close();
         }
 
         private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
@@ -1365,11 +1414,21 @@ namespace RevitMCP.App
 
         private void OnOpenReleasesClick(object? sender, RoutedEventArgs e)
         {
+            OpenExternalUrl("https://github.com/Delures/revit-mcp/releases");
+        }
+
+        private void OnOpenTelegramClick(object? sender, RoutedEventArgs e)
+        {
+            OpenExternalUrl("https://t.me/draftcodelab");
+        }
+
+        private static void OpenExternalUrl(string url)
+        {
             try
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = "https://github.com/Delures/revit-mcp/releases",
+                    FileName = url,
                     UseShellExecute = true
                 });
             }

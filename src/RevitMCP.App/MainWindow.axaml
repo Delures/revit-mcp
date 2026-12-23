@@ -1,33 +1,65 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="RevitMCP.App.MainWindow"
-        Title="Revit MCP"
+        Title="DraftCode Revit MCP"
         Icon="avares://RevitMCP.App/Assets/RevitMCP.ico"
         Width="940" Height="640"
         MinWidth="740" MinHeight="500"
         WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="-1"
         Background="{StaticResource MdSurface}"
         Foreground="{StaticResource MdOnSurface}">
 
-    <Grid ColumnDefinitions="210,*">
+    <Grid RowDefinitions="38,*">
+        <!-- Custom Dark Title Bar -->
+        <Border Grid.Row="0"
+                Background="{StaticResource MdSurfaceLow}"
+                BorderBrush="{StaticResource MdOutline}"
+                BorderThickness="0,0,0,1"
+                PointerPressed="OnTitleBarPointerPressed"
+                DoubleTapped="OnTitleBarDoubleTapped">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <!-- Left brand identity -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Image Source="avares://RevitMCP.App/Assets/icon32.png" Width="18" Height="18" VerticalAlignment="Center" />
+                    <TextBlock Text="DRAFTCODE" FontSize="11" FontWeight="Bold" LetterSpacing="1.4" Foreground="{StaticResource MdPrimary}" VerticalAlignment="Center" />
+                    <TextBlock Text="·" FontSize="12" Foreground="{StaticResource MdOutline}" VerticalAlignment="Center" />
+                    <TextBlock Text="Revit MCP" FontSize="12" FontWeight="Medium" Foreground="{StaticResource MdOnSurface}" VerticalAlignment="Center" />
+                    <Border Background="{StaticResource MdSurfaceCard}" BorderBrush="{StaticResource MdOutline}" BorderThickness="1" CornerRadius="6" Padding="6,1" VerticalAlignment="Center" Margin="2,0,0,0">
+                        <TextBlock x:Name="SidebarVersionText" Text="v4.0.2" FontSize="10.5" Foreground="{StaticResource MdOnSurfaceMuted}" VerticalAlignment="Center" />
+                    </Border>
+                </StackPanel>
+
+                <!-- Drag spacer -->
+                <Border Grid.Column="1" Background="Transparent" />
+
+                <!-- Right window controls -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="MinimizeWinBtn" Classes="titlebar-btn" Click="OnMinimizeWindowClick" ToolTip.Tip="Свернуть">
+                        <Path Data="M 0,5 L 10,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Width="10" Height="10" />
+                    </Button>
+                    <Button x:Name="MaximizeWinBtn" Classes="titlebar-btn" Click="OnMaximizeWindowClick" ToolTip.Tip="Развернуть">
+                        <Path x:Name="MaximizeIconPath" Data="M 0.5,0.5 L 9.5,0.5 L 9.5,9.5 L 0.5,9.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2" Width="10" Height="10" />
+                    </Button>
+                    <Button x:Name="CloseWinBtn" Classes="titlebar-btn titlebar-close" Click="OnCloseWindowClick" ToolTip.Tip="Закрыть">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3" Width="10" Height="10" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" ColumnDefinitions="210,*">
         <!-- Left MD3 Navigation Drawer -->
         <Border Grid.Column="0"
                 Background="{StaticResource MdSurfaceLow}"
                 BorderBrush="{StaticResource MdOutline}"
                 BorderThickness="0,0,1,0"
-                Padding="14,18">
-            <Grid RowDefinitions="Auto,*,Auto">
-                <!-- Brand Header -->
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="8,2,8,22">
-                    <Image Source="avares://RevitMCP.App/Assets/icon32.png" Width="26" Height="26" VerticalAlignment="Center" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Revit MCP" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource MdOnSurface}" />
-                        <TextBlock x:Name="SidebarVersionText" Text="v3.0.2" FontSize="11" Foreground="{StaticResource MdOnSurfaceMuted}" />
-                    </StackPanel>
-                </StackPanel>
-
+                Padding="14,16">
+            <Grid RowDefinitions="*,Auto">
                 <!-- Navigation Items -->
-                <StackPanel Grid.Row="1" Spacing="4">
+                <StackPanel Grid.Row="0" Spacing="4">
                     <Button x:Name="NavActivityBtn" Classes="nav-item active" Click="OnNavClick" Tag="activity">
                         <TextBlock x:Name="NavActivityText" Text="Activity" />
                     </Button>
@@ -46,7 +78,7 @@
                 </StackPanel>
 
                 <!-- Bottom Status & Update Banner -->
-                <StackPanel Grid.Row="2" Spacing="8">
+                <StackPanel Grid.Row="1" Spacing="8">
                     <Button x:Name="SidebarUpdateBannerBtn"
                             Classes="md-tonal"
                             HorizontalAlignment="Stretch"
@@ -65,6 +97,17 @@
                             <TextBlock x:Name="SidebarRevitStatusText" Text="No Revit running" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </Border>
+
+                    <Button x:Name="SidebarTelegramBtn"
+                            Classes="nav-item"
+                            Padding="10,6"
+                            ToolTip.Tip="Telegram: t.me/draftcodelab"
+                            Click="OnOpenTelegramClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Ellipse Width="6" Height="6" Fill="{StaticResource MdBrandOrange}" VerticalAlignment="Center" />
+                            <TextBlock Text="@draftcodelab ↗" FontSize="11.5" Foreground="{StaticResource MdOnSurfaceMuted}" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -243,6 +286,7 @@
                     <Button Grid.Column="1" Classes="md-outlined" Content="OK" Padding="10,4" Margin="12,0,0,0" Click="OnDismissSnackbarClick" />
                 </Grid>
             </Border>
+        </Grid>
         </Grid>
     </Grid>
 </Window>
