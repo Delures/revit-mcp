@@ -1528,6 +1528,10 @@ namespace RevitMCP.Plugin.Commands
             StreamWriter writer,
             ParamExportContext ctx)
         {
+            // PropertySetElement (Material Assets) can trigger native AccessViolationException
+            // on Parameter.StorageType in Revit 2019-2020 (issue #38).
+            if (elem is PropertySetElement) return;
+
             ctx.SeenOnElement.Clear();
 
             ParameterSet? paramSet;
@@ -1545,110 +1549,117 @@ namespace RevitMCP.Plugin.Commands
             foreach (Parameter param in paramSet)
             {
                 if (param == null) continue;
-                StorageType st = param.StorageType;
-                if (st == StorageType.None) continue;
-
-                Definition? def = param.Definition;
-                if (def == null) continue;
-
-                long rawParamId = param.Id.ToLongId();
-                long paramId = rawParamId;
-                string? sharedGuid = null;
-
-                if (linkOrdinal > 0 && rawParamId > 0)
+                try
                 {
-                    if (param.IsShared)
+                    StorageType st = param.StorageType;
+                    if (st == StorageType.None) continue;
+
+                    Definition? def = param.Definition;
+                    if (def == null) continue;
+
+                    long rawParamId = param.Id.ToLongId();
+                    long paramId = rawParamId;
+                    string? sharedGuid = null;
+
+                    if (linkOrdinal > 0 && rawParamId > 0)
                     {
-                        try { sharedGuid = param.GUID.ToString("D"); } catch { }
-                    }
-
-                    if (!string.IsNullOrEmpty(sharedGuid) && ctx.GuidToParamId.TryGetValue(sharedGuid!, out long existingId))
-                    {
-                        paramId = existingId;
-                    }
-                    else
-                    {
-                        // Avoid positive local Parameter.Id collisions between host and linked RVT documents
-                        paramId = ((long)linkOrdinal << 32) | (uint)rawParamId;
-                    }
-                }
-
-                if (!ctx.SeenOnElement.Add(paramId)) continue;
-
-                if (!ctx.IsParamAllowed(paramId, def.Name)) continue;
-
-                if (!ctx.ParamDefs.TryGetValue(paramId, out CachedParamDef? cachedDef))
-                {
-                    cachedDef = EmitParamDef(param, def, paramId, sharedGuid, st, docUnits, writer, ctx);
-                    ctx.ParamDefs[paramId] = cachedDef;
-                }
-
-                string? valueText = null;
-                double? valueNum = null;
-                long? valueElementId = null;
-                bool hasValue = param.HasValue;
-
-                switch (st)
-                {
-                    case StorageType.String:
-                        if (hasValue)
+                        if (param.IsShared)
                         {
-                            valueText = param.AsString();
-                            if (valueText == null)
+                            try { sharedGuid = param.GUID.ToString("D"); } catch { }
+                        }
+
+                        if (!string.IsNullOrEmpty(sharedGuid) && ctx.GuidToParamId.TryGetValue(sharedGuid!, out long existingId))
+                        {
+                            paramId = existingId;
+                        }
+                        else
+                        {
+                            // Avoid positive local Parameter.Id collisions between host and linked RVT documents
+                            paramId = ((long)linkOrdinal << 32) | (uint)rawParamId;
+                        }
+                    }
+
+                    if (!ctx.SeenOnElement.Add(paramId)) continue;
+
+                    if (!ctx.IsParamAllowed(paramId, def.Name)) continue;
+
+                    if (!ctx.ParamDefs.TryGetValue(paramId, out CachedParamDef? cachedDef))
+                    {
+                        cachedDef = EmitParamDef(param, def, paramId, sharedGuid, st, docUnits, writer, ctx);
+                        ctx.ParamDefs[paramId] = cachedDef;
+                    }
+
+                    string? valueText = null;
+                    double? valueNum = null;
+                    long? valueElementId = null;
+                    bool hasValue = param.HasValue;
+
+                    switch (st)
+                    {
+                        case StorageType.String:
+                            if (hasValue)
                             {
+                                valueText = param.AsString();
+                                if (valueText == null)
+                                {
+                                    valueText = SafeAsValueString(param);
+                                }
+                            }
+                            break;
+
+                        case StorageType.Integer:
+                            if (hasValue)
+                            {
+                                int intVal = param.AsInteger();
+                                valueNum = intVal;
+                                valueText = SafeAsValueString(param) ?? intVal.ToString(CultureInfo.InvariantCulture);
+                            }
+                            break;
+
+                        case StorageType.Double:
+                            if (hasValue)
+                            {
+                                double rawVal = param.AsDouble();
+                                double converted = ConvertFromInternal(rawVal, cachedDef);
+                                if (!double.IsNaN(converted) && !double.IsInfinity(converted))
+                                {
+                                    valueNum = converted;
+                                }
                                 valueText = SafeAsValueString(param);
                             }
-                        }
-                        break;
+                            break;
 
-                    case StorageType.Integer:
-                        if (hasValue)
-                        {
-                            int intVal = param.AsInteger();
-                            valueNum = intVal;
-                            valueText = SafeAsValueString(param) ?? intVal.ToString(CultureInfo.InvariantCulture);
-                        }
-                        break;
-
-                    case StorageType.Double:
-                        if (hasValue)
-                        {
-                            double rawVal = param.AsDouble();
-                            double converted = ConvertFromInternal(rawVal, cachedDef);
-                            if (!double.IsNaN(converted) && !double.IsInfinity(converted))
+                        case StorageType.ElementId:
+                            if (hasValue)
                             {
-                                valueNum = converted;
+                                ElementId eid = param.AsElementId();
+                                long idLong = eid != null ? eid.ToLongId() : -1L;
+                                if (idLong != -1L)
+                                {
+                                    valueElementId = idLong;
+                                }
+                                valueText = SafeAsValueString(param);
                             }
-                            valueText = SafeAsValueString(param);
-                        }
-                        break;
+                            break;
+                    }
 
-                    case StorageType.ElementId:
-                        if (hasValue)
-                        {
-                            ElementId eid = param.AsElementId();
-                            long idLong = eid != null ? eid.ToLongId() : -1L;
-                            if (idLong != -1L)
-                            {
-                                valueElementId = idLong;
-                            }
-                            valueText = SafeAsValueString(param);
-                        }
-                        break;
+                    // UniqueId omitted intentionally: record attaches to the immediately preceding "el" record.
+                    var pRec = new ModelDbDumpRecord
+                    {
+                        Kind = "p",
+                        ParamId = paramId,
+                        ValueText = valueText,
+                        ValueNum = valueNum,
+                        ValueElementId = valueElementId,
+                        IsReadOnly = param.IsReadOnly
+                    };
+                    writer.WriteLine(JsonSerializer.Serialize(pRec, DumpJsonOptions));
+                    ctx.ParameterCount++;
                 }
-
-                // UniqueId omitted intentionally: record attaches to the immediately preceding "el" record.
-                var pRec = new ModelDbDumpRecord
+                catch
                 {
-                    Kind = "p",
-                    ParamId = paramId,
-                    ValueText = valueText,
-                    ValueNum = valueNum,
-                    ValueElementId = valueElementId,
-                    IsReadOnly = param.IsReadOnly
-                };
-                writer.WriteLine(JsonSerializer.Serialize(pRec, DumpJsonOptions));
-                ctx.ParameterCount++;
+                    // Skip broken individual parameters rather than aborting the whole DB export.
+                }
             }
         }
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
@@ -80,7 +81,16 @@ namespace RevitMCP.Plugin
         private const uint WmNull = 0x0000;
         private const uint SmtoAbortIfHung = 0x0002;
         private const uint UiResponsivenessProbeTimeoutMs = 100;
-        private static readonly TimeSpan StaleIdlingThreshold = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan MainWindowCacheInterval = TimeSpan.FromSeconds(1);
+        private DateTime _lastMainWindowCacheUtc = DateTime.MinValue;
+        private static readonly TimeSpan FreshStateAge = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan IdlingWakeWait = TimeSpan.FromMilliseconds(500);
+        private readonly ManualResetEventSlim _idlingSignal = new ManualResetEventSlim(false);
+        private int _uiThreadId;
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -113,6 +123,7 @@ namespace RevitMCP.Plugin
 
                 using var currentProcess = Process.GetCurrentProcess();
                 _processId = currentProcess.Id;
+                _uiThreadId = Thread.CurrentThread.ManagedThreadId;
                 _startTimeUtc = currentProcess.StartTime.ToUniversalTime();
                 _revitVersion = application.ControlledApplication.VersionNumber;
                 _pipeName = NamedPipeUtils.GetPipeName(_revitVersion, _processId);
@@ -131,7 +142,15 @@ namespace RevitMCP.Plugin
                 // 1. Initialize Task Dispatcher
                 _taskDispatcher = new RevitTaskDispatcher
                 {
-                    IsEditModeActive = () => _uiState == RevitUiStates.InSketchMode
+                    IsEditModeActive = () => _uiState == RevitUiStates.InSketchMode,
+                    WakeIdling = () =>
+                    {
+                        IntPtr hWnd = _mainWindowHandle;
+                        if (hWnd != IntPtr.Zero)
+                        {
+                            PostMessage(hWnd, WmNull, IntPtr.Zero, IntPtr.Zero);
+                        }
+                    }
                 };
 
                 string uiLanguage = UpdateLanguage.ResolveLanguage(
@@ -152,7 +171,7 @@ namespace RevitMCP.Plugin
                     _pipeName,
                     _taskDispatcher,
                     _dockablePane,
-                    GetCurrentSessionInfo);
+                    GetFreshSessionInfo);
                 _pipeServer.Start();
 
                 // 5. Subscribe to application events
@@ -185,6 +204,7 @@ namespace RevitMCP.Plugin
             try
             {
                 _pipeServer?.Stop();
+                _idlingSignal.Set();
                 _dockablePane?.DisposeWatcher();
                 SessionRegistry.UnregisterSession(_revitVersion, _processId);
 
@@ -332,6 +352,7 @@ namespace RevitMCP.Plugin
             lock (_stateLock)
             {
                 _lastIdlingUtc = DateTime.UtcNow;
+                _idlingSignal.Set();
                 if (!_hasSeenIdling)
                 {
                     _hasSeenIdling = true;
@@ -341,7 +362,11 @@ namespace RevitMCP.Plugin
 
             if (sender is UIApplication uiapp)
             {
-                RefreshMainWindowCacheOnUiThread(uiapp.MainWindowHandle);
+                if (DateTime.UtcNow - _lastMainWindowCacheUtc >= MainWindowCacheInterval)
+                {
+                    _lastMainWindowCacheUtc = DateTime.UtcNow;
+                    RefreshMainWindowCacheOnUiThread(uiapp.MainWindowHandle);
+                }
                 _dockablePane?.Initialize(uiapp);
 
                 // Revit does not deliver ExternalEvent while an edit mode is active, but
@@ -543,6 +568,51 @@ namespace RevitMCP.Plugin
                 out _) == IntPtr.Zero;
         }
 
+        /// <summary>
+        /// The UI state (edit mode, active document) is refreshed only in Idling, and an idle Revit raises none.
+        /// Before answering an IPC request, wake Revit and give it a moment to raise one, so the state is current.
+        /// An idle Revit answers the wake with Idling; one that does not is in an edit mode, an active tool or an
+        /// operation, where an ExternalEvent would not be delivered.
+        /// </summary>
+        public RevitSessionInfo GetFreshSessionInfo()
+        {
+            IntPtr hWnd;
+            DateTime? last;
+            bool shouldWake = false;
+            lock (_stateLock)
+            {
+                hWnd = _mainWindowHandle;
+                last = _lastIdlingUtc;
+                bool stale = last.HasValue && DateTime.UtcNow - last.Value >= FreshStateAge;
+                if (stale && hWnd != IntPtr.Zero
+                    && Thread.CurrentThread.ManagedThreadId != _uiThreadId
+                    && _taskDispatcher?.IsExecuting != true)
+                {
+                    _idlingSignal.Reset();
+                    shouldWake = true;
+                }
+            }
+
+            bool unanswered = false;
+            if (shouldWake && PostMessage(hWnd, WmNull, IntPtr.Zero, IntPtr.Zero))
+            {
+                _idlingSignal.Wait(IdlingWakeWait);
+                lock (_stateLock)
+                {
+                    unanswered = _lastIdlingUtc == last;
+                }
+            }
+
+            RevitSessionInfo info = GetCurrentSessionInfo();
+            if (unanswered && info.UiState == RevitUiStates.Ready)
+            {
+                info.UiState = RevitUiStates.Busy;
+                info.BusyReason = "Revit did not become idle when asked (an edit mode, an active tool, or an operation is in progress). Finish or cancel it in Revit, then retry.";
+            }
+
+            return info;
+        }
+
         public RevitSessionInfo GetCurrentSessionInfo()
         {
             IntPtr mainWindowHandle;
@@ -593,12 +663,8 @@ namespace RevitMCP.Plugin
                     uiState = RevitUiStates.Busy;
                     busyReason = "Revit UI thread is unresponsive (may be opening, creating, saving, or synchronizing a model, starting up, or executing another operation)";
                 }
-                else if (lastIdlingUtc.HasValue && (DateTime.UtcNow - lastIdlingUtc.Value) > StaleIdlingThreshold)
-                {
-                    double idleAgeSeconds = Math.Max(0.0, (DateTime.UtcNow - lastIdlingUtc.Value).TotalSeconds);
-                    uiState = RevitUiStates.Busy;
-                    busyReason = $"Revit has not fired Idling for {idleAgeSeconds:F1}s (may be busy with a modal dialog, opening/creating/saving a model, starting up, or an active user operation)";
-                }
+                // No rule on the age of the last Idling: an idle Revit raises none. GetFreshSessionInfo asks
+                // Revit for one instead.
             }
 
             return new RevitSessionInfo

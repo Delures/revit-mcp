@@ -33,6 +33,17 @@ namespace RevitMCP.Plugin.UI
         private DispatcherTimer? _updateDebounceTimer;
         private bool _isPopulatingUpdatesPanel;
         private bool _showFullHistory;
+        private static readonly SolidColorBrush ReadyBrush = CreateFrozenBrush("#4EC9B0");
+        private static readonly SolidColorBrush SketchModeBrush = CreateFrozenBrush("#CE9178");
+        private static readonly SolidColorBrush BusyBrush = CreateFrozenBrush("#F44747");
+
+        private static SolidColorBrush CreateFrozenBrush(string hex)
+        {
+            var brush = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            return brush;
+        }
+
         private string _currentLanguage = UpdateLanguage.English;
         private string _lastUiState = "Ready";
         private string? _lastDocTitle;
@@ -146,6 +157,13 @@ namespace RevitMCP.Plugin.UI
 
         public void UpdateUiState(string state, string? docTitle = null)
         {
+            // Called on every Idling tick; touching WPF here wakes Revit's message loop and makes it raise
+            // Idling again, a self-sustaining loop that keeps Revit busy while idle.
+            if (state == _lastUiState && (docTitle == null || docTitle == _lastDocTitle))
+            {
+                return;
+            }
+
             Dispatcher.Invoke(() =>
             {
                 _lastUiState = state;
@@ -158,15 +176,15 @@ namespace RevitMCP.Plugin.UI
 
                 if (state == "Ready")
                 {
-                    StatusDot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#4EC9B0"));
+                    StatusDot.Fill = ReadyBrush;
                 }
                 else if (state == "InSketchMode")
                 {
-                    StatusDot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#CE9178"));
+                    StatusDot.Fill = SketchModeBrush;
                 }
                 else
                 {
-                    StatusDot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F44747"));
+                    StatusDot.Fill = BusyBrush;
                 }
             });
         }
