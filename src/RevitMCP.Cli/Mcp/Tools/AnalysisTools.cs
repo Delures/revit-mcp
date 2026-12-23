@@ -112,7 +112,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                         new
                         {
                             type = "text",
-                            text = JsonSerializer.Serialize(new
+                            text = context.GuardTextOutput(JsonSerializer.Serialize(new
                             {
                                 success = true,
                                 viewId = result.ViewId,
@@ -124,7 +124,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                                 savedPath = result.SavedPath,
                                 cropped = result.Cropped,
                                 cropUvMm = result.CropUvMm
-                            }, context.JsonOptions)
+                            }, context.JsonOptions), Name)
                         }
                     },
                     isError = false

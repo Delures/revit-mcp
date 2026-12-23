@@ -2,6 +2,10 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [3.0.1] - 2026-12-23
+
+- **Automatic protection against oversized MCP outputs:** responses larger than 32 KB (for example, large `execute_csharp` logs or wide `query_sql` results) are now saved automatically to `%TEMP%\RevitMCP\outputs\` with automatic cleanup, while the AI assistant receives a compact head/tail preview and the file path instead of flooding its context window.
+
 ## [3.0.0] - 2026-12-22
 
 - **Instant SQL auditing & analytics on huge Revit models (`sync_db` + `query_sql`):** export the open model (and optionally loaded RVT links, views/sheets, geometry/rooms, and host/room relations) into a local SQLite database and query 90,000+ elements in milliseconds without writing C# scripts or blocking Revit's UI thread.

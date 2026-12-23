@@ -2,6 +2,14 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [3.0.1] - 2026-12-23
+
+### Added
+- **Centralized MCP response output guard (`McpOutputGuard`)** — protects AI agent context windows from oversized MCP text payloads across all tools (`FormatMcpTextResult`, `ExecuteCSharpTool.FormatScriptResult`, `ExportViewImageTool`). Payloads exceeding 32,768 chars (configurable via `REVIT_MCP_MAX_OUTPUT_CHARS`) are spilled to `%TEMP%\RevitMCP\outputs\` with automatic cleanup (>3 days or >50 files) and replaced by a compact JSON envelope with head/tail previews, byte/char counts, and `savedTo` file path while preserving binary `image` content blocks.
+
+### Tests
+- Added `McpOutputGuardTests` (6 tests covering pass-through, JSON/text spill-to-file, UTF-16 surrogate-pair boundary safety, cleanup retention, and image-block preservation).
+
 ## [3.0.0] - 2026-12-22
 
 ### Added

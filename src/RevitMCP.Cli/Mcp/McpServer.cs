@@ -56,9 +56,10 @@ namespace RevitMCP.Cli.Mcp
 
         private const string ModelDbInstructions =
             "MODEL READING, AUDIT & BULK EDITS — USE SQLite Model DB FIRST (sync_db + query_sql / stage_sql -> apply_changes): " +
+            "0) If your MCP client uses on-demand tool loading, ALWAYS load all four SQLite Model DB tools together (sync_db, query_sql, stage_sql, apply_changes) whenever working with model.db — never fall back to execute_csharp just because stage_sql/apply_changes are not loaded yet. " +
             "1) For searching elements, counting/grouping, checking empty or duplicate parameter values, finding parameter references across the model, or auditing host + linked models, " +
             "ALWAYS use sync_db (narrowed with categories/activeViewOnly/paramNames/includeLinks on large models) + query_sql instead of scanning the model in execute_csharp. " +
-            "2) For bulk parameter updates, type changes, or element deletions, use stage_sql -> inspect v_staged_diff via query_sql -> apply_changes (use dryRun=true when unsure) " +
+            "2) For bulk parameter updates, type changes, or element deletions, use stage_sql -> inspect v_staged_diff via query_sql -> apply_changes (supports onlyEmpty=true, automatic 500-item batching, worksharing OwnedByOtherUser guard, and dryRun=true) " +
             "instead of writing C# parameter loops in execute_csharp. Use owner_unique_id from v_element_params as target_unique_id and filter link_row_id = 0 (linked elements are ReadOnly). " +
             "3) NEVER run unfiltered full-model scans in execute_csharp (e.g. FilteredElementCollector(doc).WhereElementIsNotElementType() iterating el.Parameters across all elements) — " +
             "on large models this hangs or crashes Revit. When you need Revit API metadata not stored in model.db (such as WorksharingUtils.GetWorksharingTooltipInfo, geometry, or view properties), " +
@@ -189,6 +190,7 @@ namespace RevitMCP.Cli.Mcp
             _toolContext = new McpToolContext(_router, _knowledgeManager, _jsonOptions);
             _toolContext.ScriptStore.TryCleanupIfDue();
             _toolContext.ModelDbStore.TryCleanupIfDue();
+            _toolContext.OutputGuard.TryCleanupIfDue();
         }
 
         public McpJobManager JobManager => _jobManager;
@@ -527,6 +529,7 @@ namespace RevitMCP.Cli.Mcp
                 async Task<JsonRpcResponse> ExecuteToolWorkAsync(CancellationToken workCt)
                 {
                     // A per-call target overrides the sticky select_revit_instance choice for this call only.
+                    using IDisposable toolNameScope = _toolContext.PushToolName(toolName);
                     IDisposable? scope = requestedPid.HasValue ? _router.UseInstance(requestedPid.Value) : null;
                     using (scope)
                     {

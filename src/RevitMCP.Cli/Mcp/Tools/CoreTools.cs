@@ -284,7 +284,7 @@ namespace RevitMCP.Cli.Mcp.Tools
                 content.Add(new
                 {
                     type = "text",
-                    text = json
+                    text = context.GuardTextOutput(json, "execute_csharp")
                 });
 
                 return JsonRpcResponse.Success(idValue, new
