@@ -171,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 4.0.0
+.\build-installer.ps1 -AppVersion 4.0.1
 ```
 
 ### Поддерживаемые версии Revit

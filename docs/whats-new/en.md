@@ -2,6 +2,11 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [4.0.1] - 2026-12-23
+
+- **Fixed installer hang on closing applications:** updates and reinstalls no longer stall waiting for background Revit MCP processes or the tray app to close.
+- **Automatic activity cleanup:** activity records are now cleared automatically when a project is closed, when Revit exits, or after a PC restart — no stale historical clutter.
+
 ## [4.0.0] - 2026-12-23
 
 - **New standalone Revit MCP Desktop App (Material Design 3 + System Tray):** replaces both the old Revit dockable pane and the separate updater window. Runs independently in the system tray, opens instantly from the Revit ribbon button, and keeps the Revit plugin completely lightweight and lag-free.

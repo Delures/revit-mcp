@@ -15,6 +15,7 @@ namespace RevitMCP.Shared.AppControl
     {
         public const string Show = "show";
         public const string Activity = "activity";
+        public const string DocumentClosed = "document_closed";
         public const string CheckUpdates = "check_updates";
         public const string InstallUpdate = "install_update";
     }
@@ -29,6 +30,9 @@ namespace RevitMCP.Shared.AppControl
 
         [JsonPropertyName("processId")]
         public int? ProcessId { get; set; }
+
+        [JsonPropertyName("documentKey")]
+        public string? DocumentKey { get; set; }
 
         [JsonPropertyName("activity")]
         public ActivityEvent? Activity { get; set; }

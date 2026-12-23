@@ -185,6 +185,13 @@ namespace RevitMCP.App
                         }
                         break;
 
+                    case AppControlCommands.DocumentClosed:
+                        if (!string.IsNullOrWhiteSpace(msg.DocumentKey))
+                        {
+                            _mainWindow.RemoveProjectActivity(msg.DocumentKey!);
+                        }
+                        break;
+
                     case AppControlCommands.CheckUpdates:
                         ShowMainWindow("updates");
                         _ = _mainWindow.CheckForUpdatesAsync(silentIfUpToDate: false);

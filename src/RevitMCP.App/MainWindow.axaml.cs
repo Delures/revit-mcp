@@ -84,7 +84,11 @@ namespace RevitMCP.App
 
         private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
         {
-            if (!_app.IsExplicitExit && _minimizeToTray)
+            // Only minimize to tray when the user clicks the window close button;
+            // allow installer / OS shutdown / Restart Manager to terminate cleanly.
+            if (!_app.IsExplicitExit &&
+                _minimizeToTray &&
+                e.CloseReason == WindowCloseReason.WindowClosing)
             {
                 e.Cancel = true;
                 Hide();
@@ -209,18 +213,61 @@ namespace RevitMCP.App
             _app.UpdateTrayLocalization(_lang);
         }
 
+        public void RemoveProjectActivity(string projectKey)
+        {
+            if (string.IsNullOrWhiteSpace(projectKey)) return;
+
+            int removed = _activities.RemoveAll(a => string.Equals(
+                ResolveProjectKey(a.DocumentKey, a.DocumentTitle),
+                projectKey,
+                StringComparison.OrdinalIgnoreCase));
+            _activityStore.RemoveByProject(projectKey);
+
+            if (string.Equals(_selectedProjectKey, projectKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedProjectKey = null;
+            }
+
+            if (removed > 0 || _activeTab == "activity")
+            {
+                RefreshProjectChips();
+                RenderActivityList();
+            }
+        }
+
         private void LoadActivityHistory()
         {
             _activities.Clear();
+            List<RevitSessionInfo> liveSessions = SessionRegistry.GetActiveSessions();
+            var alivePids = new HashSet<int>(liveSessions.Select(s => s.ProcessId));
+            _activityStore.PruneToProcesses(alivePids);
+
+            if (alivePids.Count == 0)
+            {
+                RenderActivityList();
+                return;
+            }
+
             List<ActivityEvent> loaded = _activityStore.ReadRecent(200);
             loaded.Reverse(); // newest first
-            _activities.AddRange(loaded);
+            _activities.AddRange(loaded.Where(e => e.ProcessId.HasValue && alivePids.Contains(e.ProcessId.Value)));
             RenderActivityList();
         }
 
         private void RefreshSessions()
         {
             _sessions = SessionRegistry.GetActiveSessions();
+            var alivePids = new HashSet<int>(_sessions.Select(s => s.ProcessId));
+
+            int pruned = _activities.RemoveAll(a => !a.ProcessId.HasValue || !alivePids.Contains(a.ProcessId.Value));
+            if (pruned > 0)
+            {
+                _activityStore.PruneToProcesses(alivePids);
+                if (_activeTab == "activity")
+                {
+                    RenderActivityList();
+                }
+            }
 
             int count = _sessions.Count;
             if (count == 0)
