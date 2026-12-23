@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <title>DraftCode App Icon</title>
+  <!-- Rounded squircle badge in Deep Navy so icon is razor-sharp on both light and dark Revit/Windows themes -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="#111725" />
+  <rect x="19" y="19" width="474" height="474" rx="105" stroke="#26324A" stroke-width="6" fill="none" />
+
+  <!-- DraftCode mark maximized inside badge -->
+  <g transform="translate(52, 50) scale(0.68)">
+    <path
+      d="M 171 114 H 290.5 A 215.5 215.5 0 0 1 290.5 545 H 171 V 466 H 290.5 A 136.5 136.5 0 0 0 290.5 193 H 171 Z"
+      fill="#FE6505"
+    />
+    <path
+      d="M 60 114 H 172 V 545 H 60 A 14 14 0 0 1 46 531 V 480 A 14 14 0 0 1 60 466 H 85 A 8 8 0 0 0 93 458 V 201 A 8 8 0 0 0 85 193 H 60 A 14 14 0 0 1 46 179 V 128 A 14 14 0 0 1 60 114 Z"
+      fill="#02DDF9"
+    />
+    <path
+      d="M 294 247 H 338 A 10 10 0 0 1 345 264 L 281 329.5 L 345 395 A 10 10 0 0 1 338 412 H 294 A 12 12 0 0 1 285.5 408.5 L 214.5 337.5 A 11.3 11.3 0 0 1 214.5 321.5 L 285.5 250.5 A 12 12 0 0 1 294 247 Z"
+      fill="#FFFFFF"
+    />
+    <g>
+      <polygon points="490,56 555,93.5 555,168.5 490,206 425,168.5 425,93.5" fill="#FE6505" />
+      <polygon points="490,56 555,93.5 490,131 425,93.5" fill="#FF8838" />
+      <polygon points="425,93.5 490,131 490,206 425,168.5" fill="#FE6505" />
+      <polygon points="490,131 555,93.5 555,168.5 490,206" fill="#D75309" />
+    </g>
+  </g>
+</svg>

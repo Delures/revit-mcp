@@ -1,6 +1,11 @@
-# What's New in Revit MCP
+# What's New in DraftCode Revit MCP
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
+
+## [4.0.2] - 2026-12-23
+
+- **DraftCode visual identity & custom dark title bar:** the desktop app now uses the new DraftCode dark navy/cyan/orange theme with a clean custom title bar, compact version badge, and quick link to the `@draftcodelab` Telegram channel.
+- **Crisp vector icons & `DraftCode` Revit tab:** refreshed all ribbon (`16/32/64 px`), tray, and installer icons for high contrast on both light and dark themes, and moved the ribbon panel under the unified **DraftCode** tab in Revit.
 
 ## [4.0.1] - 2026-12-23
 

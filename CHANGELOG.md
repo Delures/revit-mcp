@@ -2,6 +2,13 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [4.0.2] - 2026-12-23
+
+### Changed
+- **DraftCode rebranding & visual identity** — updated product branding to **DraftCode Revit MCP** across desktop app, Revit ribbon (`DraftCode` tab → `Revit MCP` panel), installer metadata, and READMEs (`@draftcodelab`).
+- **Desktop App UI refresh (`RevitMCP.App`)** — applied the DraftCode dark navy/cyan/orange color palette (`#111725`, `#02DDF9`, `#FE6505`), added a custom frameless dark title bar with integrated version badge and native Windows window controls, and added a direct `@draftcodelab` Telegram channel link in the sidebar.
+- **Vector-generated icons & social banner** — rebuilt `RevitMCP.ico` and `16/32/64 px` ribbon icons from a clean vector master (`design/icons/icon-master.svg`) and added a `1280×640` README/GitHub banner (`assets/banner.png`).
+
 ## [4.0.1] - 2026-12-23
 
 ### Fixed

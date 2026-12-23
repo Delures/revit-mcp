@@ -229,7 +229,7 @@ namespace RevitMCP.Plugin
 
         private void CreateRibbon(UIControlledApplication application, string uiLanguage)
         {
-            string tabName = "Revit MCP";
+            string tabName = "DraftCode";
             try
             {
                 application.CreateRibbonTab(tabName);
@@ -239,7 +239,7 @@ namespace RevitMCP.Plugin
                 // Tab may already exist
             }
 
-            var panel = application.CreateRibbonPanel(tabName, "Agent Control");
+            var panel = application.CreateRibbonPanel(tabName, "Revit MCP");
             string assemblyPath = Assembly.GetExecutingAssembly().Location;
 
             var openAppButton = new PushButtonData(
@@ -249,8 +249,8 @@ namespace RevitMCP.Plugin
                 typeof(OpenRevitMcpAppCommand).FullName)
             {
                 ToolTip = string.Equals(uiLanguage, "ru", StringComparison.OrdinalIgnoreCase)
-                    ? "Открыть настольное приложение Revit MCP (активность, AI-клиенты, обновления)"
-                    : "Open the Revit MCP desktop app (activity, AI clients, updates)",
+                    ? "Открыть DraftCode Revit MCP (активность, AI-клиенты, обновления)"
+                    : "Open DraftCode Revit MCP (activity, AI clients, updates)",
                 LargeImage = LoadRibbonImage("icon32.png"),
                 Image = LoadRibbonImage("icon16.png")
             };

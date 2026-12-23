@@ -1,4 +1,8 @@
-# Revit MCP
+<p align="center">
+  <img src="assets/banner.png" alt="DraftCode Revit MCP" width="100%" />
+</p>
+
+# DraftCode Revit MCP
 
 English | [Русский](README.ru.md)
 
@@ -11,7 +15,7 @@ Supported Revit versions: **2019–2027**.
 [![Downloads](https://img.shields.io/github/downloads/Delures/revit-mcp/total)](https://github.com/Delures/revit-mcp/releases)
 [![Stars](https://img.shields.io/github/stars/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Telegram](https://img.shields.io/badge/Telegram-@itandbim-26A5E4?logo=telegram&logoColor=white)](https://t.me/itandbim)
+[![Telegram](https://img.shields.io/badge/Telegram-@draftcodelab-26A5E4?logo=telegram&logoColor=white)](https://t.me/draftcodelab)
 
 ---
 
