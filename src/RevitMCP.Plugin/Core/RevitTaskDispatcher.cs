@@ -26,6 +26,12 @@ namespace RevitMCP.Plugin.Core
             set => _inner.IsEditModeActive = value;
         }
 
+        /// <summary>
+        /// Read-only work queued for Idling needs one more Idling tick, and an idle Revit raises none until a
+        /// message arrives; this posts one.
+        /// </summary>
+        public Action? WakeIdling { get; set; }
+
         public bool IsExecuting => _inner.IsExecuting;
         public string? CurrentActionSummary => _inner.CurrentActionSummary;
 
@@ -76,13 +82,20 @@ namespace RevitMCP.Plugin.Core
             bool readOnly = false,
             TimeSpan? acquireTimeout = null)
         {
-            return _inner.DispatchAsync(
+            bool viaIdling = readOnly && (IsEditModeActive?.Invoke() ?? false);
+            Task<object?> task = _inner.DispatchAsync(
                 action,
                 actionSummary,
                 agentName,
                 cancellationToken,
                 readOnly,
                 acquireTimeout);
+            if (viaIdling)
+            {
+                WakeIdling?.Invoke();
+            }
+
+            return task;
         }
 
         public void Execute(UIApplication app)

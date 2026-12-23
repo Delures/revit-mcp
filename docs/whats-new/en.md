@@ -2,6 +2,11 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [3.0.2] - 2026-12-23
+
+- **Zero-overhead idle Revit (#35):** stopped the plugin's `Idling` handler from repeatedly redrawing the status bar and keeping Revit awake at high CPU while idle; readiness is now checked on demand via a lightweight window wake probe when an MCP request arrives.
+- **Reliable `sync_db` on Revit 2019–2020 (#38):** `sync_db` now skips `PropertySetElement` (Material Assets) parameter exports that could trigger a native `AccessViolationException` on older Revit builds and isolates individual parameter errors instead of failing the full export.
+
 ## [3.0.1] - 2026-12-23
 
 - **Automatic protection against oversized MCP outputs:** responses larger than 32 KB (for example, large `execute_csharp` logs or wide `query_sql` results) are now saved automatically to `%TEMP%\RevitMCP\outputs\` with automatic cleanup, while the AI assistant receives a compact head/tail preview and the file path instead of flooding its context window.

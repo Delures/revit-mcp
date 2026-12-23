@@ -2,6 +2,12 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [3.0.2] - 2026-12-23
+
+### Fixed
+- **Idle CPU / self-sustaining `Idling` storm (#35)** — `AgentActivityDockablePane.UpdateUiState` now returns early when UI state and document title are unchanged (and reuses frozen `SolidColorBrush` instances), and `RevitMcpApp.OnIdling` throttles main window title cache refreshes to at most once per second. Replaced the passive `StaleIdlingThreshold` busy rule with on-demand `WM_NULL` wake probing (`GetFreshSessionInfo` using `ManualResetEventSlim`) and added `RevitTaskDispatcher.WakeIdling` so read-only edit-mode tasks drain promptly without keeping idle Revit awake.
+- **`sync_db` `AccessViolationException` on `PropertySetElement` (#38)** — `SyncDbHandler.ExportElementParameters` now skips `PropertySetElement` (Material Assets), whose `Parameter.StorageType` can raise native protected-memory violations in Revit 2019–2020, and wraps per-parameter reads in a defensive `try/catch` so a single broken parameter never aborts the entire SQLite export.
+
 ## [3.0.1] - 2026-12-23
 
 ### Added
