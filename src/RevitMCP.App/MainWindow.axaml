@@ -45,19 +45,27 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Bottom Revit Status Pill -->
-                <Border x:Name="SidebarRevitStatusBorder"
-                        Grid.Row="2"
-                        Background="{StaticResource MdSurfaceCard}"
-                        BorderBrush="{StaticResource MdOutline}"
-                        BorderThickness="1"
-                        CornerRadius="12"
-                        Padding="12,10">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <Ellipse x:Name="SidebarRevitDot" Width="8" Height="8" Fill="{StaticResource MdOnSurfaceMuted}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="SidebarRevitStatusText" Text="No Revit running" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Border>
+                <!-- Bottom Status & Update Banner -->
+                <StackPanel Grid.Row="2" Spacing="8">
+                    <Button x:Name="SidebarUpdateBannerBtn"
+                            Classes="md-tonal"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center"
+                            IsVisible="False"
+                            Click="OnSidebarUpdateBannerClick" />
+
+                    <Border x:Name="SidebarRevitStatusBorder"
+                            Background="{StaticResource MdSurfaceCard}"
+                            BorderBrush="{StaticResource MdOutline}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="12,10">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Ellipse x:Name="SidebarRevitDot" Width="8" Height="8" Fill="{StaticResource MdOnSurfaceMuted}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SidebarRevitStatusText" Text="No Revit running" FontSize="12" Foreground="{StaticResource MdOnSurfaceMuted}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -130,6 +138,7 @@
 
                                 <WrapPanel Orientation="Horizontal">
                                     <Button x:Name="InstallUpdateBtn" Classes="md-filled" Content="Update" IsVisible="False" Click="OnInstallUpdateClick" Margin="0,0,8,4" />
+                                    <Button x:Name="SkipUpdateBtn" Classes="md-outlined" Content="Skip version" IsVisible="False" Click="OnSkipUpdateClick" Margin="0,0,8,4" />
                                     <Button x:Name="CheckUpdatesBtn" Classes="md-tonal" Content="Check for updates" Click="OnCheckUpdatesClick" Margin="0,0,8,4" />
                                     <Button x:Name="OpenReleasesBtn" Classes="md-outlined" Content="Open GitHub Releases" Click="OnOpenReleasesClick" Margin="0,0,8,4" />
                                 </WrapPanel>
@@ -196,6 +205,11 @@
                                 <Grid ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="SettingsAutoCheckLabel" Text="Check for updates automatically (Windows schedule)" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
                                     <ToggleSwitch x:Name="AutoCheckUpdatesSwitch" Grid.Column="1" OnContent="" OffContent="" IsCheckedChanged="OnAutoCheckUpdatesChanged" />
+                                </Grid>
+                                <Border Height="1" Background="{StaticResource MdOutline}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock x:Name="SettingsAutoInstallLabel" Text="Install updates automatically when Revit is closed" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" />
+                                    <ToggleSwitch x:Name="AutoInstallUpdatesSwitch" Grid.Column="1" OnContent="" OffContent="" IsCheckedChanged="OnAutoInstallUpdatesChanged" />
                                 </Grid>
                             </StackPanel>
                         </Border>

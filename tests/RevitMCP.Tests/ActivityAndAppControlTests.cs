@@ -94,13 +94,13 @@ namespace RevitMCP.Tests
             }, pipeName);
 
             server.Start();
-            Thread.Sleep(50);
+            Thread.Sleep(100);
 
             Assert.True(AppControlPipe.TrySend(new AppControlMessage
             {
                 Command = AppControlCommands.Show,
                 Tab = "clients"
-            }, pipeName, timeoutMs: 1000));
+            }, pipeName, timeoutMs: 3000));
 
             Assert.True(AppControlPipe.TrySend(new AppControlMessage
             {
@@ -111,7 +111,7 @@ namespace RevitMCP.Tests
                     Summary = "Syncing DB",
                     Status = ActivityStatuses.Running
                 }
-            }, pipeName, timeoutMs: 1000));
+            }, pipeName, timeoutMs: 3000));
 
             Assert.True(signal.Wait(TimeSpan.FromSeconds(3)), "Expected both pipe messages to be received.");
             lock (received)

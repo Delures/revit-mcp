@@ -171,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # full distribution (all versions + installer)
-.\build-installer.ps1 -AppVersion 4.0.0
+.\build-installer.ps1 -AppVersion 4.0.1
 ```
 
 ### Supported Revit versions
@@ -243,6 +243,11 @@ Free code signing is provided by [SignPath.io](https://about.signpath.io/), cert
 
 - **Committers and reviewers:** repository maintainers listed on [GitHub](https://github.com/Delures/revit-mcp).
 - **Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it (such as checking GitHub Releases for updates or connecting to a user-configured AI client).
+
+## Community & Contact
+
+- Telegram channel: [@itandbim](https://t.me/itandbim)
+- Bugs & feature requests: [GitHub Issues](https://github.com/Delures/revit-mcp/issues)
 
 ## License
 

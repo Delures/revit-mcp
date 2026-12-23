@@ -133,6 +133,47 @@ namespace RevitMCP.Shared.Activity
             });
         }
 
+        public void PruneToProcesses(HashSet<int> aliveProcessIds)
+        {
+            WithLock(() =>
+            {
+                if (!File.Exists(_filePath)) return;
+                if (aliveProcessIds == null || aliveProcessIds.Count == 0)
+                {
+                    File.WriteAllText(_filePath, string.Empty, Utf8NoBom);
+                    return;
+                }
+
+                string[] lines = File.ReadAllLines(_filePath, Utf8NoBom);
+                var sb = new StringBuilder();
+                bool changed = false;
+                foreach (string line in lines)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    bool keep = false;
+                    try
+                    {
+                        var ev = JsonSerializer.Deserialize<ActivityEvent>(line, JsonOptions);
+                        if (ev != null && ev.ProcessId.HasValue && aliveProcessIds.Contains(ev.ProcessId.Value))
+                        {
+                            keep = true;
+                        }
+                    }
+                    catch { }
+
+                    if (keep) sb.Append(line).Append('\n');
+                    else changed = true;
+                }
+
+                if (!changed) return;
+
+                string tmp = _filePath + ".tmp";
+                File.WriteAllText(tmp, sb.ToString(), Utf8NoBom);
+                File.Copy(tmp, _filePath, overwrite: true);
+                try { File.Delete(tmp); } catch { }
+            });
+        }
+
         public void RemoveByProject(string projectKey)
         {
             if (string.IsNullOrWhiteSpace(projectKey)) return;

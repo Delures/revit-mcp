@@ -157,6 +157,9 @@ namespace RevitMCP.Shared.Updates
         [JsonPropertyName("autoCheckEnabled")]
         public bool AutoCheckEnabled { get; set; } = true;
 
+        [JsonPropertyName("autoInstallEnabled")]
+        public bool AutoInstallEnabled { get; set; } = false;
+
         [JsonPropertyName("skippedVersion")]
         public string? SkippedVersion { get; set; }
 

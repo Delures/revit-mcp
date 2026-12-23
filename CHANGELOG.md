@@ -2,6 +2,15 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [4.0.1] - 2026-12-23
+
+### Fixed
+- **Installer hang on "Closing applications"** — switched `installer/RevitMCP.iss` to `CloseApplications=no` with explicit `KillProcess` in both `InitializeSetup` and `ssInstall`, and updated `MainWindow.OnWindowClosing` in `RevitMCP.App` to minimize to tray only on explicit `WindowCloseReason.WindowClosing` (allowing installer / OS shutdown to exit cleanly without hanging).
+- **Auto-cleanup of stale activity history** — `RevitMCP.App` now automatically prunes activity entries when a Revit instance closes, after a reboot (`ActivityFeedStore.PruneToProcesses`), or immediately when a document is closed in Revit (`AppControlCommands.DocumentClosed`), keeping the Activity feed focused strictly on currently open sessions and projects.
+
+### Added
+- **Unobtrusive update notifications** — `RevitMCP.App` now periodically checks for updates in the background, shows a native Windows toast notification once per new version (`LastNotifiedVersion`), displays a sidebar update badge, updates the tray menu item to `Install Update vX.Y.Z`, and adds a `Skip version` button.
+
 ## [4.0.0] - 2026-12-23
 
 ### Added

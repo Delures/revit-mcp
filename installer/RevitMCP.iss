@@ -1,6 +1,6 @@
 ; Inno Setup Script for RevitMCP and forks (e.g. BimCore)
 ; Can be parametrized via ISCC command line:
-; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=4.0.0 installer\RevitMCP.iss
+; iscc /DMcpName=BimCore /DMcpTitle="BimCore MCP" /DAppVersion=4.0.1 installer\RevitMCP.iss
 
 #ifndef McpName
   #define McpName "RevitMCP"
@@ -11,7 +11,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "4.0.0"
+  #define AppVersion "4.0.1"
 #endif
 
 #ifndef AppPublisher
@@ -40,8 +40,7 @@ OutputDir=..\dist-installer
 Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=lowest
-CloseApplications=force
-CloseApplicationsFilter=*.exe
+CloseApplications=no
 RestartApplications=no
 WizardStyle=modern
 UninstallDisplayName={#McpTitle}
@@ -310,6 +309,11 @@ var
 begin
   if CurStep = ssInstall then
   begin
+    // Kill any background processes that may have restarted while the wizard was open
+    KillProcess('{#McpName}.Cli.exe');
+    KillProcess('RevitMCP.Cli.exe');
+    KillProcess('RevitMCP.App.exe');
+    KillProcess('RevitMCP.Updater.exe');
     BeginShutdownBlock;
   end
   else if CurStep = ssPostInstall then

@@ -335,6 +335,7 @@ namespace RevitMCP.Plugin
 
         private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e)
         {
+            string? closedKey = _activeDocKey;
             _activeDocTitle = null;
             _activeDocPath = null;
             _activeDocKey = null;
@@ -342,6 +343,16 @@ namespace RevitMCP.Plugin
             _editMode = null;
             RefreshMainWindowCacheOnUiThread(_uiApp?.MainWindowHandle ?? IntPtr.Zero);
             UpdateSessionRegistry();
+
+            if (!string.IsNullOrWhiteSpace(closedKey))
+            {
+                AppControlPipe.TrySendFireAndForget(new AppControlMessage
+                {
+                    Command = AppControlCommands.DocumentClosed,
+                    ProcessId = _processId,
+                    DocumentKey = closedKey
+                });
+            }
         }
 
         private void OnIdling(object? sender, IdlingEventArgs e)

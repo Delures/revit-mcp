@@ -171,7 +171,7 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 .\deploy-addin.ps1 -RevitYear 2025
 
 # полная сборка дистрибутива (все версии + установщик)
-.\build-installer.ps1 -AppVersion 4.0.0
+.\build-installer.ps1 -AppVersion 4.0.1
 ```
 
 ### Поддерживаемые версии Revit
@@ -243,6 +243,11 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 
 - **Разработчики и ревьюеры:** мейнтейнеры репозитория [Delures/revit-mcp](https://github.com/Delures/revit-mcp).
 - **Приватность:** приложение не передаёт никакие данные по сети без явного запроса пользователя (проверка обновлений на GitHub Releases или работа с выбранным пользователем AI-клиентом).
+
+## Сообщество и связь
+
+- Telegram-канал: [@itandbim](https://t.me/itandbim)
+- Баги и предложения: [GitHub Issues](https://github.com/Delures/revit-mcp/issues)
 
 ## Лицензия
 

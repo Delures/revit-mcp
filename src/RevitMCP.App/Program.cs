@@ -15,6 +15,7 @@ namespace RevitMCP.App
         public string? McpName { get; set; }
         public bool AutoCheckUpdates { get; set; }
         public bool AutoInstallUpdate { get; set; }
+        public bool PostInstallNotify { get; set; }
         public bool RegisterTask { get; set; }
         public bool UnregisterTask { get; set; }
     }
@@ -91,9 +92,14 @@ namespace RevitMCP.App
                     opts.StartInTray = true;
                     if (a == "--background") opts.AutoCheckUpdates = true;
                 }
-                else if (a == "--show" || a == "--post-install")
+                else if (a == "--show")
                 {
                     opts.StartInTray = false;
+                }
+                else if (a == "--post-install")
+                {
+                    opts.StartInTray = true;
+                    opts.PostInstallNotify = true;
                 }
                 else if (a == "--manual")
                 {
