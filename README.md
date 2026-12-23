@@ -18,29 +18,53 @@ Supported Revit versions: **2019–2027**.
 ## Installation
 
 1. Download `RevitMCP-Setup-<version>.exe` from [Releases](https://github.com/Delures/revit-mcp/releases/latest).
-2. Run the installer. It deploys the binaries to `%LocalAppData%\RevitMCP\` and creates a `RevitMCP.addin` manifest for every supported Revit version (2019–2027).
-3. Start Revit — a **Revit MCP** tab with the agent pane button appears on the ribbon.
-4. Point your MCP client at `%LocalAppData%\RevitMCP\bin\cli\RevitMCP.Cli.exe` (see below).
+2. Run the installer. It deploys the binaries to `%LocalAppData%\RevitMCP\`, creates a `RevitMCP.addin` manifest for every supported Revit version (2019–2027), and installs the **Revit MCP** desktop & tray application.
+3. Open **Revit MCP** (from the system tray, Start menu, or the **Revit MCP** ribbon button in Revit) and connect your AI apps in one click on the **AI Clients** tab.
+4. Start Revit — your AI agent is ready to work with the model.
 
 Nothing is written into the Revit installation folder: only a manifest file (`.addin`, under 1 KB) lands there. All binaries and data stay isolated in `%LocalAppData%\RevitMCP\`.
 
-Updates are checked by a per-user Windows Task Scheduler job (**RevitMCP Update Check**) at sign-in and once a day, so Revit does not have to be running. When a new release is found, a clickable notification opens the updater, which shows the changelog, real download progress, SHA-256 verification and a "do not turn off your computer" warning. Installation starts only after you confirm it, and Revit must be closed first.
+### Updates
 
-- **Start menu → Revit MCP Updater** (or `%LocalAppData%\RevitMCP\bin\updater\RevitMCP.Updater.exe --manual`) opens the updater with its changelog and download button.
-- **`RevitMCP.Cli.exe --update`** checks headless and prints the available version; `--update --install` downloads the installer, verifies its SHA-256 and starts a silent in-place update. If Revit is running, close it first or add `--wait`; the command exits with code 3 in that case instead of half-installing.
-- If Windows loses power during an install, the next scheduled check detects the half-applied update, re-verifies the cached installer and silently repairs the installation. If the cache is gone, the notification asks you to download it again.
-- Upgrading from 1.4.x: 1.4.x has no Start-menu shortcut and no scheduled task yet. Open Revit as usual — the plugin checks at startup and shows the update banner in the **Agent Activity** pane; click it and then **Download & Install**. If Revit is not running, start `%LocalAppData%\RevitMCP\bin\updater\RevitMCP.Updater.exe --manual` directly. After 1.5.0 the task and the Start-menu shortcut are installed.
+Updates are checked automatically in the background (by the **RevitMCP Update Check** Windows Task Scheduler job and every 12 hours while **Revit MCP** is running in the tray), so Revit does not have to be open:
+
+- When a new release is available, you get a native Windows notification and a badge on the **Updates** tab (with changelog, real download progress, and SHA-256 verification).
+- You can enable **Install updates automatically** in **Settings**: the app downloads and verifies the installer in the background, waits until all Revit windows are closed, and applies the update silently.
+- **`RevitMCP.Cli.exe --update`** checks headless and prints the available version; `--update --install` downloads, verifies SHA-256 and runs a silent in-place update (close Revit first or add `--wait`; otherwise exits with code 3).
+- If Windows loses power during an install, the next check detects the half-applied update, re-verifies the cached installer and silently repairs the installation.
 
 ---
 
 ## Connecting an AI client
 
-The server speaks MCP over stdio, so the client configuration needs an absolute path to `RevitMCP.Cli.exe`:
+### One-click setup (recommended)
+
+Open **Revit MCP → AI Clients** and click **Connect** (or **Connect detected**) to register Revit MCP automatically. Before editing any config file, a `.revitmcp.bak` backup is created.
+
+You can also do the same from the command line:
+
+```powershell
+# List detected clients and connection status
+RevitMCP.Cli.exe connect --list
+
+# Connect all detected AI clients
+RevitMCP.Cli.exe connect --all
+
+# Connect or disconnect a specific client
+RevitMCP.Cli.exe connect cursor
+RevitMCP.Cli.exe disconnect cursor
+```
+
+Supported out of the box (10 clients): **Claude Desktop**, **Claude Code**, **Cursor**, **Antigravity**, **Windsurf**, **Gemini CLI**, **VS Code (Copilot)**, **OpenCode**, **Codex (OpenAI)**, and **DSH**.
+
+### Manual configuration
+
+The server speaks MCP over stdio, so any MCP client just needs the path to `RevitMCP.Cli.exe`:
 
 ```json
 {
   "mcpServers": {
-    "revit": {
+    "Revit-MCP": {
       "command": "%LOCALAPPDATA%\\RevitMCP\\bin\\cli\\RevitMCP.Cli.exe",
       "args": []
     }
@@ -48,19 +72,39 @@ The server speaks MCP over stdio, so the client configuration needs an absolute 
 }
 ```
 
-Most clients expand `%LOCALAPPDATA%` in the `command` field. If yours does not, replace it with the expanded path, e.g. `C:\Users\<you>\AppData\Local`.
+Most clients expand `%LOCALAPPDATA%` in the `command` field. If yours does not, replace it with the expanded path, e.g. `C:\Users\<you>\AppData\Local\RevitMCP\bin\cli\RevitMCP.Cli.exe`.
 
 | Client | Configuration file |
 | :--- | :--- |
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
-| Claude Code | `%USERPROFILE%\.claude.json` or `claude mcp add revit -- <path to exe>` |
+| Claude Code | `%USERPROFILE%\.claude.json` or `claude mcp add Revit-MCP -- <path to exe>` |
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
-| Antigravity | `%USERPROFILE%\.gemini\config\mcp_config.json` |
-| VS Code | `%APPDATA%\Code\User\mcp.json` (key `servers`) |
+| Antigravity | `%USERPROFILE%\.gemini\antigravity\mcp_config.json` |
+| Windsurf | `%USERPROFILE%\.codeium\windsurf\mcp_config.json` |
+| Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
+| VS Code (Copilot) | `%APPDATA%\Code\User\mcp.json` (key `servers`) |
 | OpenCode | `%USERPROFILE%\.config\opencode\opencode.json` (key `mcp`, `type: local`) |
+| Codex (OpenAI) | `%USERPROFILE%\.codex\config.toml` (`[mcp_servers.Revit-MCP]`) |
+| DSH | `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` |
 | Cline / Roo Code | `%APPDATA%\Code\User\globalStorage\<extension>\settings\cline_mcp_settings.json` |
 
 Restart the client after editing the configuration: the tool list is cached at startup. Revit must be running — without it the server still answers, but model tools report "no active session".
+
+### Direct CLI mode (zero MCP schema overhead)
+
+You can also invoke any Revit MCP tool directly from the terminal or shell-capable AI agents without loading MCP tool schemas into context:
+
+```powershell
+# List all available tools (or --json)
+RevitMCP.Cli.exe tools
+
+# Inspect parameters of a tool (snake_case or kebab-case)
+RevitMCP.Cli.exe query_sql --help
+
+# Call tools directly with flags or JSON/stdin
+RevitMCP.Cli.exe ping
+RevitMCP.Cli.exe query_sql --sql "SELECT category, COUNT(*) FROM elements GROUP BY category"
+```
 
 ### Tool profiles: Code Mode (default) vs Full
 
@@ -88,7 +132,7 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 
 | Aspect | Revit MCP (C#) |
 | :--- | :--- |
-| **Stack** | **100% C#**: .NET 8 CLI + multi-target plugin (net48 / net8.0-windows / net10.0-windows) + net48 WPF updater |
+| **Stack** | **100% C#**: .NET 8 CLI + multi-target headless plugin (net48 / net8.0-windows / net10.0-windows) + Avalonia 11 (.NET 8) desktop & tray app |
 | **IPC transport** | **Non-blocking Windows Named Pipes** (`\\.\pipe\RevitMCP-{Year}-{PID}`) + NDJSON with request multiplexing, `notifications/cancelled`, and no size limit |
 | **Several Revit instances** | **Yes**, pooled per-pipe clients routed by PID; a busy Revit never blocks another instance |
 | **Timeout, busy & dialog resilience** | **2-phase dispatch** (`acquireTimeout` 5s → fast `RevitUiBusy`), honest `Starting`/`Busy`/`ModalActive`/`Processing` states, auto-promotion >25s to background jobs (`get_job_status`/`cancel_job`), and out-of-process **`manage_dialogs`** inspection/dismissal with dangerous-button guards |
@@ -96,12 +140,13 @@ You can also override via environment variable `REVITMCP_TOOL_PROFILE=full|code`
 | **SQLite Read-Model & Staged Apply (3.0)** | Out-of-process SQLite snapshot (`sync_db` / `query_sql`) with linked RVT, views/sheets, geometry/rooms & relations extensions, smart `up_to_date` / `DocumentChanged` delta sync, and safe SQL-staged parameter/type/delete writes (`stage_sql` → `apply_changes`) with `v_staged_diff`, `dryRun`, worksharing checkout guards & auto-batching |
 | **Free-form code & Code Mode** | **Full `IRevitScriptContext` + `Tools.*` facade**: pass inline `code` (auto-saved to `%TEMP%\RevitMCP\scripts` with auto-cleanup) or `scriptPath`, with exact `#line` / Portable PDB diagnostics, `WithTransactionGroup`, and `toolCalls[]` tracing |
 | **Roslyn** | **Isolated `AssemblyLoadContext`** (.NET 8), SHA-256 delegate cache (net48), no leak between calls |
-| **UI** | **WPF DockablePane** with a live action log, safe element selection, readiness status and in-pane update history |
+| **Desktop & tray UI** | **Standalone `Revit MCP` app (Avalonia 11, Material dark theme)**: live per-project activity feed with safe element selection in Revit, 1-click setup for 10 AI clients, updates & changelog, settings (RU / EN) |
+| **Direct CLI mode** | Call any tool straight from the terminal (`RevitMCP.Cli.exe tools`, `<tool> --help`, `--param`/`--json`) with zero MCP context overhead |
 | **Structural & modeling** | Walls, slabs with openings, beams, columns, area reinforcement and rebar in millimetres |
 | **Dimensioning** | **`manage_dimensions`**: linear and chain dimensions, batch dimensioning, spot elevations, 2D overlap detection and `autoStagger` |
 | **Agent memory** | Self-improving Markdown knowledge base with automatic recall in `execute_csharp`, duplicate/conflict gates, outcome feedback and consolidation |
 | **API introspection** | **`revit_api_lookup`**: real signatures, overloads, `[Obsolete]` flags, enum values and documented exceptions of the running Revit version; deterministic failure diagnosis in `execute_csharp` |
-| **Auto-updates** | Windows Task Scheduler check without Revit, clickable notification, visible download progress, SHA-256 verification, cached-installer self-repair and multi-version changelog history |
+| **Auto-updates** | Background checks (Task Scheduler + tray app), native Windows Toast notifications, optional automatic install after Revit closes, visible download progress, SHA-256 verification, cached-installer self-repair and multi-version changelog |
 | **Clashes** | **`check_intersections`**: 3D solid intersections, volume in m³, extents |
 
 ---
