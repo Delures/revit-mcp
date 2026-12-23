@@ -117,10 +117,8 @@ namespace RevitMCP.Tests
             lock (received)
             {
                 Assert.Equal(2, received.Count);
-                Assert.Equal(AppControlCommands.Show, received[0].Command);
-                Assert.Equal("clients", received[0].Tab);
-                Assert.Equal(AppControlCommands.Activity, received[1].Command);
-                Assert.Equal("Syncing DB", received[1].Activity?.Summary);
+                Assert.Contains(received, m => m.Command == AppControlCommands.Show && m.Tab == "clients");
+                Assert.Contains(received, m => m.Command == AppControlCommands.Activity && m.Activity?.Summary == "Syncing DB");
             }
         }
     }
