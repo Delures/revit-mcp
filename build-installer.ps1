@@ -10,7 +10,7 @@ param (
     [string]$AppVersion = "",
 
     [Parameter()]
-    [string]$AppPublisher = "Delures",
+    [string]$AppPublisher = "DraftCode",
 
     [Parameter()]
     [string]$AddInGuid = "D4A8E24E-721D-40EF-8A35-1317A3EE3691",
@@ -19,10 +19,10 @@ param (
     [string[]]$RevitYears = @("2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027"),
 
     [Parameter()]
-    [string]$UpdateManifestUrl = "https://github.com/Delures/revit-mcp/releases/latest/download/update-manifest.json",
+    [string]$UpdateManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json",
 
     [Parameter()]
-    [string]$RepoUrl = "https://github.com/Delures/revit-mcp",
+    [string]$RepoUrl = "https://github.com/DraftCodeLab/revit-mcp",
 
     [Parameter()]
     [switch]$SkipBuild

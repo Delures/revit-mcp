@@ -10,10 +10,10 @@ An MCP server for Autodesk Revit, written entirely in C#. It lets an AI agent (C
 
 Supported Revit versions: **2019–2027**.
 
-[![CI](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Delures/revit-mcp/total)](https://github.com/Delures/revit-mcp/releases)
-[![Stars](https://img.shields.io/github/stars/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/stargazers)
+[![CI](https://github.com/DraftCodeLab/revit-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/DraftCodeLab/revit-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/DraftCodeLab/revit-mcp/total)](https://github.com/DraftCodeLab/revit-mcp/releases)
+[![Stars](https://img.shields.io/github/stars/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-@draftcodelab-26A5E4?logo=telegram&logoColor=white)](https://t.me/draftcodelab)
 
@@ -21,7 +21,7 @@ Supported Revit versions: **2019–2027**.
 
 ## Installation
 
-1. Download `RevitMCP-Setup-<version>.exe` from [Releases](https://github.com/Delures/revit-mcp/releases/latest).
+1. Download `RevitMCP-Setup-<version>.exe` from [Releases](https://github.com/DraftCodeLab/revit-mcp/releases/latest).
 2. Run the installer. It deploys the binaries to `%LocalAppData%\RevitMCP\`, creates a `RevitMCP.addin` manifest for every supported Revit version (2019–2027), and installs the **Revit MCP** desktop & tray application.
 3. Open **Revit MCP** (from the system tray, Start menu, or the **Revit MCP** ribbon button in Revit) and connect your AI apps in one click on the **AI Clients** tab.
 4. Start Revit — your AI agent is ready to work with the model.
@@ -289,15 +289,16 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 
 ## Code Signing Policy
 
-Free code signing is provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application in progress).
+Free code signing is provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-- **Committers and reviewers:** repository maintainers listed on [GitHub](https://github.com/Delures/revit-mcp).
+- **Committers and reviewers:** repository maintainers listed on [GitHub](https://github.com/DraftCodeLab/revit-mcp).
+- **Signed artifacts:** official release installers (`RevitMCP-Setup-*.exe`) and binaries built exclusively via GitHub Actions from tagged releases.
 - **Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it (such as checking GitHub Releases for updates or connecting to a user-configured AI client).
 
 ## Community & Contact
 
-- Telegram channel: [@itandbim](https://t.me/itandbim)
-- Bugs & feature requests: [GitHub Issues](https://github.com/Delures/revit-mcp/issues)
+- Telegram channel: [@draftcodelab](https://t.me/draftcodelab)
+- Bugs & feature requests: [GitHub Issues](https://github.com/DraftCodeLab/revit-mcp/issues)
 
 ## License
 

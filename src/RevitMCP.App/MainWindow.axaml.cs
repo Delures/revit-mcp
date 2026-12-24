@@ -1414,7 +1414,7 @@ namespace RevitMCP.App
 
         private void OnOpenReleasesClick(object? sender, RoutedEventArgs e)
         {
-            OpenExternalUrl("https://github.com/Delures/revit-mcp/releases");
+            OpenExternalUrl("https://github.com/DraftCodeLab/revit-mcp/releases");
         }
 
         private void OnOpenTelegramClick(object? sender, RoutedEventArgs e)

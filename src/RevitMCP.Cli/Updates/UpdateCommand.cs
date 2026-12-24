@@ -21,7 +21,7 @@ namespace RevitMCP.Cli.Updates
     public static class UpdateCommand
     {
         public const string DefaultManifestUrl =
-            "https://github.com/Delures/revit-mcp/releases/latest/download/update-manifest.json";
+            "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json";
 
         internal static async Task<int> RunAsync(bool install, bool waitForRevit, CancellationToken ct)
         {
