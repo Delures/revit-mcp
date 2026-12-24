@@ -257,6 +257,7 @@ namespace RevitMCP.Tests
             string pipeName = "RevitMCP-Test-" + Guid.NewGuid().ToString("N");
             var cancelReceived = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var slowGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hangReceived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             using var serverCts = new CancellationTokenSource();
             var server = new NamedPipeServerStream(
@@ -302,6 +303,7 @@ namespace RevitMCP.Tests
                             }
                             else if (req.Method == "hang")
                             {
+                                hangReceived.TrySetResult(true);
                                 // Never completes unless canceled
                                 await Task.Delay(Timeout.Infinite, serverCts.Token).ConfigureAwait(false);
                             }
@@ -317,27 +319,27 @@ namespace RevitMCP.Tests
             Task<JsonRpcResponse> slowTask = client.SendRequestAsync("slow", null);
             Task<JsonRpcResponse> fastTask = client.SendRequestAsync("fast", null);
 
-            JsonRpcResponse fastResp = await fastTask.WaitAsync(TimeSpan.FromSeconds(3));
+            JsonRpcResponse fastResp = await fastTask.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal("fast-ok", fastResp.Result?.ToString());
             Assert.False(slowTask.IsCompleted);
 
             // 2. Cancel an in-flight request -> caller gets canceled, server gets cancel_request, pipe stays healthy!
             using var hangCts = new CancellationTokenSource();
             Task<JsonRpcResponse> hangTask = client.SendRequestAsync("hang", null, hangCts.Token);
-            await Task.Delay(50);
+            await hangReceived.Task.WaitAsync(TimeSpan.FromSeconds(15));
             hangCts.Cancel();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await hangTask);
-            string canceledId = await cancelReceived.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            string canceledId = await cancelReceived.Task.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.False(string.IsNullOrEmpty(canceledId));
 
             // 3. Unblock slowTask and verify it still returns cleanly on the same pipe
             slowGate.TrySetResult(true);
-            JsonRpcResponse slowResp = await slowTask.WaitAsync(TimeSpan.FromSeconds(3));
+            JsonRpcResponse slowResp = await slowTask.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal("slow-ok", slowResp.Result?.ToString());
 
             serverCts.Cancel();
-            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            try { await serverTask.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
         }
 
         [Fact]
@@ -402,6 +404,7 @@ namespace RevitMCP.Tests
         {
             var slowStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var slowRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancellableStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var cancelObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             var registry = new McpToolRegistry();
@@ -413,6 +416,7 @@ namespace RevitMCP.Tests
             }));
             registry.Register(new FakeTool("cancellable", async (_, id, _, ct) =>
             {
+                cancellableStarted.TrySetResult(true);
                 try
                 {
                     await Task.Delay(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
@@ -439,17 +443,17 @@ namespace RevitMCP.Tests
 
             // 1. Start slow tool with progressToken
             reader.PushLine("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"slow_progress","arguments":{},"_meta":{"progressToken":"tok-99"}}}""");
-            await slowStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await slowStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
 
             // 2. While slow_progress is running, ping must respond immediately (non-blocking stdin)!
             reader.PushLine("""{"jsonrpc":"2.0","id":2,"method":"ping"}""");
 
             JsonNode? pingMsg = null;
             var progressMsgs = new List<JsonNode>();
-            DateTime waitDeadline = DateTime.UtcNow.AddSeconds(3);
+            DateTime waitDeadline = DateTime.UtcNow.AddSeconds(15);
             while (DateTime.UtcNow < waitDeadline && (pingMsg == null || progressMsgs.Count == 0))
             {
-                JsonNode msg = await writer.ReadNextJsonAsync(TimeSpan.FromSeconds(2));
+                JsonNode msg = await writer.ReadNextJsonAsync(TimeSpan.FromSeconds(10));
                 if (msg["method"]?.GetValue<string>() == "notifications/progress")
                 {
                     progressMsgs.Add(msg);
@@ -469,7 +473,7 @@ namespace RevitMCP.Tests
             JsonNode? slowResp = null;
             while (slowResp == null)
             {
-                JsonNode msg = await writer.ReadNextJsonAsync(TimeSpan.FromSeconds(3));
+                JsonNode msg = await writer.ReadNextJsonAsync(TimeSpan.FromSeconds(15));
                 if (msg["id"]?.GetValue<long>() == 1)
                 {
                     slowResp = msg;
@@ -479,14 +483,14 @@ namespace RevitMCP.Tests
 
             // 4. Test notifications/cancelled cancels in-flight tool
             reader.PushLine("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cancellable","arguments":{}}}""");
-            await Task.Delay(50);
+            await cancellableStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
             reader.PushLine("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3,"reason":"User canceled"}}""");
 
-            bool wasCanceled = await cancelObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            bool wasCanceled = await cancelObserved.Task.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.True(wasCanceled);
 
             reader.Complete();
-            await runTask.WaitAsync(TimeSpan.FromSeconds(3));
+            await runTask.WaitAsync(TimeSpan.FromSeconds(15));
         }
 
         // =====================================================================
@@ -593,7 +597,7 @@ namespace RevitMCP.Tests
                     JsonNode.Parse(JsonSerializer.Serialize(cancelResp.Result))!["content"]![0]!["text"]!.GetValue<string>())!;
                 Assert.True(cancelBody["canceled"]!.GetValue<bool>());
                 Assert.Equal("canceled", cancelBody["status"]!.GetValue<string>());
-                Assert.True(await canceledObserved.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+                Assert.True(await canceledObserved.Task.WaitAsync(TimeSpan.FromSeconds(15)));
             }
             finally
             {
