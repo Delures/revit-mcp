@@ -979,6 +979,107 @@
           "installers": 63
         }
       ]
+    },
+    "2026-12-24": {
+      "total": 6940,
+      "installers": 2001,
+      "releases": [
+        {
+          "tag": "v4.0.2",
+          "total": 558,
+          "installers": 110
+        },
+        {
+          "tag": "v4.0.1",
+          "total": 70,
+          "installers": 24
+        },
+        {
+          "tag": "v4.0.0",
+          "total": 15,
+          "installers": 7
+        },
+        {
+          "tag": "v3.0.2",
+          "total": 65,
+          "installers": 19
+        },
+        {
+          "tag": "v3.0.1",
+          "total": 19,
+          "installers": 5
+        },
+        {
+          "tag": "v3.0.0",
+          "total": 476,
+          "installers": 122
+        },
+        {
+          "tag": "v2.2.0",
+          "total": 562,
+          "installers": 137
+        },
+        {
+          "tag": "v2.1.0",
+          "total": 1303,
+          "installers": 291
+        },
+        {
+          "tag": "v2.0.0",
+          "total": 915,
+          "installers": 242
+        },
+        {
+          "tag": "v1.6.0",
+          "total": 1577,
+          "installers": 415
+        },
+        {
+          "tag": "v1.5.1",
+          "total": 273,
+          "installers": 118
+        },
+        {
+          "tag": "v1.5.0",
+          "total": 268,
+          "installers": 129
+        },
+        {
+          "tag": "v1.4.1",
+          "total": 34,
+          "installers": 26
+        },
+        {
+          "tag": "v1.4.0",
+          "total": 27,
+          "installers": 13
+        },
+        {
+          "tag": "v1.3.0",
+          "total": 192,
+          "installers": 82
+        },
+        {
+          "tag": "v1.2.2",
+          "total": 360,
+          "installers": 168
+        },
+        {
+          "tag": "v1.2.1",
+          "total": 25,
+          "installers": 16
+        },
+        {
+          "tag": "v1.2.0",
+          "total": 43,
+          "installers": 14
+        },
+        {
+          "tag": "v1.0.0",
+          "total": 158,
+          "installers": 63
+        }
+      ]
     }
   }
 }
