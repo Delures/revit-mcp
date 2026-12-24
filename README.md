@@ -287,14 +287,6 @@ The API package version is pinned in `Directory.Build.props` (`RevitApiVersion`)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
-## Code Signing Policy
-
-Free code signing is provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Committers and reviewers:** repository maintainers listed on [GitHub](https://github.com/DraftCodeLab/revit-mcp).
-- **Signed artifacts:** official release installers (`RevitMCP-Setup-*.exe`) and binaries built exclusively via GitHub Actions from tagged releases.
-- **Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it (such as checking GitHub Releases for updates or connecting to a user-configured AI client).
-
 ## Community & Contact
 
 - Telegram channel: [@draftcodelab](https://t.me/draftcodelab)

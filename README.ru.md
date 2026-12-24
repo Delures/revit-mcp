@@ -287,14 +287,6 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 
-## Политика подписи кода (Code Signing Policy)
-
-Бесплатная подпись кода предоставляется [SignPath.io](https://about.signpath.io/), сертификат — [SignPath Foundation](https://signpath.org/).
-
-- **Разработчики и ревьюеры:** мейнтейнеры репозитория [DraftCodeLab/revit-mcp](https://github.com/DraftCodeLab/revit-mcp).
-- **Подписываемые артефакты:** официальные установщики (`RevitMCP-Setup-*.exe`) и бинарные файлы, собранные исключительно через GitHub Actions по тегам релизов.
-- **Приватность:** приложение не передаёт никакие данные по сети без явного запроса пользователя (проверка обновлений на GitHub Releases или работа с выбранным пользователем AI-клиентом).
-
 ## Сообщество и связь
 
 - Telegram-канал: [@draftcodelab](https://t.me/draftcodelab)
