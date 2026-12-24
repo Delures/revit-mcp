@@ -191,7 +191,7 @@ namespace RevitMCP.App.Updates
 
         public static void LaunchSilentInstaller(string installerPath, string rootDirectory, bool verySilent)
         {
-            string logsDir = Path.Combine(rootDirectory, "logs");
+            string logsDir = McpStorageContext.GetLogsDirectory(rootDirectory);
             Directory.CreateDirectory(logsDir);
 
             string mode = verySilent ? "/VERYSILENT" : "/SILENT";

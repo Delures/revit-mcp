@@ -93,7 +93,7 @@ namespace RevitMCP.Plugin.Ipc
             }
         }
 
-        public static async Task<JsonRpcResponse> DispatchWithActivityAsync<TResult>(
+        public static Task<JsonRpcResponse> DispatchWithActivityAsync<TResult>(
             IpcContext context,
             object? requestId,
             string agentName,
@@ -103,13 +103,36 @@ namespace RevitMCP.Plugin.Ipc
             CancellationToken cancellationToken,
             bool readOnly = false)
         {
+            return DispatchWithActivityAsync(
+                context,
+                requestId,
+                agentName,
+                summary,
+                (app, _) => work(app),
+                outcomeExtractor,
+                cancellationToken,
+                readOnly);
+        }
+
+        public static async Task<JsonRpcResponse> DispatchWithActivityAsync<TResult>(
+            IpcContext context,
+            object? requestId,
+            string agentName,
+            string summary,
+            Func<UIApplication, Action<double?, string?>, TResult> work,
+            Func<TResult, (bool success, List<long>? affectedIds, string? errorMessage)> outcomeExtractor,
+            CancellationToken cancellationToken,
+            bool readOnly = false)
+        {
             string activityId = context.ActivityPublisher?.BeginActivity(agentName, summary) ?? string.Empty;
             var sw = Stopwatch.StartNew();
+            Action<double?, string?> reportProgress = (p, msg) =>
+                context.ActivityPublisher?.UpdateProgress(activityId, p, msg);
 
             try
             {
                 var rawResult = await context.Dispatcher.DispatchAsync(
-                    app => (object?)work(app),
+                    app => (object?)work(app, reportProgress),
                     summary,
                     agentName,
                     cancellationToken,

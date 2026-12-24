@@ -41,7 +41,7 @@ namespace RevitMCP.Cli.Scripting
         }
 
         public static string GetDefaultRootDirectory() =>
-            Path.Combine(Path.GetTempPath(), "RevitMCP", "scripts");
+            RevitMCP.Shared.McpStorageContext.ScriptsDirectory;
 
         /// <summary>
         /// Persists inline C# code to a readable .cs file inside <see cref="RootDirectory"/>

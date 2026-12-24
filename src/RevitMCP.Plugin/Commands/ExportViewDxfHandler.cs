@@ -175,7 +175,7 @@ namespace RevitMCP.Plugin.Commands
                 }
                 else
                 {
-                    var defaultDir = Path.Combine(Path.GetTempPath(), "RevitMCP_Dxf");
+                    var defaultDir = RevitMCP.Shared.McpStorageContext.DxfExportsDirectory;
                     Directory.CreateDirectory(defaultDir);
                     string safeName = string.Concat(targetView.Name.Split(Path.GetInvalidFileNameChars()));
                     if (string.IsNullOrWhiteSpace(safeName)) safeName = "view";

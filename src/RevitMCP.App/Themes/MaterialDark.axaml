@@ -165,6 +165,22 @@
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
+    <!-- MD3 Project Selector ComboBox -->
+    <Style Selector="ComboBox.md-select">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceCard}" />
+        <Setter Property="Foreground" Value="{StaticResource MdOnSurface}" />
+        <Setter Property="BorderBrush" Value="{StaticResource MdOutline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="11,6" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ComboBox.md-select:pointerover /template/ Border#Background">
+        <Setter Property="Background" Value="{StaticResource MdSurfaceHigh}" />
+        <Setter Property="BorderBrush" Value="#1D6B87" />
+    </Style>
+
     <!-- MD3 Segmented Button -->
     <Style Selector="Button.md-segment">
         <Setter Property="Background" Value="{StaticResource MdSurfaceLow}" />
@@ -203,6 +219,32 @@
     <Style Selector="Button.titlebar-close:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="#C42B1C" />
         <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- MD3 Virtualized Feed ListBox (no chrome, no selection highlight) -->
+    <Style Selector="ListBox.md-vlist">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,6,10" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.md-vlist ListBoxItem:selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
     </Style>
 
 </Styles>

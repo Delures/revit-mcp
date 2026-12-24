@@ -27,5 +27,6 @@ namespace RevitMCP.Plugin.Scripting
         void WithTransactionGroup(string groupName, Action action);
 
         void AddAffectedElements(IEnumerable<ElementId> elementIds);
+        void ReportProgress(double? progress, string? message = null);
     }
 }

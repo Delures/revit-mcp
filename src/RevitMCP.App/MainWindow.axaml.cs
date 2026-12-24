@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -36,6 +37,9 @@ namespace RevitMCP.App
         private readonly App _app;
         private readonly ActivityFeedStore _activityStore = new();
         private readonly List<ActivityEvent> _activities = new();
+        private readonly Dictionary<string, (ProgressBar Bar, TextBlock BadgeText, TextBlock ProgressLabel)> _liveCardHandles = new(StringComparer.Ordinal);
+        private ComboBox? _projectCombo;
+        private string _lastProjectSelectorSignature = string.Empty;
         private readonly DispatcherTimer _sessionPollTimer;
         private readonly DispatcherTimer _snackbarTimer;
         private readonly DispatcherTimer _periodicUpdateTimer;
@@ -48,6 +52,7 @@ namespace RevitMCP.App
         private bool _suppressSwitchEvents;
         private bool _isUpdateBusy;
         private bool _showFullChangelog;
+        private bool _showNotInstalledClients;
         private string? _readyAutoInstallPath;
         private string? _readyAutoInstallVersion;
         private bool _autoInstallTriggered;
@@ -65,6 +70,7 @@ namespace RevitMCP.App
         {
             _app = app;
             InitializeComponent();
+            InitializeVirtualizedLists();
 
             LoadInitialPreferences();
             ApplyLocalization();
@@ -209,6 +215,9 @@ namespace RevitMCP.App
         public void PushLiveActivity(ActivityEvent ev)
         {
             int existingIdx = _activities.FindIndex(a => string.Equals(a.Id, ev.Id, StringComparison.Ordinal));
+            bool wasRunning = existingIdx >= 0 &&
+                string.Equals(_activities[existingIdx].Status, ActivityStatuses.Running, StringComparison.OrdinalIgnoreCase);
+
             if (existingIdx >= 0)
             {
                 _activities[existingIdx] = ev;
@@ -224,8 +233,17 @@ namespace RevitMCP.App
 
             if (_activeTab == "activity")
             {
+                // In-place update for running progress ticks so indeterminate animations and scroll don't flicker.
+                if (wasRunning &&
+                    string.Equals(ev.Status, ActivityStatuses.Running, StringComparison.OrdinalIgnoreCase) &&
+                    _liveCardHandles.TryGetValue(ev.Id, out var handle))
+                {
+                    UpdateLiveCardProgress(handle.Bar, handle.BadgeText, handle.ProgressLabel, ev);
+                    return;
+                }
+
                 RefreshProjectChips();
-            TryTriggerDeferredAutoInstall();
+                TryTriggerDeferredAutoInstall();
                 RenderActivityList();
             }
         }
@@ -387,7 +405,10 @@ namespace RevitMCP.App
 
         private void RefreshProjectChips()
         {
-            SessionsChipsPanel.Children.Clear();
+            if (_projectCombo != null && _projectCombo.IsDropDownOpen)
+            {
+                return;
+            }
 
             // Build lookup of currently active Revit sessions by DocumentKey for live status dots.
             var activeByKey = new Dictionary<string, RevitSessionInfo>(StringComparer.OrdinalIgnoreCase);
@@ -404,23 +425,29 @@ namespace RevitMCP.App
             var projects = new Dictionary<string, (string Title, string? Version, string? UiState, bool IsActive)>(StringComparer.OrdinalIgnoreCase);
             foreach (ActivityEvent ev in _activities)
             {
-                string? key = ResolveProjectKey(ev.DocumentKey, ev.DocumentTitle);
-                if (string.IsNullOrEmpty(key) || projects.ContainsKey(key!)) continue;
+                foreach (var docRef in GetEventDocuments(ev))
+                {
+                    string? key = ResolveProjectKey(docRef.DocumentKey, docRef.DocumentTitle);
+                    if (string.IsNullOrEmpty(key) || projects.ContainsKey(key!)) continue;
 
-                string title = string.IsNullOrWhiteSpace(ev.DocumentTitle) ? key! : ev.DocumentTitle!;
-                if (activeByKey.TryGetValue(key!, out RevitSessionInfo? activeSession))
-                {
-                    projects[key!] = (title, activeSession.RevitVersion ?? ev.RevitVersion, activeSession.UiState, true);
-                }
-                else
-                {
-                    projects[key!] = (title, ev.RevitVersion, null, false);
+                    string title = string.IsNullOrWhiteSpace(docRef.DocumentTitle) ? key! : docRef.DocumentTitle!;
+                    if (activeByKey.TryGetValue(key!, out RevitSessionInfo? activeSession))
+                    {
+                        projects[key!] = (title, activeSession.RevitVersion ?? ev.RevitVersion, activeSession.UiState, true);
+                    }
+                    else
+                    {
+                        projects[key!] = (title, ev.RevitVersion, null, false);
+                    }
                 }
             }
 
             if (projects.Count == 0)
             {
                 _selectedProjectKey = null;
+                _projectCombo = null;
+                _lastProjectSelectorSignature = string.Empty;
+                SessionsChipsPanel.Children.Clear();
                 SessionsChipsPanel.IsVisible = false;
                 UpdateClearButtonLabel();
                 return;
@@ -433,6 +460,88 @@ namespace RevitMCP.App
             }
             UpdateClearButtonLabel();
 
+            var orderedProjects = projects
+                .OrderByDescending(kv => kv.Value.IsActive)
+                .ThenBy(kv => kv.Value.Title, NaturalStringComparer.Instance)
+                .ToList();
+
+            string BuildSignature(string? selectedKey) =>
+                $"{_lang}|{selectedKey ?? ""}|" + string.Join(";", orderedProjects.Select(kv =>
+                    $"{kv.Key}|{kv.Value.Title}|{kv.Value.Version}|{kv.Value.UiState}|{kv.Value.IsActive}"));
+
+            string signature = BuildSignature(_selectedProjectKey);
+            if (string.Equals(signature, _lastProjectSelectorSignature, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _lastProjectSelectorSignature = signature;
+            SessionsChipsPanel.Children.Clear();
+            _projectCombo = null;
+
+            if (orderedProjects.Count > 3)
+            {
+                var combo = new ComboBox
+                {
+                    MinWidth = 260,
+                    MaxDropDownHeight = 320,
+                    Margin = new Thickness(0, 0, 0, 4)
+                };
+                combo.Classes.Add("md-select");
+
+                var allItem = new ComboBoxItem
+                {
+                    Tag = null,
+                    Content = new TextBlock
+                    {
+                        Text = $"{AppStrings.Get("Activity.AllProjects", _lang)} ({orderedProjects.Count})",
+                        FontSize = 12,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                combo.Items.Add(allItem);
+
+                int selectedIdx = 0;
+                for (int i = 0; i < orderedProjects.Count; i++)
+                {
+                    string projectKey = orderedProjects[i].Key;
+                    var info = orderedProjects[i].Value;
+
+                    var row = BuildProjectLabelContent(info.Title, info.Version, info.UiState, info.IsActive);
+                    var item = new ComboBoxItem
+                    {
+                        Tag = projectKey,
+                        Content = row
+                    };
+                    combo.Items.Add(item);
+
+                    if (string.Equals(_selectedProjectKey, projectKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selectedIdx = i + 1;
+                    }
+                }
+
+                combo.SelectedIndex = selectedIdx;
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (combo.SelectedItem is ComboBoxItem sel)
+                    {
+                        string? nextKey = sel.Tag as string;
+                        if (!string.Equals(_selectedProjectKey, nextKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _selectedProjectKey = nextKey;
+                            _lastProjectSelectorSignature = BuildSignature(_selectedProjectKey);
+                            UpdateClearButtonLabel();
+                            RenderActivityList();
+                        }
+                    }
+                };
+
+                _projectCombo = combo;
+                SessionsChipsPanel.Children.Add(combo);
+                return;
+            }
+
             var allBtn = new Button
             {
                 Content = AppStrings.Get("Activity.AllProjects", _lang),
@@ -444,40 +553,17 @@ namespace RevitMCP.App
             {
                 _selectedProjectKey = null;
                 RefreshProjectChips();
-            TryTriggerDeferredAutoInstall();
+                TryTriggerDeferredAutoInstall();
                 RenderActivityList();
             };
             SessionsChipsPanel.Children.Add(allBtn);
 
-            foreach (var kv in projects)
+            foreach (var kv in orderedProjects)
             {
                 string projectKey = kv.Key;
                 var info = kv.Value;
 
-                IBrush dotColor;
-                if (!info.IsActive)
-                {
-                    dotColor = Brush("MdOnSurfaceMuted");
-                }
-                else
-                {
-                    dotColor = info.UiState switch
-                    {
-                        RevitUiStates.Ready => Brush("MdSuccess"),
-                        RevitUiStates.InSketchMode or RevitUiStates.Processing => Brush("MdWarning"),
-                        _ => Brush("MdError")
-                    };
-                }
-
-                var chipContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-                chipContent.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = dotColor, VerticalAlignment = VerticalAlignment.Center });
-                string label = string.IsNullOrWhiteSpace(info.Version) ? info.Title : $"{info.Title} · R{info.Version}";
-                chipContent.Children.Add(new TextBlock
-                {
-                    Text = label,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 12
-                });
+                var chipContent = BuildProjectLabelContent(info.Title, info.Version, info.UiState, info.IsActive);
 
                 var chipBtn = new Button
                 {
@@ -495,10 +581,80 @@ namespace RevitMCP.App
                         ? null
                         : projectKey;
                     RefreshProjectChips();
-            TryTriggerDeferredAutoInstall();
+                    TryTriggerDeferredAutoInstall();
                     RenderActivityList();
                 };
                 SessionsChipsPanel.Children.Add(chipBtn);
+            }
+        }
+
+        private StackPanel BuildProjectLabelContent(string title, string? version, string? uiState, bool isActive)
+        {
+            IBrush dotColor;
+            if (!isActive)
+            {
+                dotColor = Brush("MdOnSurfaceMuted");
+            }
+            else
+            {
+                dotColor = uiState switch
+                {
+                    RevitUiStates.Ready => Brush("MdSuccess"),
+                    RevitUiStates.InSketchMode or RevitUiStates.Processing => Brush("MdWarning"),
+                    _ => Brush("MdError")
+                };
+            }
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+            content.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = dotColor, VerticalAlignment = VerticalAlignment.Center });
+            string label = string.IsNullOrWhiteSpace(version) ? title : $"{title} · R{version}";
+            content.Children.Add(new TextBlock
+            {
+                Text = label,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 12
+            });
+            return content;
+        }
+
+        private sealed class NaturalStringComparer : IComparer<string>
+        {
+            public static readonly NaturalStringComparer Instance = new();
+
+            public int Compare(string? x, string? y)
+            {
+                if (ReferenceEquals(x, y)) return 0;
+                if (x == null) return -1;
+                if (y == null) return 1;
+
+                int ix = 0, iy = 0;
+                while (ix < x.Length && iy < y.Length)
+                {
+                    if (char.IsDigit(x[ix]) && char.IsDigit(y[iy]))
+                    {
+                        int sx = ix;
+                        while (ix < x.Length && char.IsDigit(x[ix])) ix++;
+                        int sy = iy;
+                        while (iy < y.Length && char.IsDigit(y[iy])) iy++;
+
+                        string nx = x.Substring(sx, ix - sx).TrimStart('0');
+                        string ny = y.Substring(sy, iy - sy).TrimStart('0');
+                        int cmp = nx.Length.CompareTo(ny.Length);
+                        if (cmp == 0) cmp = string.CompareOrdinal(nx, ny);
+                        if (cmp != 0) return cmp;
+                    }
+                    else
+                    {
+                        char cx = char.ToUpperInvariant(x[ix]);
+                        char cy = char.ToUpperInvariant(y[iy]);
+                        int cmp = cx.CompareTo(cy);
+                        if (cmp != 0) return cmp;
+                        ix++;
+                        iy++;
+                    }
+                }
+
+                return x.Length.CompareTo(y.Length);
             }
         }
 
@@ -509,17 +665,88 @@ namespace RevitMCP.App
             return null;
         }
 
+        private static List<ActivityDocumentRef> GetEventDocuments(ActivityEvent ev)
+        {
+            if (ev.AffectedDocuments != null && ev.AffectedDocuments.Count > 0)
+            {
+                return ev.AffectedDocuments;
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.DocumentKey) || !string.IsNullOrWhiteSpace(ev.DocumentTitle))
+            {
+                return new List<ActivityDocumentRef>
+                {
+                    new ActivityDocumentRef
+                    {
+                        DocumentKey = ev.DocumentKey,
+                        DocumentTitle = ev.DocumentTitle
+                    }
+                };
+            }
+
+            return new List<ActivityDocumentRef>();
+        }
+
+        private static bool EventMatchesProject(ActivityEvent ev, string projectKey)
+        {
+            foreach (var docRef in GetEventDocuments(ev))
+            {
+                if (string.Equals(ResolveProjectKey(docRef.DocumentKey, docRef.DocumentTitle), projectKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void UpdateLiveCardProgress(ProgressBar bar, TextBlock badgeText, TextBlock progressLabel, ActivityEvent ev)
+        {
+            if (ev.Progress.HasValue)
+            {
+                double pct = Math.Clamp(ev.Progress.Value * 100.0, 0.0, 100.0);
+                bar.IsIndeterminate = false;
+                bar.Value = pct;
+                badgeText.Text = $"{AppStrings.Get("Activity.StatusRunning", _lang)} · {(int)Math.Round(pct)}%";
+            }
+            else
+            {
+                bar.IsIndeterminate = true;
+                badgeText.Text = AppStrings.Get("Activity.StatusRunning", _lang);
+            }
+
+            bool hasText = !string.IsNullOrWhiteSpace(ev.ProgressText);
+            progressLabel.IsVisible = hasText;
+            if (hasText)
+            {
+                progressLabel.Text = ev.ProgressText!;
+            }
+        }
+
+        private void InitializeVirtualizedLists()
+        {
+            ActivityListBox.ItemTemplate = new FuncDataTemplate<ActivityEvent>(
+                (ev, _) => ev == null ? new Border() : BuildActivityCard(ev),
+                supportsRecycling: false);
+
+            ClientsListBox.ItemTemplate = new FuncDataTemplate<object>(
+                (row, _) => BuildClientListRow(row),
+                supportsRecycling: false);
+
+            ReleaseNotesListBox.ItemTemplate = new FuncDataTemplate<object>(
+                (row, _) => BuildChangelogRow(row),
+                supportsRecycling: false);
+        }
+
         private void RenderActivityList()
         {
-            ActivityListPanel.Children.Clear();
+            _liveCardHandles.Clear();
 
             IEnumerable<ActivityEvent> filtered = _activities;
             if (!string.IsNullOrEmpty(_selectedProjectKey))
             {
-                filtered = filtered.Where(a => string.Equals(
-                    ResolveProjectKey(a.DocumentKey, a.DocumentTitle),
-                    _selectedProjectKey,
-                    StringComparison.OrdinalIgnoreCase));
+                string selectedKey = _selectedProjectKey!;
+                filtered = filtered.Where(a => EventMatchesProject(a, selectedKey));
             }
 
             if (_activityFilter == "running")
@@ -531,24 +758,28 @@ namespace RevitMCP.App
                 filtered = filtered.Where(a => string.Equals(a.Status, ActivityStatuses.Error, StringComparison.OrdinalIgnoreCase));
             }
 
-            List<ActivityEvent> list = filtered.Take(100).ToList();
+            List<ActivityEvent> list = filtered.ToList();
             ActivityEmptyCard.IsVisible = list.Count == 0;
             ActivityEmptyText.Text = AppStrings.Get("Activity.Empty", _lang);
-
-            foreach (ActivityEvent ev in list)
-            {
-                ActivityListPanel.Children.Add(BuildActivityCard(ev));
-            }
+            ActivityListBox.IsVisible = list.Count > 0;
+            ActivityListBox.ItemsSource = list;
         }
 
         private Control BuildActivityCard(ActivityEvent ev)
         {
+            bool isRunning = string.Equals(ev.Status, ActivityStatuses.Running, StringComparison.OrdinalIgnoreCase);
             var (statusText, statusFg, statusBg) = ev.Status switch
             {
                 ActivityStatuses.Running => (AppStrings.Get("Activity.StatusRunning", _lang), Brush("MdWarning"), Brush("MdWarningBg")),
                 ActivityStatuses.Error => (AppStrings.Get("Activity.StatusError", _lang), Brush("MdError"), Brush("MdErrorBg")),
                 _ => (AppStrings.Get("Activity.StatusDone", _lang), Brush("MdSuccess"), Brush("MdSuccessBg"))
             };
+
+            if (isRunning && ev.Progress.HasValue)
+            {
+                int pct = (int)Math.Round(Math.Clamp(ev.Progress.Value * 100.0, 0.0, 100.0));
+                statusText = $"{statusText} · {pct}%";
+            }
 
             var root = new StackPanel { Spacing = 8 };
 
@@ -561,22 +792,75 @@ namespace RevitMCP.App
             {
                 meta.Children.Add(new TextBlock { Text = $"{ev.DurationMs.Value} ms", Foreground = Brush("MdOnSurfaceMuted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
             }
-            if (!string.IsNullOrWhiteSpace(ev.RevitVersion) || !string.IsNullOrWhiteSpace(ev.DocumentTitle))
+
+            var eventDocs = GetEventDocuments(ev);
+            string revitPart = !string.IsNullOrWhiteSpace(ev.RevitVersion) ? $"Revit {ev.RevitVersion}" : string.Empty;
+            if (eventDocs.Count > 1)
             {
-                string revitPart = !string.IsNullOrWhiteSpace(ev.RevitVersion) ? $"Revit {ev.RevitVersion}" : string.Empty;
-                string docPart = !string.IsNullOrWhiteSpace(ev.DocumentTitle) ? ev.DocumentTitle! : string.Empty;
-                string combined = string.IsNullOrEmpty(revitPart)
-                    ? docPart
-                    : (string.IsNullOrEmpty(docPart) ? revitPart : $"{revitPart} · {docPart}");
-                meta.Children.Add(new TextBlock { Text = combined, Foreground = Brush("MdOnSurfaceMuted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+                if (!string.IsNullOrEmpty(revitPart))
+                {
+                    meta.Children.Add(new TextBlock
+                    {
+                        Text = revitPart,
+                        Foreground = Brush("MdOnSurfaceMuted"),
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+
+                string multiDocsTooltip = string.Join("\n", eventDocs
+                    .Select(d => !string.IsNullOrWhiteSpace(d.DocumentTitle) ? d.DocumentTitle! : (d.DocumentKey ?? "?"))
+                    .OrderBy(t => t, NaturalStringComparer.Instance)
+                    .Select(t => $"• {t}"));
+
+                var multiBadge = new Border
+                {
+                    Background = Brush("MdMutedBg"),
+                    BorderBrush = Brush("MdOutline"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(7, 1),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = AppStrings.Format("Activity.MultiProjects", _lang, eventDocs.Count),
+                        Foreground = Brush("MdOnSurface"),
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                ToolTip.SetTip(multiBadge, multiDocsTooltip);
+                ToolTip.SetShowDelay(multiBadge, 120);
+                meta.Children.Add(multiBadge);
+            }
+            else
+            {
+                string docPart = (eventDocs.Count == 1 && !string.IsNullOrWhiteSpace(eventDocs[0].DocumentTitle))
+                    ? eventDocs[0].DocumentTitle!
+                    : string.Empty;
+
+                if (!string.IsNullOrEmpty(revitPart) || !string.IsNullOrEmpty(docPart))
+                {
+                    string combined = string.IsNullOrEmpty(revitPart)
+                        ? docPart
+                        : (string.IsNullOrEmpty(docPart) ? revitPart : $"{revitPart} · {docPart}");
+                    meta.Children.Add(new TextBlock
+                    {
+                        Text = combined,
+                        Foreground = Brush("MdOnSurfaceMuted"),
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
             }
 
+            var badgeText = new TextBlock { Text = statusText, Foreground = statusFg, FontSize = 11, FontWeight = FontWeight.SemiBold };
             var badge = new Border
             {
                 Background = statusBg,
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(9, 3),
-                Child = new TextBlock { Text = statusText, Foreground = statusFg, FontSize = 11, FontWeight = FontWeight.SemiBold }
+                Child = badgeText
             };
             Grid.SetColumn(badge, 1);
 
@@ -584,14 +868,27 @@ namespace RevitMCP.App
             topGrid.Children.Add(badge);
             root.Children.Add(topGrid);
 
-            // Summary
-            root.Children.Add(new TextBlock
+            // Summary (+ optional live progress detail)
+            var summaryRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            summaryRow.Children.Add(new TextBlock
             {
                 Text = ev.Summary,
                 FontSize = 13,
                 Foreground = Brush("MdOnSurface"),
                 TextWrapping = TextWrapping.Wrap
             });
+            var progressLabel = new TextBlock
+            {
+                Text = ev.ProgressText ?? string.Empty,
+                FontSize = 11,
+                Foreground = Brush("MdOnSurfaceMuted"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 0, 0),
+                IsVisible = isRunning && !string.IsNullOrWhiteSpace(ev.ProgressText)
+            };
+            Grid.SetColumn(progressLabel, 1);
+            summaryRow.Children.Add(progressLabel);
+            root.Children.Add(summaryRow);
 
             // Error block if present
             if (!string.IsNullOrWhiteSpace(ev.ErrorMessage))
@@ -653,23 +950,153 @@ namespace RevitMCP.App
                 root.Children.Add(selectBtn);
             }
 
+            if (isRunning)
+            {
+                var contentHost = new Border
+                {
+                    Padding = new Thickness(16),
+                    Child = root
+                };
+
+                var progressBar = new ProgressBar
+                {
+                    Minimum = 0,
+                    Maximum = 100,
+                    Height = 3,
+                    MinHeight = 3,
+                    CornerRadius = new CornerRadius(0),
+                    Background = Brush("MdSurfaceHigh"),
+                    Foreground = Brush("MdPrimary"),
+                    IsIndeterminate = !ev.Progress.HasValue,
+                    Value = ev.Progress.HasValue ? Math.Clamp(ev.Progress.Value * 100.0, 0.0, 100.0) : 0
+                };
+
+                var cardGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+                Grid.SetRow(contentHost, 0);
+                Grid.SetRow(progressBar, 1);
+                cardGrid.Children.Add(contentHost);
+                cardGrid.Children.Add(progressBar);
+
+                _liveCardHandles[ev.Id] = (progressBar, badgeText, progressLabel);
+
+                var runningCard = new Border
+                {
+                    Padding = new Thickness(0),
+                    ClipToBounds = true,
+                    Child = cardGrid
+                };
+                runningCard.Classes.Add("md-card");
+                return runningCard;
+            }
+
             var card = new Border { Child = root };
             card.Classes.Add("md-card");
             return card;
         }
 
+        private sealed record ClientPairRow(AiClientDetectionResult Left, AiClientDetectionResult? Right);
+        private sealed record ClientsHintRow(string Text);
+        private sealed record NotInstalledToggleRow(int Count, bool IsExpanded);
+
         private void RefreshClientsGrid()
         {
-            ClientsGridPanel.Children.Clear();
             var registrar = new AiClientConfigRegistrar();
-            var ordered = registrar.DetectAll()
-                .OrderBy(d => d.Status == AiClientStatus.Connected ? 0 : d.Status == AiClientStatus.NotConnected ? 1 : 2)
+            var all = registrar.DetectAll();
+
+            var installed = all
+                .Where(d => d.Status != AiClientStatus.NotInstalled)
+                .OrderBy(d => d.Status == AiClientStatus.Connected ? 0 : 1)
+                .ThenBy(d => d.Client.DisplayName, NaturalStringComparer.Instance)
                 .ToList();
 
-            foreach (AiClientDetectionResult item in ordered)
+            var notInstalled = all
+                .Where(d => d.Status == AiClientStatus.NotInstalled)
+                .OrderBy(d => d.Client.DisplayName, NaturalStringComparer.Instance)
+                .ToList();
+
+            var rows = new List<object>();
+
+            if (installed.Count == 0)
             {
-                ClientsGridPanel.Children.Add(BuildClientCard(item));
+                rows.Add(new ClientsHintRow(AppStrings.Get("Clients.NoneInstalledHint", _lang)));
             }
+            else
+            {
+                for (int i = 0; i < installed.Count; i += 2)
+                {
+                    rows.Add(new ClientPairRow(installed[i], i + 1 < installed.Count ? installed[i + 1] : null));
+                }
+            }
+
+            if (notInstalled.Count > 0)
+            {
+                rows.Add(new NotInstalledToggleRow(notInstalled.Count, _showNotInstalledClients));
+                if (_showNotInstalledClients)
+                {
+                    for (int i = 0; i < notInstalled.Count; i += 2)
+                    {
+                        rows.Add(new ClientPairRow(notInstalled[i], i + 1 < notInstalled.Count ? notInstalled[i + 1] : null));
+                    }
+                }
+            }
+
+            ClientsListBox.ItemsSource = rows;
+        }
+
+        private Control BuildClientListRow(object? row)
+        {
+            if (row is ClientPairRow pair)
+            {
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,*") };
+                Control leftCard = BuildClientCard(pair.Left);
+                Grid.SetColumn(leftCard, 0);
+                grid.Children.Add(leftCard);
+
+                if (pair.Right != null)
+                {
+                    Control rightCard = BuildClientCard(pair.Right);
+                    Grid.SetColumn(rightCard, 2);
+                    grid.Children.Add(rightCard);
+                }
+
+                return grid;
+            }
+
+            if (row is ClientsHintRow hint)
+            {
+                var card = new Border
+                {
+                    Child = new TextBlock
+                    {
+                        Text = hint.Text,
+                        Foreground = Brush("MdOnSurfaceMuted"),
+                        FontSize = 13,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                };
+                card.Classes.Add("md-card");
+                return card;
+            }
+
+            if (row is NotInstalledToggleRow toggle)
+            {
+                string arrow = toggle.IsExpanded ? "▾" : "▸";
+                var btn = new Button
+                {
+                    Content = $"{arrow}  {AppStrings.Format("Clients.NotInstalledGroup", _lang, toggle.Count)}",
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 6, 0, 2)
+                };
+                btn.Classes.Add("md-chip");
+                btn.Click += (_, _) =>
+                {
+                    _showNotInstalledClients = !_showNotInstalledClients;
+                    RefreshClientsGrid();
+                };
+                return btn;
+            }
+
+            return new Border();
         }
 
         private Control BuildClientCard(AiClientDetectionResult item)
@@ -769,7 +1196,6 @@ namespace RevitMCP.App
             var card = new Border
             {
                 Child = content,
-                Margin = new Thickness(0, 0, 12, 12),
                 Opacity = opacity
             };
             card.Classes.Add("md-card");
@@ -808,70 +1234,96 @@ namespace RevitMCP.App
                 _app.UpdateTrayAvailableVersion(null, _lang);
             }
 
-            ReleaseNotesPanel.Children.Clear();
             List<(string Version, string Date, string Notes)> allReleases = CollectChangelogEntries(state, _lang);
+            var releaseRows = new List<object>();
             if (allReleases.Count > 0)
             {
-                ReleaseNotesPanel.Children.Add(new TextBlock
-                {
-                    Text = AppStrings.Get("Updates.ChangelogHeader", _lang),
-                    FontSize = 14,
-                    FontWeight = FontWeight.SemiBold,
-                    Foreground = Brush("MdOnSurface"),
-                    Margin = new Thickness(2, 6, 0, 2)
-                });
+                releaseRows.Add(new ChangelogHeaderRow(AppStrings.Get("Updates.ChangelogHeader", _lang)));
 
                 int visibleCount = _showFullChangelog ? allReleases.Count : Math.Min(3, allReleases.Count);
                 for (int i = 0; i < visibleCount; i++)
                 {
                     var item = allReleases[i];
-                    var sp = new StackPanel { Spacing = 8 };
-                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                    row.Children.Add(new Border
-                    {
-                        Background = Brush("MdPrimaryContainer"),
-                        CornerRadius = new CornerRadius(8),
-                        Padding = new Thickness(8, 2),
-                        Child = new TextBlock { Text = $"v{item.Version}", Foreground = Brush("MdOnPrimaryContainer"), FontSize = 11, FontWeight = FontWeight.SemiBold }
-                    });
-                    if (!string.IsNullOrWhiteSpace(item.Date))
-                    {
-                        row.Children.Add(new TextBlock { Text = item.Date, Foreground = Brush("MdOnSurfaceMuted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
-                    }
-                    sp.Children.Add(row);
-                    sp.Children.Add(new TextBlock
-                    {
-                        Text = item.Notes,
-                        Foreground = Brush("MdOnSurface"),
-                        FontSize = 12,
-                        LineHeight = 19,
-                        TextWrapping = TextWrapping.Wrap
-                    });
-
-                    var card = new Border { Child = sp };
-                    card.Classes.Add("md-card");
-                    ReleaseNotesPanel.Children.Add(card);
+                    releaseRows.Add(new ChangelogReleaseRow(item.Version, item.Date, item.Notes));
                 }
 
                 if (allReleases.Count > 3)
                 {
-                    var toggleBtn = new Button
-                    {
-                        Content = _showFullChangelog
-                            ? AppStrings.Get("Updates.HideOlderHistory", _lang)
-                            : AppStrings.Format("Updates.ShowAllHistory", _lang, allReleases.Count),
-                        HorizontalAlignment = HorizontalAlignment.Left,
-                        Margin = new Thickness(0, 4, 0, 0)
-                    };
-                    toggleBtn.Classes.Add("md-outlined");
-                    toggleBtn.Click += (_, _) =>
-                    {
-                        _showFullChangelog = !_showFullChangelog;
-                        RefreshUpdatesPage();
-                    };
-                    ReleaseNotesPanel.Children.Add(toggleBtn);
+                    releaseRows.Add(new ChangelogToggleRow(allReleases.Count, _showFullChangelog));
                 }
             }
+
+            ReleaseNotesListBox.ItemsSource = releaseRows;
+        }
+
+        private sealed record ChangelogHeaderRow(string Title);
+        private sealed record ChangelogReleaseRow(string Version, string Date, string Notes);
+        private sealed record ChangelogToggleRow(int TotalCount, bool IsExpanded);
+
+        private Control BuildChangelogRow(object? row)
+        {
+            if (row is ChangelogHeaderRow header)
+            {
+                return new TextBlock
+                {
+                    Text = header.Title,
+                    FontSize = 14,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = Brush("MdOnSurface"),
+                    Margin = new Thickness(2, 2, 0, 0)
+                };
+            }
+
+            if (row is ChangelogReleaseRow item)
+            {
+                var sp = new StackPanel { Spacing = 8 };
+                var topRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                topRow.Children.Add(new Border
+                {
+                    Background = Brush("MdPrimaryContainer"),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(8, 2),
+                    Child = new TextBlock { Text = $"v{item.Version}", Foreground = Brush("MdOnPrimaryContainer"), FontSize = 11, FontWeight = FontWeight.SemiBold }
+                });
+                if (!string.IsNullOrWhiteSpace(item.Date))
+                {
+                    topRow.Children.Add(new TextBlock { Text = item.Date, Foreground = Brush("MdOnSurfaceMuted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+                }
+                sp.Children.Add(topRow);
+                sp.Children.Add(new TextBlock
+                {
+                    Text = item.Notes,
+                    Foreground = Brush("MdOnSurface"),
+                    FontSize = 12,
+                    LineHeight = 19,
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                var card = new Border { Child = sp };
+                card.Classes.Add("md-card");
+                return card;
+            }
+
+            if (row is ChangelogToggleRow toggle)
+            {
+                var toggleBtn = new Button
+                {
+                    Content = toggle.IsExpanded
+                        ? AppStrings.Get("Updates.HideOlderHistory", _lang)
+                        : AppStrings.Format("Updates.ShowAllHistory", _lang, toggle.TotalCount),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 4, 0, 0)
+                };
+                toggleBtn.Classes.Add("md-outlined");
+                toggleBtn.Click += (_, _) =>
+                {
+                    _showFullChangelog = !_showFullChangelog;
+                    RefreshUpdatesPage();
+                };
+                return toggleBtn;
+            }
+
+            return new Border();
         }
 
         private static List<(string Version, string Date, string Notes)> CollectChangelogEntries(UpdateState state, string lang)
@@ -1057,10 +1509,7 @@ namespace RevitMCP.App
             if (!string.IsNullOrEmpty(_selectedProjectKey))
             {
                 string keyToRemove = _selectedProjectKey!;
-                _activities.RemoveAll(a => string.Equals(
-                    ResolveProjectKey(a.DocumentKey, a.DocumentTitle),
-                    keyToRemove,
-                    StringComparison.OrdinalIgnoreCase));
+                _activities.RemoveAll(a => EventMatchesProject(a, keyToRemove));
                 _activityStore.RemoveByProject(keyToRemove);
                 _selectedProjectKey = null;
             }
@@ -1482,10 +1931,14 @@ namespace RevitMCP.App
 
         private void OnClearCacheClick(object? sender, RoutedEventArgs e)
         {
-            string tempBase = System.IO.Path.Combine(System.IO.Path.GetTempPath(), McpStorageContext.McpName);
-            TryClearDirectory(System.IO.Path.Combine(tempBase, "scripts"));
-            TryClearDirectory(System.IO.Path.Combine(tempBase, "outputs"));
-            TryClearDirectory(System.IO.Path.Combine(tempBase, "db-dumps"));
+            TryClearDirectory(McpStorageContext.CacheDirectory, removeRootIfEmpty: false);
+
+            // Also clean up any leftover pre-migration caches in %TEMP%.
+            foreach (string legacyDir in GetLegacyTempCacheDirectories())
+            {
+                TryClearDirectory(legacyDir, removeRootIfEmpty: true);
+            }
+
             SettingsCacheSizeText.Text = FormatCacheStats();
             ShowSnackbar(AppStrings.Get("Settings.CacheCleared", _lang));
         }
@@ -1598,11 +2051,43 @@ namespace RevitMCP.App
         {
             long bytes = 0;
             int files = 0;
-            string tempBase = System.IO.Path.Combine(System.IO.Path.GetTempPath(), McpStorageContext.McpName);
-            foreach (string sub in new[] { "scripts", "outputs", "db-dumps" })
+
+            CountDirectoryFiles(McpStorageContext.CacheDirectory, ref bytes, ref files);
+            foreach (string legacyDir in GetLegacyTempCacheDirectories())
             {
-                string dir = System.IO.Path.Combine(tempBase, sub);
-                if (!Directory.Exists(dir)) continue;
+                CountDirectoryFiles(legacyDir, ref bytes, ref files);
+            }
+
+            double mb = bytes / (1024.0 * 1024.0);
+            return $"{mb:0.00} MB ({files} files)";
+        }
+
+        private static string[] GetLegacyTempCacheDirectories()
+        {
+            string tempRoot = System.IO.Path.GetTempPath();
+            string tempBase = System.IO.Path.Combine(tempRoot, McpStorageContext.McpName);
+            var dirs = new List<string>
+            {
+                System.IO.Path.Combine(tempBase, "db"),
+                System.IO.Path.Combine(tempBase, "db-dumps"),
+                System.IO.Path.Combine(tempBase, "scripts"),
+                System.IO.Path.Combine(tempBase, "outputs")
+            };
+
+            if (string.Equals(McpStorageContext.McpName, McpStorageContext.DefaultMcpName, StringComparison.OrdinalIgnoreCase))
+            {
+                dirs.Add(System.IO.Path.Combine(tempRoot, "RevitMCP_Dxf"));
+                dirs.Add(System.IO.Path.Combine(tempRoot, "RevitMCP_Images"));
+            }
+
+            return dirs.ToArray();
+        }
+
+        private static void CountDirectoryFiles(string dir, ref long bytes, ref int files)
+        {
+            if (!Directory.Exists(dir)) return;
+            try
+            {
                 foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
                 {
                     try
@@ -1613,18 +2098,44 @@ namespace RevitMCP.App
                     catch { }
                 }
             }
-
-            double mb = bytes / (1024.0 * 1024.0);
-            return $"{mb:0.00} MB ({files} files)";
+            catch { }
         }
 
-        private static void TryClearDirectory(string dir)
+        private static void TryClearDirectory(string dir, bool removeRootIfEmpty)
         {
             if (!Directory.Exists(dir)) return;
-            foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            try
             {
-                try { File.Delete(f); } catch { }
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try { File.Delete(f); } catch { }
+                }
+
+                // Remove emptied subdirectories deepest-first (e.g. cache\db\{docKey}\).
+                string[] subDirs = Directory.GetDirectories(dir, "*", SearchOption.AllDirectories);
+                Array.Sort(subDirs, (a, b) => b.Length.CompareTo(a.Length));
+                foreach (string sub in subDirs)
+                {
+                    try
+                    {
+                        if (Directory.Exists(sub) &&
+                            Directory.GetFiles(sub).Length == 0 &&
+                            Directory.GetDirectories(sub).Length == 0)
+                        {
+                            Directory.Delete(sub, false);
+                        }
+                    }
+                    catch { }
+                }
+
+                if (removeRootIfEmpty &&
+                    Directory.GetFiles(dir).Length == 0 &&
+                    Directory.GetDirectories(dir).Length == 0)
+                {
+                    try { Directory.Delete(dir, false); } catch { }
+                }
             }
+            catch { }
         }
     }
 }

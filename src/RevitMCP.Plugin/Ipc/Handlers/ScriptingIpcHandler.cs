@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Events;
 using RevitMCP.Plugin.Commands;
 using RevitMCP.Plugin.Failures;
 using RevitMCP.Plugin.Logging;
 using RevitMCP.Plugin.Scripting;
+using RevitMCP.Shared.Activity;
 using RevitMCP.Shared.Commands;
 using RevitMCP.Shared.Ipc;
 using RevitMCP.Shared.Protocol;
@@ -48,6 +51,8 @@ namespace RevitMCP.Plugin.Ipc.Handlers
 
             string activityId = _context.ActivityPublisher?.BeginActivity(agentName, summary, "execute_csharp") ?? string.Empty;
 
+            List<ActivityDocumentRef>? affectedDocuments = null;
+
             try
             {
                 object? resultObj = await _context.Dispatcher.DispatchAsync(app =>
@@ -57,9 +62,52 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         _dialogManager = new SmartDialogManager(app);
                     }
 
-                    var scriptContext = new RevitScriptContext(app, scriptReq.DryRun, _commandRegistry);
+                    var scriptContext = new RevitScriptContext(
+                        app,
+                        scriptReq.DryRun,
+                        _commandRegistry,
+                        (progress, msg) => _context.ActivityPublisher?.UpdateProgress(activityId, progress, msg));
                     _dialogManager.SetActiveContext(scriptContext);
 
+                    var changedDocs = new List<ActivityDocumentRef>();
+                    var changedDocKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    EventHandler<DocumentChangedEventArgs> onDocChanged = (_, e) =>
+                    {
+                        try
+                        {
+                            if (e == null) return;
+                            Document? doc = e.GetDocument();
+                            if (doc == null || !doc.IsValidObject) return;
+                            var added = e.GetAddedElementIds();
+                            var modified = e.GetModifiedElementIds();
+                            var deleted = e.GetDeletedElementIds();
+                            if ((added == null || added.Count == 0) &&
+                                (modified == null || modified.Count == 0) &&
+                                (deleted == null || deleted.Count == 0))
+                            {
+                                return;
+                            }
+
+                            string key = SyncDbHandler.ResolveDocKey(doc);
+                            string title = doc.Title ?? string.Empty;
+                            string dedup = !string.IsNullOrEmpty(key) ? key : title;
+                            if (!string.IsNullOrEmpty(dedup) && changedDocKeys.Add(dedup))
+                            {
+                                changedDocs.Add(new ActivityDocumentRef
+                                {
+                                    DocumentKey = string.IsNullOrEmpty(key) ? null : key,
+                                    DocumentTitle = string.IsNullOrEmpty(title) ? null : title
+                                });
+                            }
+                        }
+                        catch
+                        {
+                            // Never fail script execution because of activity doc tracking.
+                        }
+                    };
+
+                    app.Application.DocumentChanged += onDocChanged;
                     try
                     {
                         object? raw;
@@ -108,7 +156,25 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     }
                     finally
                     {
+                        app.Application.DocumentChanged -= onDocChanged;
                         _dialogManager.SetActiveContext(null);
+
+                        if (changedDocs.Count > 0)
+                        {
+                            affectedDocuments = changedDocs;
+                        }
+                        else if (scriptContext.UsedDocuments.Count > 0)
+                        {
+                            affectedDocuments = new List<ActivityDocumentRef>(scriptContext.UsedDocuments.Count);
+                            foreach (var udoc in scriptContext.UsedDocuments)
+                            {
+                                affectedDocuments.Add(new ActivityDocumentRef
+                                {
+                                    DocumentKey = string.IsNullOrEmpty(udoc.Key) ? null : udoc.Key,
+                                    DocumentTitle = string.IsNullOrEmpty(udoc.Title) ? null : udoc.Title
+                                });
+                            }
+                        }
                     }
                 }, summary, agentName, cancellationToken).ConfigureAwait(false);
 
@@ -123,7 +189,8 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                     scriptResult.Success ? "Success" : "Error",
                     scriptResult.ExecutionTimeMs,
                     scriptResult.AffectedElementIds,
-                    scriptResult.ErrorMessage);
+                    scriptResult.ErrorMessage,
+                    affectedDocuments);
 
                 AuditLogger.LogAction(agentName, summary, scriptResult.Success, scriptResult.ExecutionTimeMs, scriptResult.ErrorMessage);
 

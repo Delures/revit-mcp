@@ -10,7 +10,7 @@ using System.Threading;
 namespace RevitMCP.Shared.Activity
 {
     /// <summary>
-    /// Cross-process append-only JSONL store for agent activity events (%LocalAppData%\RevitMCP\activity.jsonl).
+    /// Cross-process append-only JSONL store for agent activity events (%LocalAppData%\RevitMCP\data\activity.jsonl).
     /// Safe for concurrent writes from multiple Revit instances and RevitMCP.Cli.
     /// </summary>
     public sealed class ActivityFeedStore
@@ -51,7 +51,7 @@ namespace RevitMCP.Shared.Activity
             string root = string.IsNullOrWhiteSpace(rootDirectory)
                 ? McpStorageContext.RootDirectory
                 : rootDirectory!;
-            return Path.Combine(root, "activity.jsonl");
+            return Path.Combine(McpStorageContext.GetDataDirectory(root), "activity.jsonl");
         }
 
         public void Append(ActivityEvent ev)
@@ -192,12 +192,29 @@ namespace RevitMCP.Shared.Activity
                         var ev = JsonSerializer.Deserialize<ActivityEvent>(line, JsonOptions);
                         if (ev != null)
                         {
-                            string? key = !string.IsNullOrWhiteSpace(ev.DocumentKey)
-                                ? ev.DocumentKey!.Trim()
-                                : (!string.IsNullOrWhiteSpace(ev.DocumentTitle) ? "title:" + ev.DocumentTitle!.Trim() : null);
-                            if (string.Equals(key, projectKey, StringComparison.OrdinalIgnoreCase))
+                            if (ev.AffectedDocuments != null && ev.AffectedDocuments.Count > 0)
                             {
-                                remove = true;
+                                foreach (var docRef in ev.AffectedDocuments)
+                                {
+                                    string? k = !string.IsNullOrWhiteSpace(docRef.DocumentKey)
+                                        ? docRef.DocumentKey!.Trim()
+                                        : (!string.IsNullOrWhiteSpace(docRef.DocumentTitle) ? "title:" + docRef.DocumentTitle!.Trim() : null);
+                                    if (string.Equals(k, projectKey, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        remove = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                string? key = !string.IsNullOrWhiteSpace(ev.DocumentKey)
+                                    ? ev.DocumentKey!.Trim()
+                                    : (!string.IsNullOrWhiteSpace(ev.DocumentTitle) ? "title:" + ev.DocumentTitle!.Trim() : null);
+                                if (string.Equals(key, projectKey, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    remove = true;
+                                }
                             }
                         }
                     }

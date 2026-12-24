@@ -83,6 +83,7 @@ namespace RevitMCP.Tests.Updates
         public void LoadState_CorruptJson_ReturnsDefaultState()
         {
             string statePath = UpdateStateStore.GetStateFilePath(_tempDir);
+            Directory.CreateDirectory(Path.GetDirectoryName(statePath)!);
             File.WriteAllText(statePath, "{ invalid json !!!", Encoding.UTF8);
 
             var loaded = UpdateStateStore.LoadState(statePath);

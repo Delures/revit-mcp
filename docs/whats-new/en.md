@@ -2,6 +2,13 @@
 
 Release highlights written for Revit architects and engineers. For technical change logs, see [CHANGELOG.md](../../CHANGELOG.md).
 
+## [4.0.3] - 2026-12-24
+
+- **Clean `data\` and `cache\` folder layout with automatic migration:** all databases (`model.db`), scripts, large outputs, exports, and downloaded updates now live inside `%LocalAppData%\RevitMCP\cache\` instead of cluttering Windows `%TEMP%`, while lessons, settings, and logs are neatly grouped under `data\`. Existing data migrates automatically on first launch.
+- **Complete Clear Cache button:** clearing cache in Settings now removes `model.db`, scripts, outputs, exports, downloaded updates, and any leftover `%TEMP%` files, and reports the exact disk usage.
+- **Live progress in Activity monitor:** long scripts and batch parameter updates now report live progress in the desktop app's Activity feed.
+- **Updated release & auto-update channel:** auto-updater now checks releases under the `DraftCodeLab/revit-mcp` organization.
+
 ## [4.0.2] - 2026-12-23
 
 - **DraftCode visual identity & custom dark title bar:** the desktop app now uses the new DraftCode dark navy/cyan/orange theme with a clean custom title bar, compact version badge, and quick link to the `@draftcodelab` Telegram channel.

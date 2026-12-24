@@ -39,6 +39,7 @@ namespace RevitMCP.App.Services
             ["Activity.StatusDone"] = ("Done", "Готово"),
             ["Activity.StatusRunning"] = ("Running", "Выполняется"),
             ["Activity.StatusError"] = ("Error", "Ошибка"),
+            ["Activity.MultiProjects"] = ("{0} projects", "Проектов: {0}"),
             ["Activity.SelectSent"] = ("Selected {0} elements in Revit (PID {1}).", "Выделено элементов в Revit (PID {1}): {0}."),
             ["Activity.SelectFailed"] = ("Could not select elements in Revit: {0}", "Не удалось выделить элементы в Revit: {0}"),
 
@@ -49,6 +50,8 @@ namespace RevitMCP.App.Services
             ["Clients.Connected"] = ("Connected", "Подключено"),
             ["Clients.NotConnected"] = ("Not connected", "Не подключено"),
             ["Clients.NotInstalled"] = ("Not installed", "Не установлено"),
+            ["Clients.NotInstalledGroup"] = ("Not installed ({0})", "Не установлено ({0})"),
+            ["Clients.NoneInstalledHint"] = ("No installed AI clients detected on this PC. Expand the list below to configure any client manually.", "Установленные AI-клиенты на этом ПК не найдены. Раскройте список ниже, чтобы подключить любой клиент вручную."),
             ["Clients.ConnectBtn"] = ("Connect", "Подключить"),
             ["Clients.DisconnectBtn"] = ("Disconnect", "Отключить"),
             ["Clients.ConnectedMsg"] = ("Connected {0}. Restart the app to apply.", "Подключено: {0}. Перезапустите приложение."),
@@ -92,7 +95,7 @@ namespace RevitMCP.App.Services
             ["Settings.ProfileFullDesc"] = ("Full Mode — exposes all 35 tools directly to the AI client", "Full Mode — все 35 инструментов доступны напрямую"),
             ["Settings.MinimizeToTray"] = ("Minimize to system tray when closing window", "Сворачивать в системный трей при закрытии окна"),
             ["Settings.StartWithWindows"] = ("Start in system tray when Windows starts", "Запускать в трее при старте Windows"),
-            ["Settings.CacheTitle"] = ("Temporary cache (model.db, scripts, outputs)", "Временный кэш (model.db, scripts, outputs)"),
+            ["Settings.CacheTitle"] = ("Cache (model.db, scripts, outputs, exports, updates)", "Кэш (model.db, скрипты, экспорты, обновления)"),
             ["Settings.CacheClear"] = ("Clear cache", "Очистить кэш"),
             ["Settings.CacheCleared"] = ("Temporary cache cleared.", "Временный кэш очищен."),
             ["Settings.Saved"] = ("Settings saved.", "Настройки сохранены.")

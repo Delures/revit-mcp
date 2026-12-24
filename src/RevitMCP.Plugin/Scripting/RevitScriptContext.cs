@@ -24,16 +24,31 @@ namespace RevitMCP.Plugin.Scripting
         private readonly List<ScriptToolCallRecord> _toolCalls = new List<ScriptToolCallRecord>();
         private readonly List<ScriptImageRecord> _images = new List<ScriptImageRecord>();
         private readonly IRevitToolsFacade _tools;
+        private readonly Action<double?, string?>? _progressReporter;
+        private readonly List<(string Key, string Title)> _usedDocuments = new List<(string Key, string Title)>();
+        private readonly HashSet<string> _usedDocumentKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private int _dryRunChangesTruncated;
         private bool _dryRunRolledBack;
         private int _transactionDepth;
         private Document? _preferredDocument;
 
-        public RevitScriptContext(UIApplication app, bool dryRun = false, PluginCommandRegistry? commandRegistry = null)
+        public RevitScriptContext(
+            UIApplication app,
+            bool dryRun = false,
+            PluginCommandRegistry? commandRegistry = null,
+            Action<double?, string?>? progressReporter = null)
         {
             _app = app ?? throw new ArgumentNullException(nameof(app));
             _dryRun = dryRun;
+            _progressReporter = progressReporter;
             _tools = new RevitToolsFacade(this, commandRegistry ?? PluginCommandRegistry.CreateDefault());
+        }
+
+        public IReadOnlyList<(string Key, string Title)> UsedDocuments => _usedDocuments;
+
+        public void ReportProgress(double? progress, string? message = null)
+        {
+            _progressReporter?.Invoke(progress, message);
         }
 
         public IRevitToolsFacade Tools => _tools;
@@ -61,6 +76,23 @@ namespace RevitMCP.Plugin.Scripting
         public void UseDocument(Document? doc)
         {
             _preferredDocument = doc;
+            if (doc != null && doc.IsValidObject)
+            {
+                try
+                {
+                    string key = SyncDbHandler.ResolveDocKey(doc);
+                    string title = doc.Title ?? string.Empty;
+                    string dedup = !string.IsNullOrEmpty(key) ? key : title;
+                    if (!string.IsNullOrEmpty(dedup) && _usedDocumentKeys.Add(dedup))
+                    {
+                        _usedDocuments.Add((key, title));
+                    }
+                }
+                catch
+                {
+                    // Non-fatal: document may be in a transient state.
+                }
+            }
         }
 
         private Document? ResolveFallbackDocument()

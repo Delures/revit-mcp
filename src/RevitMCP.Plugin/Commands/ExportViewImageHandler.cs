@@ -196,7 +196,7 @@ namespace RevitMCP.Plugin.Commands
                 }
                 else if (request.SaveToDisk)
                 {
-                    var defaultDir = Path.Combine(Path.GetTempPath(), "RevitMCP_Images");
+                    var defaultDir = RevitMCP.Shared.McpStorageContext.ImageExportsDirectory;
                     Directory.CreateDirectory(defaultDir);
                     string safeName = string.Concat(targetView.Name.Split(Path.GetInvalidFileNameChars()));
                     if (string.IsNullOrWhiteSpace(safeName)) safeName = "view";

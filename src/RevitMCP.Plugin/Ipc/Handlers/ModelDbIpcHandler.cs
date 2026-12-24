@@ -40,7 +40,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 request.Id,
                 "MCP",
                 summary,
-                app =>
+                (app, reportProgress) =>
                 {
                     var doc = app.ActiveUIDocument?.Document;
                     if (doc == null)
@@ -53,7 +53,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         };
                     }
 
-                    return SyncDbHandler.Execute(doc, syncReq);
+                    return SyncDbHandler.Execute(doc, syncReq, reportProgress);
                 },
                 res => (res.Success, (List<long>?)null, res.ErrorMessage),
                 cancellationToken,
@@ -111,7 +111,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                 request.Id,
                 "MCP",
                 summary,
-                app =>
+                (app, reportProgress) =>
                 {
                     var doc = app.ActiveUIDocument?.Document;
                     if (doc == null)
@@ -126,7 +126,7 @@ namespace RevitMCP.Plugin.Ipc.Handlers
                         };
                     }
 
-                    return ApplyChangesHandler.Execute(doc, applyReq);
+                    return ApplyChangesHandler.Execute(doc, applyReq, reportProgress);
                 },
                 res => (
                     res.Success,

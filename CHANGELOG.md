@@ -2,6 +2,20 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning follows [SemVer](https://semver.org/).
 
+## [4.0.3] - 2026-12-24
+
+### Changed
+- **Unified `data\` and `cache\` storage layout (`McpStorageContext`)** — reorganized `%LocalAppData%\<McpName>\` into `bin\`, `data\` (`knowledge`, `tools`, `logs`, `sessions`, `settings.json`, `update-state.json`, `pending-install.json`, `activity.jsonl`), and `cache\` (`db`, `db-dumps`, `scripts`, `outputs`, `exports\dxf`, `exports\images`, `scratch`, `updates`). Added an automatic, idempotent, cross-process mutex-guarded migration (`MigrateLegacyLayout`) on startup so existing user lessons and settings move cleanly without overwriting newer data.
+- **Removed `%TEMP%` dependency for caches & fixed multi-brand isolation** — moved `model.db` / `staging.db`, `db-dumps`, `scripts`, `outputs`, and default DXF/image exports from hardcoded `%TEMP%\RevitMCP\*` into `McpStorageContext.CacheDirectory` so different brands (`McpName`) no longer collide.
+- **DraftCodeLab repository & update manifest URLs** — updated release/update manifest URLs and links to `DraftCodeLab/revit-mcp`.
+
+### Added
+- **Live activity progress & virtualized feed** — added progress reporting (`IRevitScriptContext.ReportProgress`, `ActivityEventPublisher.UpdateProgress`, `IpcRequestHelper.DispatchWithActivityAsync`) for scripts and `apply_changes` batches, plus MD3 virtualized feed and project selector styles in `RevitMCP.App`.
+
+### Fixed
+- **Clear Cache button in `RevitMCP.App`** — now accurately measures and clears the entire `cache\` directory (including `model.db`, exports, updates, and empty subdirectories) as well as any leftover pre-migration `%TEMP%` caches.
+- **Uninstaller cleanup (`installer/RevitMCP.iss`)** — always removes `cache\` (and legacy `updates\`), and cleanly removes `data\` plus legacy root files when the user chooses not to keep data.
+
 ## [4.0.2] - 2026-12-23
 
 ### Changed
