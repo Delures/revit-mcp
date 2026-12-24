@@ -69,6 +69,6 @@
     </g>
 
     <!-- Footer handle -->
-    <text x="0" y="534" fill="#94A3B8" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="20" font-weight="500">t.me/draftcodelab  ·  github.com/Delures/revit-mcp</text>
+    <text x="0" y="534" fill="#94A3B8" font-family="'Inter', 'Segoe UI', Arial, sans-serif" font-size="20" font-weight="500">t.me/draftcodelab  ·  github.com/DraftCodeLab/revit-mcp</text>
   </g>
 </svg>

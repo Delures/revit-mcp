@@ -25,10 +25,10 @@ param (
     [string]$McpTitle = "Revit MCP",
 
     [Parameter()]
-    [string]$ManifestUrl = "https://github.com/Delures/revit-mcp/releases/latest/download/update-manifest.json",
+    [string]$ManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json",
 
     [Parameter()]
-    [string]$RepoUrl = "https://github.com/Delures/revit-mcp",
+    [string]$RepoUrl = "https://github.com/DraftCodeLab/revit-mcp",
 
     [Parameter()]
     [int]$MaxReleases = 20

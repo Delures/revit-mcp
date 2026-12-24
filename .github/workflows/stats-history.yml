@@ -4,7 +4,7 @@ name: Stats history
 # daily into docs/stats/history.json on the unprotected `stats-data` branch
 # (main requires PRs, so the bot cannot push there). Release download counters
 # are cumulative; daily snapshots show their growth.
-# Raw file: https://raw.githubusercontent.com/Delures/revit-mcp/stats-data/docs/stats/history.json
+# Raw file: https://raw.githubusercontent.com/DraftCodeLab/revit-mcp/stats-data/docs/stats/history.json
 
 on:
   schedule:

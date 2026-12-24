@@ -10,10 +10,10 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 
 Поддерживаемые версии Revit: **2019–2027**.
 
-[![CI](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Delures/revit-mcp/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Delures/revit-mcp/total)](https://github.com/Delures/revit-mcp/releases)
-[![Stars](https://img.shields.io/github/stars/Delures/revit-mcp)](https://github.com/Delures/revit-mcp/stargazers)
+[![CI](https://github.com/DraftCodeLab/revit-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/DraftCodeLab/revit-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/DraftCodeLab/revit-mcp/total)](https://github.com/DraftCodeLab/revit-mcp/releases)
+[![Stars](https://img.shields.io/github/stars/DraftCodeLab/revit-mcp)](https://github.com/DraftCodeLab/revit-mcp/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Telegram](https://img.shields.io/badge/Telegram-@draftcodelab-26A5E4?logo=telegram&logoColor=white)](https://t.me/draftcodelab)
 
@@ -21,7 +21,7 @@ MCP-сервер для Autodesk Revit, написанный полностью 
 
 ## Установка
 
-1. Скачайте `RevitMCP-Setup-<version>.exe` со страницы [Releases](https://github.com/Delures/revit-mcp/releases/latest).
+1. Скачайте `RevitMCP-Setup-<version>.exe` со страницы [Releases](https://github.com/DraftCodeLab/revit-mcp/releases/latest).
 2. Запустите установщик. Он развернёт бинарные файлы в `%LocalAppData%\RevitMCP\`, создаст манифест `RevitMCP.addin` для всех поддерживаемых версий Revit (2019–2027) и установит настольное приложение **Revit MCP** (в системном трее и меню «Пуск»).
 3. Откройте **Revit MCP** (из трея, меню «Пуск» или кнопкой **Revit MCP** на ленте в Revit) и во вкладке **AI-клиенты** подключите ваши ИИ-приложения в один клик.
 4. Запустите Revit — агент готов к работе с моделью.
@@ -289,15 +289,16 @@ dotnet test tests/RevitMCP.Tests/RevitMCP.Tests.csproj -c R2025
 
 ## Политика подписи кода (Code Signing Policy)
 
-Бесплатная подпись кода предоставляется [SignPath.io](https://about.signpath.io/), сертификат — [SignPath Foundation](https://signpath.org/) (заявка на подключении).
+Бесплатная подпись кода предоставляется [SignPath.io](https://about.signpath.io/), сертификат — [SignPath Foundation](https://signpath.org/).
 
-- **Разработчики и ревьюеры:** мейнтейнеры репозитория [Delures/revit-mcp](https://github.com/Delures/revit-mcp).
+- **Разработчики и ревьюеры:** мейнтейнеры репозитория [DraftCodeLab/revit-mcp](https://github.com/DraftCodeLab/revit-mcp).
+- **Подписываемые артефакты:** официальные установщики (`RevitMCP-Setup-*.exe`) и бинарные файлы, собранные исключительно через GitHub Actions по тегам релизов.
 - **Приватность:** приложение не передаёт никакие данные по сети без явного запроса пользователя (проверка обновлений на GitHub Releases или работа с выбранным пользователем AI-клиентом).
 
 ## Сообщество и связь
 
-- Telegram-канал: [@itandbim](https://t.me/itandbim)
-- Баги и предложения: [GitHub Issues](https://github.com/Delures/revit-mcp/issues)
+- Telegram-канал: [@draftcodelab](https://t.me/draftcodelab)
+- Баги и предложения: [GitHub Issues](https://github.com/DraftCodeLab/revit-mcp/issues)
 
 ## Лицензия
 

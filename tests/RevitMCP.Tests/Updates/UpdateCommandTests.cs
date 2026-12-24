@@ -20,7 +20,7 @@ namespace RevitMCP.Tests.Updates
         public void DefaultManifestUrl_PointsToTheLatestReleaseAsset()
         {
             Assert.Equal(
-                "https://github.com/Delures/revit-mcp/releases/latest/download/update-manifest.json",
+                "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json",
                 UpdateCommand.DefaultManifestUrl);
         }
     }

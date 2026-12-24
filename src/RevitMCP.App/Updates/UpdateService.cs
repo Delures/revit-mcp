@@ -29,7 +29,7 @@ namespace RevitMCP.App.Updates
 
     public static class UpdateService
     {
-        public const string DefaultManifestUrl = "https://github.com/Delures/revit-mcp/releases/latest/download/update-manifest.json";
+        public const string DefaultManifestUrl = "https://github.com/DraftCodeLab/revit-mcp/releases/latest/download/update-manifest.json";
 
         public static UpdaterRuntimeContext ResolveContext()
         {
