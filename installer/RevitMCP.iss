@@ -11,7 +11,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "4.0.2"
+  #define AppVersion "4.0.3"
 #endif
 
 #ifndef AppPublisher
@@ -392,18 +392,24 @@ begin
 
     KeepUserData := (Answer = IDYES);
 
-    // Always remove temporary downloaded installer cache
+    // Always remove rebuildable cache and legacy downloaded installer cache
+    DelTree(ExpandConstant('{app}\cache'), True, True, True);
     DelTree(ExpandConstant('{app}\updates'), True, True, True);
 
     if not KeepUserData then
     begin
-      // Remove the working data directories
+      // Remove persistent user data (new layout + legacy root-level fallback)
+      DelTree(ExpandConstant('{app}\data'), True, True, True);
       DelTree(ExpandConstant('{app}\models'), True, True, True);
       DelTree(ExpandConstant('{app}\knowledge'), True, True, True);
       DelTree(ExpandConstant('{app}\tools'), True, True, True);
       DelTree(ExpandConstant('{app}\logs'), True, True, True);
       DelTree(ExpandConstant('{app}\sessions'), True, True, True);
+      DelTree(ExpandConstant('{app}\scratch'), True, True, True);
       DeleteFile(ExpandConstant('{app}\update-state.json'));
+      DeleteFile(ExpandConstant('{app}\settings.json'));
+      DeleteFile(ExpandConstant('{app}\pending-install.json'));
+      DeleteFile(ExpandConstant('{app}\activity.jsonl'));
       RemoveDir(ExpandConstant('{app}'));
     end;
   end;

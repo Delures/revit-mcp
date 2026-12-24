@@ -1034,7 +1034,7 @@ namespace RevitMCP.Cli.Database
             {
                 string dumpDir = !string.IsNullOrWhiteSpace(dumpsDirectory)
                     ? dumpsDirectory!
-                    : Path.Combine(Path.GetTempPath(), "RevitMCP", "db-dumps");
+                    : RevitMCP.Shared.McpStorageContext.DbDumpsDirectory;
 
                 if (Directory.Exists(dumpDir))
                 {

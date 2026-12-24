@@ -76,15 +76,15 @@ namespace RevitMCP.Tests.Updates
             PendingInstallRecord? loaded = UpdateStateStore.LoadPendingInstall(_root);
             Assert.Equal("1.5.1", loaded?.ToVersion);
             Assert.Equal(3, loaded?.Attempts);
-            Assert.Single(Directory.GetFiles(_root, "pending-install.json"));
+            Assert.Single(Directory.GetFiles(Path.GetDirectoryName(UpdateStateStore.GetPendingInstallPath(_root))!, "pending-install.json"));
         }
 
         [Fact]
         public void Load_CorruptJsonReturnsNull()
         {
-            File.WriteAllText(
-                UpdateStateStore.GetPendingInstallPath(_root),
-                "{ this is not json");
+            string pendingPath = UpdateStateStore.GetPendingInstallPath(_root);
+            Directory.CreateDirectory(Path.GetDirectoryName(pendingPath)!);
+            File.WriteAllText(pendingPath, "{ this is not json");
 
             Assert.Null(UpdateStateStore.LoadPendingInstall(_root));
         }

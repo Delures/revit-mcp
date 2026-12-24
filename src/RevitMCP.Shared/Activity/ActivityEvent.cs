@@ -11,6 +11,15 @@ namespace RevitMCP.Shared.Activity
         public const string Error = "Error";
     }
 
+    public sealed class ActivityDocumentRef
+    {
+        [JsonPropertyName("documentKey")]
+        public string? DocumentKey { get; set; }
+
+        [JsonPropertyName("documentTitle")]
+        public string? DocumentTitle { get; set; }
+    }
+
     public sealed class ActivityEvent
     {
         [JsonPropertyName("id")]
@@ -31,6 +40,9 @@ namespace RevitMCP.Shared.Activity
         [JsonPropertyName("documentTitle")]
         public string? DocumentTitle { get; set; }
 
+        [JsonPropertyName("affectedDocuments")]
+        public List<ActivityDocumentRef>? AffectedDocuments { get; set; }
+
         [JsonPropertyName("agentName")]
         public string AgentName { get; set; } = "Agent";
 
@@ -45,6 +57,12 @@ namespace RevitMCP.Shared.Activity
 
         [JsonPropertyName("durationMs")]
         public long? DurationMs { get; set; }
+
+        [JsonPropertyName("progress")]
+        public double? Progress { get; set; }
+
+        [JsonPropertyName("progressText")]
+        public string? ProgressText { get; set; }
 
         [JsonPropertyName("affectedElementIds")]
         public List<long>? AffectedElementIds { get; set; }

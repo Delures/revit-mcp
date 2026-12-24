@@ -62,7 +62,7 @@ namespace RevitMCP.Cli.Mcp
         }
 
         public static string GetDefaultRootDirectory() =>
-            Path.Combine(Path.GetTempPath(), "RevitMCP", "outputs");
+            RevitMCP.Shared.McpStorageContext.OutputsDirectory;
 
         private static int ResolveMaxCharsFromEnvironment()
         {

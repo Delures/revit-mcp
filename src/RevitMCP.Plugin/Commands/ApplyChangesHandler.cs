@@ -64,7 +64,7 @@ namespace RevitMCP.Plugin.Commands
             }
         }
 
-        public static ApplyChangesPluginResult Execute(Document doc, ApplyChangesPluginRequest request)
+        public static ApplyChangesPluginResult Execute(Document doc, ApplyChangesPluginRequest request, Action<double?, string?>? reportProgress = null)
         {
             var sw = Stopwatch.StartNew();
 
@@ -124,9 +124,19 @@ namespace RevitMCP.Plugin.Commands
 
             bool atomicAborted = false;
             Units docUnits = doc.GetUnits();
+            int processedTotal = 0;
+            Action<int> onChunkDone = count =>
+            {
+                processedTotal += count;
+                if (reportProgress != null && totalQueued > 0)
+                {
+                    reportProgress((double)processedTotal / totalQueued, $"{processedTotal} / {totalQueued}");
+                }
+            };
 
             try
             {
+                reportProgress?.Invoke(0.0, $"0 / {totalQueued}");
                 using (var tg = new TransactionGroup(doc, txGroupName))
                 {
                     tg.Start();
@@ -142,7 +152,8 @@ namespace RevitMCP.Plugin.Commands
                             "Change types",
                             (item, chunkCtx) => ApplySingleTypeChange(doc, item, chunkCtx),
                             result,
-                            ref atomicAborted);
+                            ref atomicAborted,
+                            onChunkDone);
                     }
 
                     if (request.ParamUpdates != null && request.ParamUpdates.Count > 0 && !atomicAborted)
@@ -155,7 +166,8 @@ namespace RevitMCP.Plugin.Commands
                             "Update parameters",
                             (item, chunkCtx) => ApplySingleParamUpdate(doc, docUnits, item, request.OnlyEmpty, chunkCtx),
                             result,
-                            ref atomicAborted);
+                            ref atomicAborted,
+                            onChunkDone);
                     }
 
                     if (request.Deletes != null && request.Deletes.Count > 0 && !atomicAborted)
@@ -168,7 +180,8 @@ namespace RevitMCP.Plugin.Commands
                             "Delete elements",
                             (item, chunkCtx) => ApplySingleDelete(doc, item, chunkCtx),
                             result,
-                            ref atomicAborted);
+                            ref atomicAborted,
+                            onChunkDone);
                     }
 
                     if (request.DryRun || atomicAborted)
@@ -225,7 +238,8 @@ namespace RevitMCP.Plugin.Commands
             string txPrefix,
             Func<T, ChunkContext, bool> applyItem,
             ApplyChangesPluginResult result,
-            ref bool atomicAborted)
+            ref bool atomicAborted,
+            Action<int>? onChunkDone = null)
         {
             int chunkIndex = 0;
             for (int offset = 0; offset < items.Count && !atomicAborted; offset += chunkSize)
@@ -243,6 +257,8 @@ namespace RevitMCP.Plugin.Commands
                     result,
                     ref atomicAborted,
                     allowRetry: !isAtomic);
+
+                onChunkDone?.Invoke(count);
             }
         }
 

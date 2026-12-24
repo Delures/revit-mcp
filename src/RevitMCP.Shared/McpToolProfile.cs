@@ -37,7 +37,7 @@ namespace RevitMCP.Shared
         public const string EnvVarName = "REVITMCP_TOOL_PROFILE";
 
         public static string GetSettingsFilePath(string rootDirectory) =>
-            Path.Combine(rootDirectory, "settings.json");
+            Path.Combine(McpStorageContext.GetDataDirectory(rootDirectory), "settings.json");
 
         public static bool TryParse(string? raw, out McpToolProfile profile)
         {

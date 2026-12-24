@@ -68,7 +68,7 @@ namespace RevitMCP.Cli.Database
         public ModelDbStore(string? rootDirectory = null)
         {
             _rootDirectory = string.IsNullOrWhiteSpace(rootDirectory)
-                ? Path.Combine(Path.GetTempPath(), "RevitMCP", "db")
+                ? RevitMCP.Shared.McpStorageContext.DbDirectory
                 : rootDirectory!;
         }
 

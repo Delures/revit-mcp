@@ -202,7 +202,7 @@ namespace RevitMCP.Cli
             Console.WriteLine();
             Console.WriteLine("Options:");
             Console.WriteLine("  --profile <full|code>      Tool profile for this run (default: code)");
-            Console.WriteLine("  --set-profile <full|code>  Save default tool profile to %LocalAppData%\\RevitMCP\\settings.json and exit");
+            Console.WriteLine("  --set-profile <full|code>  Save default tool profile to %LocalAppData%\\RevitMCP\\data\\settings.json and exit");
             Console.WriteLine("  --show-profile             Print the active tool profile, its source, and settings file path");
             Console.WriteLine("  --mcp-name, --name <name>  Override MCP instance name (default: RevitMCP)");
             Console.WriteLine("  --update, --check-update   Check GitHub for a newer release and exit");

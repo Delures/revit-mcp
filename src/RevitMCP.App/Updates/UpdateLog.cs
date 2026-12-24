@@ -12,7 +12,7 @@ namespace RevitMCP.App.Updates
                 if (string.IsNullOrWhiteSpace(rootDirectory))
                     return;
 
-                string dir = Path.Combine(rootDirectory, "logs");
+                string dir = RevitMCP.Shared.McpStorageContext.GetLogsDirectory(rootDirectory);
                 Directory.CreateDirectory(dir);
                 string line = $"{DateTime.UtcNow:O} {message}{Environment.NewLine}";
                 File.AppendAllText(Path.Combine(dir, "updater.log"), line);

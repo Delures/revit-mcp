@@ -127,7 +127,7 @@ namespace RevitMCP.Plugin.Commands
             return false;
         }
 
-        public static SyncDbPluginResult Execute(Document doc, SyncDbRequest request)
+        public static SyncDbPluginResult Execute(Document doc, SyncDbRequest request, Action<double?, string?>? reportProgress = null)
         {
             if (doc == null)
             {
@@ -143,7 +143,7 @@ namespace RevitMCP.Plugin.Commands
             var sw = Stopwatch.StartNew();
 
             string docKey = ResolveDocKey(doc);
-            string dumpDir = Path.Combine(Path.GetTempPath(), "RevitMCP", "db-dumps");
+            string dumpDir = RevitMCP.Shared.McpStorageContext.DbDumpsDirectory;
             Directory.CreateDirectory(dumpDir);
             string dumpFilePath = Path.Combine(dumpDir, $"sync_{Guid.NewGuid():N}.ndjson");
 
@@ -380,6 +380,8 @@ namespace RevitMCP.Plugin.Commands
                     }
                 }
 
+                reportProgress?.Invoke(0.05, null);
+
                 // 4. Build instance collector
                 FilteredElementCollector instanceCollector = (request.ActiveViewOnly && activeView != null)
                     ? new FilteredElementCollector(doc, activeView.Id)
@@ -601,6 +603,9 @@ namespace RevitMCP.Plugin.Commands
                     }
 
                     // 5d. Instances (is_type = false) + their instance parameters + Stage 5B/5C extensions
+                    int totalInstances = instances.Count;
+                    int processedInstances = 0;
+                    reportProgress?.Invoke(0.15, totalInstances > 0 ? $"0 / {totalInstances}" : null);
                     foreach (Element elem in instances)
                     {
                         exportedHostElementIds.Add(elem.Id.ToLongId());
@@ -622,6 +627,14 @@ namespace RevitMCP.Plugin.Commands
                             ref geometryCount,
                             ref spatialElementCount,
                             ref relationCount);
+                        processedInstances++;
+                        if (reportProgress != null && (processedInstances % 200 == 0 || processedInstances == totalInstances))
+                        {
+                            double p = totalInstances > 0
+                                ? 0.15 + 0.75 * ((double)processedInstances / totalInstances)
+                                : 0.90;
+                            reportProgress(p, $"{processedInstances} / {totalInstances}");
+                        }
                     }
 
                     // 5d-views. Stage 5A Documentation (views, sheets, viewports, schedule_instances)
